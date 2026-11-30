@@ -156,12 +156,12 @@ async function viewFleet() {
       <div><div class="n" style="color:var(--crit)">${s.inWorkshop}</div><div class="d">In workshop</div></div>
       <div><div class="n" style="color:var(--warn)">${s.dueSoon}</div><div class="d">Service due or overdue</div></div>
       <div><div class="n">${s.repairs12}</div><div class="d">Repairs in last 12 months</div></div>
-      <div><div class="n">${inr(s.spendYear)}</div><div class="d">Total spent in ${s.year}, all expenses</div></div>
+      <div><div class="n">${inr(s.spendYear)}</div><div class="d" title="Current year: ${esc(s.year)}">Total spent in the current year, all expenses</div></div>
     </div>
     <div class="panel">
-      <div class="panel-h"><h2>All buses</h2><span class="hint">${esc(s.year)} spending: Fuel = diesel · Driver = driver and cleaner salary and beta · Bus = everything else · last and next service are on the Buses page</span></div>
+      <div class="panel-h"><h2>All buses</h2><span class="hint" title="Current year: ${esc(s.year)}">Current year spending: Fuel = diesel · Driver = driver and cleaner salary and beta · Bus = everything else · last and next service are on the Buses page</span></div>
       <div class="tbl-wrap"><table class="fleet">
-        <thead><tr><th>Bus</th><th>Route</th><th>Tyre changes</th><th title="Diesel bought in ${esc(s.year)}">Fuel expense</th><th title="Everything else spent on the bus in ${esc(s.year)}: repairs, services, tyres, insurance, tax, tolls and other costs">Bus expense</th><th title="Driver and cleaner salary and beta in ${esc(s.year)}">Driver expense</th><th title="Yearly: everything spent on the bus in ${esc(s.year)} ÷ the students on the bus (from its timetable)">Cost / student · ${esc(s.year)}</th><th>Repairs · 12 mo</th><th>Watch</th></tr></thead>
+        <thead><tr><th>Bus</th><th>Route</th><th>Tyre changes</th><th title="Diesel bought in the current year (${esc(s.year)})">Fuel expense</th><th title="Everything else spent on the bus in the current year (${esc(s.year)}): repairs, services, tyres, insurance, tax, tolls and other costs">Bus expense</th><th title="Driver and cleaner salary and beta in the current year (${esc(s.year)})">Driver expense</th><th title="Yearly: everything spent on the bus in the current year (${esc(s.year)}) ÷ the students on the bus (from its timetable)">Cost / student · current year</th><th>Repairs · 12 mo</th><th>Watch</th></tr></thead>
         <tbody>${d.buses.map((b) => `
           <tr data-go="#bus/${encodeURIComponent(b.bus_no)}" tabindex="0">
             <td><span class="busno">${esc(b.bus_no)}</span></td>
@@ -1290,7 +1290,7 @@ async function renderFeesTab(busNo, slot) {
   const s = data.summary;
   slot.innerHTML = `
     <div class="strip">
-      <div><div class="n">${inr(s.year_total)}</div><div class="d">Fees collected in ${esc(s.year)}</div></div>
+      <div><div class="n">${inr(s.year_total)}</div><div class="d" title="Current year: ${esc(s.year)}">Fees collected in the current year</div></div>
       <div><div class="n">${inr(s.total)}</div><div class="d">Collected in all, ${s.count} payment${s.count === 1 ? '' : 's'}</div></div>
     </div>
     <div class="panel report-panel">
@@ -1372,7 +1372,7 @@ async function viewBus(busNo) {
     ['Odometer', kmText(f.odometer)],
     ['Last service', fullDate(f.last_service)],
     ['Spent since last service', inr(f.spent_since_service)],
-    [`Total spent in ${d.today.slice(0, 4)}, all expenses`, inr(f.spent_year)],
+    ['Total spent in the current year, all expenses', inr(f.spent_year)],
     ['Repairs · 12 mo', f.repairs12],
     ['Fitness certificate', f.fitness_until ? `Valid till ${fullDate(f.fitness_until)}` : 'Not recorded'],
     ['Insurance', f.insurance_until ? `Valid till ${fullDate(f.insurance_until)}` : 'Not recorded'],
@@ -1397,7 +1397,7 @@ async function viewBus(busNo) {
       <div><h1>Bus ${esc(b.bus_no)}${b.route ? ` · ${esc(b.route)}` : ''}</h1>
         <p class="sub">${esc([b.make_model, b.year, b.seats ? `${b.seats} seats` : '', b.reg_no, b.driver_name ? `Driver ${b.driver_name}` : '', b.cleaner_name ? `Cleaner ${b.cleaner_name}` : '', b.incharge_name ? `In-charge ${b.incharge_name}` : ''].filter(Boolean).join(' · '))}</p>
         <div style="margin-top:6px">${pill(b.status)}${b.active === false ? ' <span class="hint">Retired: not shown in the fleet</span>' : ''}</div></div>
-      <div class="head-actions"><a class="btn" href="#new/${encodeURIComponent(b.bus_no)}">Enter a repair bill for this bus</a> <a class="btn ghost" href="#timetable/${encodeURIComponent(b.bus_no)}">Timetable</a> <a class="btn ghost" href="#editbus/${encodeURIComponent(b.bus_no)}">Edit bus</a></div>
+      <div class="head-actions"><a class="btn ghost" href="#timetable/${encodeURIComponent(b.bus_no)}">Timetable</a> <a class="btn ghost" href="#editbus/${encodeURIComponent(b.bus_no)}">Edit bus</a></div>
     </div>
     <nav class="rtabs" id="bus-tabs" aria-label="Bus sections"><a href="#bus/${encodeURIComponent(b.bus_no)}" data-tab="history" aria-current="page">Service history</a><a href="#bus/${encodeURIComponent(b.bus_no)}" data-tab="day">Record a bus day</a><a href="#bus/${encodeURIComponent(b.bus_no)}" data-tab="expense">Add an expense</a><a href="#bus/${encodeURIComponent(b.bus_no)}" data-tab="fuel">Fuel expense</a><a href="#bus/${encodeURIComponent(b.bus_no)}" data-tab="fees">Fees collected</a></nav>
     <div id="tab-day" hidden>${panels.day}</div>
@@ -1414,7 +1414,7 @@ async function viewBus(busNo) {
             ${[['all', 'All'], ['breakdown', 'Breakdowns'], ['repair', 'Repairs'], ['service', 'Scheduled service'], ['inspection', 'Inspections'], ['tyre', 'Tyres']].map(([k, l], i) => `<button class="fbtn" aria-pressed="${i === 0}" data-f="${k}">${l}</button>`).join('')}
           </div></div>
         ${d.entries.length ? `<ol class="timeline" id="timeline">${d.entries.map(eventItem).join('')}</ol><p class="hint" id="tl-empty" style="padding:0 16px 16px" hidden>No entries of this type.</p>`
-          : `<div class="empty"><b>No entries yet</b><span>Use "Enter a repair bill for this bus" above to add the first one.</span></div>`}
+          : `<div class="empty"><b>No entries yet</b><span>Use "Enter a bill" in the menu to add the first one.</span></div>`}
         ${d.voided.length ? `<details class="removed"><summary>Removed entries (${d.voided.length})</summary><p class="hint">These no longer count in costs or repeat checks. They are kept here, with the reason, for the record.</p><ul>${d.voided.map((v) => `<li><b>${fullDate(v.date_in)}</b> · ${esc(v.title)} · ${inr(v.total_cost)} <span class="mono hint">${esc(v.entry_id)}</span><br><span class="hint">Removed${v.removed_by ? ` by ${esc(v.removed_by)}` : ''}${v.removed_at ? ` on ${esc(v.removed_at.slice(0, 10))}` : ''}: ${esc(v.reason)}</span></li>`).join('')}</ul></details>` : ''}
       </div>
       <div class="right">
@@ -2308,7 +2308,7 @@ function viewImport() {
           <input type="file" id="imp-file" accept=".xlsx" hidden>
           <span class="hint" id="imp-name">Nothing is saved until you confirm in step 2.</span>
         </div>
-        <p class="hint" style="grid-column:1/-1;margin:0">The logbook reads sheets with headings such as <b>Date, Bus No, Work Done, Garage, Amount</b>. Dates like 18/10/2026 are read day first. If your sheet looks different, <a href="/api/import/template">download the template</a> and copy your records into it.</p>
+        <p class="hint" style="grid-column:1/-1;margin:0">The logbook reads sheets with headings such as <b>Date, Bus No, Work Done, Garage, Amount</b>. Dates like 18/10/${new Date().getFullYear()} are read day first. If your sheet looks different, <a href="/api/import/template">download the template</a> and copy your records into it.</p>
       </div>
     </div>
     <div id="imp-result"></div>`;

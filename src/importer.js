@@ -175,7 +175,9 @@ function validDate(y, m, d) {
   return date.toISOString().slice(0, 10);
 }
 
-// Day-first for numeric dates (18/10/2026), as is usual in India.
+// Day-first for numeric dates (like 18/10 and the year), as is usual in India.
+// The example date in the messages uses the current year, so no year is fixed in the code.
+const exampleDate = () => `18/10/${new Date().getFullYear()}`;
 function date(v, label) {
   if (v === '' || v === null || v === undefined) return '';
   if (v instanceof Date) return Number.isNaN(v.getTime()) ? '' : v.toISOString().slice(0, 10);
@@ -194,7 +196,7 @@ function date(v, label) {
     const month = MONTH_INDEX[m[2].slice(0, 3).toLowerCase()];
     if (month) out = validDate(m[3].length === 2 ? 2000 + +m[3] : +m[3], month, +m[1]);
   }
-  if (!out) throw new RowProblem(`${label} "${s}" is not a date. Use a form like 18/10/2026.`);
+  if (!out) throw new RowProblem(`${label} "${s}" is not a date. Use a form like ${exampleDate()}.`);
   return out;
 }
 
@@ -467,7 +469,7 @@ export async function buildTemplate({ kinds, systems }) {
     'Bus Logbook import template',
     '',
     'Fill in the sheets you need and import the file from the Import page. Leave a sheet empty if you do not need it.',
-    'Keep the heading row as it is. Dates can be written as 18/10/2026. Amounts are plain numbers in rupees.',
+    `Keep the heading row as it is. Dates can be written as ${exampleDate()}. Amounts are plain numbers in rupees.`,
     '',
     'Buses: one row per bus. Only "bus_no" is required.',
     'Entries: one row per workshop visit. Required: bus_no, date_in, total_cost. Leave "kind" and "system" blank and they default to Repair / Other.',
