@@ -1193,3 +1193,18 @@ test('the fleet page splits this year\'s spending into fuel, bus and driver expe
   assert.deepEqual([two.fuel_expense, two.driver_expense, two.bus_expense, two.spent_year], [0, 700, 0, 700]);
   assert.equal(fleet.summary.spendYear, one.spent_year + two.spent_year);
 });
+
+test('a bus day can be saved without any income: fees are entered under Fees collected', async () => {
+  const storage = memoryStorage({ Buses: [{ bus_no: '01', driver_name: 'D', active: true, status: 'On route' }] });
+  const service = createService(storage, { today: () => '2026-12-01', user: 'test' });
+  const saved = await service.saveDailyReport({
+    report_date: '2026-11-30', bus_no: '01', driver_name: 'D', // no income_collected, no expenses
+    trips: [{ origin: 'School', destination: 'Stop 1', scheduled_start: '07:00', actual_start: '07:00', scheduled_end: '08:00', actual_end: '07:58', planned_km: 42, start_odometer_km: 1000, end_odometer_km: 1042 }],
+  });
+  assert.equal(saved.bus_no, '01');
+  assert.equal(storage.tables['Daily reports'][0].income_collected, 0);
+  await service.addFee('01', { collected_date: '2026-11-30', term: 'Term 2', amount: 25000 });
+  const r = await service.getDailyReport('2026-11-30', '2026-11-30', '01');
+  assert.deepEqual([r.buses[0].income_collected, r.buses[0].fee_income], [25000, 25000]); // the fee is the income of the day
+  await assert.rejects(service.saveDailyReport({ report_date: '2026-11-29', bus_no: '01', driver_name: 'D', income_collected: -5, trips: [] }), /zero or a positive/); // a typed value is still checked
+});

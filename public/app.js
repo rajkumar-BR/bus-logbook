@@ -676,7 +676,7 @@ async function viewMonthlyYearlyReport(arg = '') {
       <div><div class="n" style="color:${totals.income - totals.expenses < 0 ? 'var(--crit)' : 'inherit'}">${inr(totals.income - totals.expenses)}</div><div class="d">Net (income − expenses)</div></div>
     </div>
     <div class="panel report-panel">
-      <div class="panel-h"><h2>${selectedBus ? `Bus ${esc(selectedBus)}` : 'Buses'} · ${esc(periodName)}</h2><span class="hint">Income = fees collected (each bus's Fees collected tab) + income typed in Record a bus day · Running costs = daily running, diesel, salary, beta · Insurance &amp; compliance = insurance, F.C, tax, broker · Repair &amp; maintenance = bills · hover a figure for its split · click a row for the actual expenses</span></div>
+      <div class="panel-h"><h2>${selectedBus ? `Bus ${esc(selectedBus)}` : 'Buses'} · ${esc(periodName)}</h2><span class="hint">Income = fees collected (each bus's Fees collected tab), plus any income entered earlier in Record a bus day · Running costs = daily running, diesel, salary, beta · Insurance &amp; compliance = insurance, F.C, tax, broker · Repair &amp; maintenance = bills · hover a figure for its split · click a row for the actual expenses</span></div>
       <div class="tbl-wrap"><table><thead><tr><th>Bus / driver</th><th>Income</th>${GROUPS.map((g) => `<th>${g.name}</th>`).join('')}<th>Total expenses</th><th>Net</th></tr></thead>
       <tbody>${rows.map((r) => `<tr class="rowlink" data-bus="${esc(r.bus_no)}" tabindex="0" title="Click for the expense details">
         <td><b>Bus ${esc(r.bus_no)}</b><div class="hint">${esc(r.driver_name || 'Driver not recorded')}</div></td>
@@ -958,13 +958,12 @@ function busEntryPanels(lists, busNo) {
     </div>`,
     day: `
     <div class="panel report-panel" id="trip-entry">
-      <div class="panel-h"><h2>Record a bus day</h2><span class="hint">Enter the day's income once and each trip's times (expenses go under Add an expense). Trip images are optional</span></div>
+      <div class="panel-h"><h2>Record a bus day</h2><span class="hint">Enter each trip's times (expenses go under Add an expense, student fees under Fees collected). Trip images are optional</span></div>
       <form class="trip-form" id="trip-form">
         <div class="error full" id="trip-error" hidden></div>
         <div class="field"><label for="trip-bus">Bus</label><select id="trip-bus" required disabled><option value="${esc(busNo)}" selected>Bus ${esc(busNo)}</option></select></div>
         <div class="field"><label for="trip-date">Date</label><input id="trip-date" type="date" max="${lists.today}" value="${esc(lists.today)}" required></div>
         <div class="field"><label for="trip-driver">Driver name</label><input id="trip-driver" required></div>
-        <div class="field"><label for="daily-income">Income collected today (₹)</label><input id="daily-income" type="number" min="0" step="0.01" value="0" required></div>
         <div class="field full"><label for="daily-notes">Daily notes</label><textarea id="daily-notes" placeholder="Delay reasons or other notes"></textarea></div>
         ${Array.from({ length: Math.max(1, ...lists.buses.map((bus) => bus.trips)) }, (_, i) => i + 1).flatMap((number) => [['m', 'Morning'], ['e', 'Evening']].map(([k, session]) => { const id = `trip-${number}-${k}`; return `<fieldset class="trip-leg full" data-trip="${number}" data-session="${session}" style="display:none" disabled><legend>Trip ${number} · ${session}</legend><div class="trip-leg-grid">
           <div class="field"><label for="${id}-origin">From <span class="hint">(from Trip times)</span></label><input id="${id}-origin" placeholder="${session === 'Morning' ? 'First stop' : 'School'}" required></div>
@@ -1070,7 +1069,6 @@ function wireBusEntryForms(lists) {
       bus_no: $('#trip-bus').value,
       report_date: $('#trip-date').value,
       driver_name: $('#trip-driver').value.trim(),
-      income_collected: $('#daily-income').value,
       notes: $('#daily-notes').value.trim(),
       trips: shownTrips().map(({ number, session, id }) => ({
         trip_number: number,

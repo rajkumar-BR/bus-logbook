@@ -374,7 +374,7 @@ export function createService(storage, { readBill = null, today = localToday, us
           const ls = d.billLines.filter((l) => l.entry_id === e.entry_id && l.record_status !== 'Corrected' && l.record_status !== 'Voided');
           for (const l of ls.length ? ls.map((x) => [canon(x.category), Number(x.amount) || 0]) : [[e.system || e.kind, Number(e.total_cost) || 0]]) billByCategory[l[0]] = (billByCategory[l[0]] || 0) + l[1];
         }
-        // fees the students paid count as income on the day they were collected, on top of any income typed for the bus day
+        // fees the students paid count as income on the day they were collected, on top of any income typed for the bus day in the past
         const feeIncome = d.fees.filter((f) => f.bus_no === bus.bus_no && f.collected_date === reportDate).reduce((a, f) => a + (Number(f.amount) || 0), 0);
         const typedExpenses = Number(daily?.expenses) || 0;
         const categoryExpenses = {};
@@ -499,7 +499,7 @@ export function createService(storage, { readBill = null, today = localToday, us
       report_date: String(input.report_date || '').trim(),
       bus_no: String(input.bus_no || '').trim(),
       driver_name: String(input.driver_name || '').trim(),
-      income_collected: Number(input.income_collected),
+      income_collected: Number(input.income_collected ?? 0), // no longer typed in the bus-day form: fees are entered under Fees collected
       expenses: Number(input.expenses ?? 0), // no longer typed in the bus-day form: expenses are added as expenses or bills
       notes: String(input.notes || '').trim(),
     };
