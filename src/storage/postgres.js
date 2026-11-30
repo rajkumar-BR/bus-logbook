@@ -45,16 +45,28 @@ export function createPostgresStorage(env = process.env) {
 
   const table = (tab) => `${ident(schema)}.${ident(tableName(tab))}`;
 
+  // Creates the tables and adds columns and indexes that schema.js gained since. It first looks at what exists in just two
+  // queries and then changes only what is missing, so a normal start does almost no work (the old way ran one query per
+  // column, about 300, which took over a minute against a faraway database and could make a host give up waiting).
   async function init() {
     await pool.query(`CREATE SCHEMA IF NOT EXISTS ${ident(schema)}`);
+    const { rows: columns } = await pool.query('SELECT table_name, column_name FROM information_schema.columns WHERE table_schema = $1', [schema]);
+    const { rows: indexes } = await pool.query('SELECT indexname FROM pg_catalog.pg_indexes WHERE schemaname = $1', [schema]);
+    const haveColumns = new Map();
+    for (const { table_name: t, column_name: c } of columns) haveColumns.set(t, (haveColumns.get(t) || new Set()).add(c));
+    const haveIndexes = new Set(indexes.map((i) => i.indexname));
     for (const tab of Object.keys(TABS)) {
-      const cols = TABS[tab].map(([name, type]) => `${ident(name)} ${SQL_TYPE[type]}`);
-      await pool.query(`CREATE TABLE IF NOT EXISTS ${table(tab)} (_id bigserial PRIMARY KEY, ${cols.join(', ')})`);
-      // Safe schema upgrades: add columns that schema.js gained since the table was made.
-      for (const [name, type] of TABS[tab]) {
-        await pool.query(`ALTER TABLE ${table(tab)} ADD COLUMN IF NOT EXISTS ${ident(name)} ${SQL_TYPE[type]}`);
+      const name = tableName(tab);
+      const have = haveColumns.get(name);
+      if (!have) {
+        const cols = TABS[tab].map(([col, type]) => `${ident(col)} ${SQL_TYPE[type]}`);
+        await pool.query(`CREATE TABLE IF NOT EXISTS ${table(tab)} (_id bigserial PRIMARY KEY, ${cols.join(', ')})`);
       }
-      await pool.query(`CREATE INDEX IF NOT EXISTS ${ident(`${tableName(tab)}_school`)} ON ${table(tab)} (school_id)`);
+      for (const [col, type] of TABS[tab]) {
+        if (have && have.has(col)) continue; // already there
+        await pool.query(`ALTER TABLE ${table(tab)} ADD COLUMN IF NOT EXISTS ${ident(col)} ${SQL_TYPE[type]}`);
+      }
+      if (!haveIndexes.has(`${name}_school`)) await pool.query(`CREATE INDEX IF NOT EXISTS ${ident(`${name}_school`)} ON ${table(tab)} (school_id)`);
     }
     await files.init();
   }

@@ -89,3 +89,27 @@ test('postgres: the real service adds a bus and saves a repair entry', opts, asy
     assert.equal(log[0].action, 'Added');
   } finally { await storage.drop(); }
 });
+
+test('start-up is quick when nothing is missing, and still repairs a missing table, column or index', opts, async () => {
+  const storage = await freshStorage(); // already initialised once
+  try {
+    const original = storage.pool.query.bind(storage.pool);
+    let queries = 0;
+    storage.pool.query = (...args) => { queries++; return original(...args); };
+    await storage.init();
+    assert.ok(queries <= 5, `a second start used ${queries} queries`); // it was about 300 before
+
+    const schema = storage.pool.options?.options ? storage.pool.options.options.replace('-c search_path=', '') : 'public';
+    storage.pool.query = original;
+    await original(`ALTER TABLE "${schema}"."buses" DROP COLUMN "driver_name"`);
+    await original(`DROP INDEX "${schema}"."buses_school"`);
+    await original(`DROP TABLE "${schema}"."fuel_records"`);
+    await storage.init();
+    const cols = (await original('SELECT column_name FROM information_schema.columns WHERE table_schema = $1 AND table_name = $2', [schema, 'buses'])).rows.map((r) => r.column_name);
+    assert.ok(cols.includes('driver_name'));
+    const idx = (await original('SELECT 1 FROM pg_catalog.pg_indexes WHERE schemaname = $1 AND indexname = $2', [schema, 'buses_school'])).rows;
+    assert.equal(idx.length, 1);
+    const fuel = (await original('SELECT 1 FROM information_schema.tables WHERE table_schema = $1 AND table_name = $2', [schema, 'fuel_records'])).rows;
+    assert.equal(fuel.length, 1);
+  } finally { await storage.drop(); }
+});
