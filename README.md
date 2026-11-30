@@ -7,6 +7,7 @@ A logbook for school and transport organisations. It records every service, repa
 - **Repeat repairs:** which buses keep coming back for the same fault, and likely reasons
 - **Enter a bill:** upload the driver's bill, optionally let AI read it, check the details and save
 - **Fuel expense (a tab on each bus):** refuelling and interval records with litres, odometer, price, amount, petrol station and bill number; amounts come from a dated diesel price list; mileage (km/L) is worked out between full-tank fills; each refuelling is counted as a Diesel expense in the reports
+- **Fuel & mileage report (under Reports):** per bus for a month or a year: diesel bought, fuel cost, average price, km covered, mileage (km/L) and cost per km, with a mileage bar chart by bus
 - **Timetable:** each bus's trips, with every stop's pickup time, drop-off time and students, and the morning and evening km of each trip; stops and trips can be edited and deleted
 - **Monthly / Yearly report:** income, expenses (running costs, insurance & compliance, repair & maintenance) and net per bus for a month or a year; click a row for every actual expense behind it
 - **Late & extra km report:** trips, late buses and extra km per bus per day

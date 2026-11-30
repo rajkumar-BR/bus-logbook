@@ -65,12 +65,12 @@ async function getLists(force = false) {
 const billTabs = (active) => `<nav class="rtabs" aria-label="Bills">${[['new', 'Bus repair bill'], ['tyrebill', 'Tyre repair bill']].map(([k, l]) => `<a href="#${k}" ${k === active ? 'aria-current="page"' : ''}>${l}</a>`).join('')}</nav>`;
 
 // Daily report, Tyre report and Repeat repairs live under one "Reports" item in the menu; these tabs move between them.
-const reportTabs = (active) => `<nav class="rtabs" aria-label="Reports">${[['monthlyyearlyreport', 'Monthly / Yearly report'], ['latereport', 'Late & extra km report'], ['tyrereport', 'Tyre report'], ['repeats', 'Repeat repairs']].map(([k, l]) => `<a href="#${k}" ${k === active ? 'aria-current="page"' : ''}>${l}</a>`).join('')}</nav>`;
+const reportTabs = (active) => `<nav class="rtabs" aria-label="Reports">${[['monthlyyearlyreport', 'Monthly / Yearly report'], ['fuelreport', 'Fuel & mileage report'], ['latereport', 'Late & extra km report'], ['tyrereport', 'Tyre report'], ['repeats', 'Repeat repairs']].map(([k, l]) => `<a href="#${k}" ${k === active ? 'aria-current="page"' : ''}>${l}</a>`).join('')}</nav>`;
 
 // ---------- router
 
-const views = { fleet: viewFleet, timetable: viewTimetable, charts: viewCharts, monthlyyearlyreport: viewMonthlyYearlyReport, expensedetail: viewExpenseDetail, incomereport: viewMonthlyYearlyReport, latereport: viewLateReport, bus: viewBus, repeats: viewRepeats, new: viewNew, correct: viewCorrect, buses: viewBuses, import: viewImport, editbus: viewEditBus, changelog: viewChangeLog, tyres: viewTyres, tyrereport: viewTyreReport, tyrebill: viewTyreBill };
-const NAV_FOR = { fleet: '#fleet', timetable: '#timetable', charts: '#charts', monthlyyearlyreport: '#monthlyyearlyreport', expensedetail: '#monthlyyearlyreport', incomereport: '#monthlyyearlyreport', latereport: '#monthlyyearlyreport', bus: '#fleet', repeats: '#monthlyyearlyreport', new: '#new', correct: '#new', buses: '#buses', import: '#import', editbus: '#fleet', changelog: '#changelog', tyres: '#tyres', tyrereport: '#monthlyyearlyreport', tyrebill: '#new' };
+const views = { fleet: viewFleet, timetable: viewTimetable, charts: viewCharts, monthlyyearlyreport: viewMonthlyYearlyReport, fuelreport: viewFuelReport, expensedetail: viewExpenseDetail, incomereport: viewMonthlyYearlyReport, latereport: viewLateReport, bus: viewBus, repeats: viewRepeats, new: viewNew, correct: viewCorrect, buses: viewBuses, import: viewImport, editbus: viewEditBus, changelog: viewChangeLog, tyres: viewTyres, tyrereport: viewTyreReport, tyrebill: viewTyreBill };
+const NAV_FOR = { fleet: '#fleet', timetable: '#timetable', charts: '#charts', monthlyyearlyreport: '#monthlyyearlyreport', fuelreport: '#monthlyyearlyreport', expensedetail: '#monthlyyearlyreport', incomereport: '#monthlyyearlyreport', latereport: '#monthlyyearlyreport', bus: '#fleet', repeats: '#monthlyyearlyreport', new: '#new', correct: '#new', buses: '#buses', import: '#import', editbus: '#fleet', changelog: '#changelog', tyres: '#tyres', tyrereport: '#monthlyyearlyreport', tyrebill: '#new' };
 
 async function router() {
   const [name, arg] = location.hash.slice(1).split('/');
@@ -522,6 +522,71 @@ async function viewExpenseDetail(arg = '') {
     </div>`;
 }
 
+// ---------- Fuel & mileage report: what each bus bought, spent and its mileage, for a month or a year
+
+async function viewFuelReport(arg = '') {
+  // hash: view ! year ! month ! bus   (view is "monthly" or "yearly"; year and month default to today's)
+  const [viewPart = '', yearPart = '', monthPart = '', busPart = ''] = arg ? arg.split('!') : [];
+  const yearly = viewPart === 'yearly';
+  const todayDate = new Date().toLocaleDateString('en-CA');
+  const thisYear = Number(todayDate.slice(0, 4));
+  const year = /^\d{4}$/.test(yearPart) ? Number(yearPart) : thisYear;
+  const month = /^(0?[1-9]|1[0-2])$/.test(monthPart) ? Number(monthPart) : Number(todayDate.slice(5, 7));
+  const pad = (n) => String(n).padStart(2, '0');
+  const from = yearly ? `${year}-01-01` : `${year}-${pad(month)}-01`;
+  const to = yearly ? `${year}-12-31` : `${year}-${pad(month)}-${pad(new Date(year, month, 0).getDate())}`;
+  const lists = await getLists(true);
+  const selectedBus = lists.buses.some((b) => b.bus_no === busPart) ? busPart : '';
+  const report = await api(`/api/reports/fuel?start_date=${from}&end_date=${to}&bus_no=${encodeURIComponent(selectedBus)}`);
+  const periodName = yearly ? String(year) : `${MONTH_FULL[month - 1]} ${year}`;
+  const km = (v) => (v === '' ? '—' : `${Number(v).toLocaleString('en-IN')} km`);
+  const kmpl = (v, est) => (v === '' ? '—' : `${est ? '≈ ' : ''}${v} km/L`);
+  const rupee = (v) => (v === '' ? '—' : `₹${Number(v).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`);
+  const t = report.totals;
+  const withMileage = report.buses.filter((b) => b.mileage !== '');
+  const best = Math.max(1, ...withMileage.map((b) => b.mileage));
+  const sel = (id, label, options, current) => `<div class="fgroup"><label for="${id}">${label}</label><select id="${id}">${options.map(([v, l]) => `<option value="${esc(v)}" ${String(v) === String(current) ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></div>`;
+  const busNos = lists.buses.map((b) => b.bus_no);
+
+  main.innerHTML = `
+    ${reportTabs('fuelreport')}<div class="topbar"><div><h1>Fuel &amp; mileage report</h1><p class="sub">Diesel bought and spent, and the mileage worked out from the odometer readings, for one month or one year · record fuel on each bus's Fuel expense tab</p></div></div>
+    <form class="report-filter" id="fuelreport-filter">
+      ${sel('fr-view', 'View', [['monthly', 'Monthly'], ['yearly', 'Yearly']], yearly ? 'yearly' : 'monthly')}
+      ${yearly ? '' : sel('fr-month', 'Month', MONTH_FULL.map((n, i) => [i + 1, n]), month)}
+      ${sel('fr-year', 'Year', Array.from({ length: 6 }, (_, i) => [thisYear - i, thisYear - i]), year)}
+      <div class="fgroup"><label for="fr-bus">Bus</label><select id="fr-bus"><option value="">All buses</option>${lists.buses.map((bus) => `<option value="${esc(bus.bus_no)}" ${bus.bus_no === selectedBus ? 'selected' : ''}>${esc(bus.label)}</option>`).join('')}</select></div>
+    </form>
+    <div class="strip">
+      <div><div class="n">${Number(t.litres).toLocaleString('en-IN')} L</div><div class="d">Diesel bought · ${t.fills} fill${t.fills === 1 ? '' : 's'}</div></div>
+      <div><div class="n">${inr(t.amount)}</div><div class="d">Fuel cost</div></div>
+      <div><div class="n">${rupee(t.avg_price)}</div><div class="d">Average price per litre</div></div>
+      <div><div class="n">${km(t.km)}</div><div class="d">Km covered (from odometer readings)</div></div>
+      <div><div class="n">${kmpl(t.mileage, t.estimated)}</div><div class="d">Mileage${t.cost_per_km !== '' ? ` · ${rupee(t.cost_per_km)} per km` : ''}</div></div>
+    </div>
+    ${withMileage.length > 1 ? `<div class="panel report-panel"><div class="panel-h"><h2>Mileage by bus · ${esc(periodName)}</h2><span class="hint">km per litre: higher is better</span></div>
+      <div class="mbars">${withMileage.map((b) => `<div class="mbar"><span class="mlabel">Bus ${esc(b.bus_no)}</span><div class="mtrack"><div class="mfill" style="width:${((b.mileage / best) * 100).toFixed(1)}%;background:${CHART_COLORS[busNos.indexOf(b.bus_no) % CHART_COLORS.length]}"></div></div><span class="mval">${kmpl(b.mileage, b.estimated)}</span></div>`).join('')}</div></div>` : ''}
+    <div class="panel report-panel">
+      <div class="panel-h"><h2>${selectedBus ? `Bus ${esc(selectedBus)}` : 'Buses'} · ${esc(periodName)}</h2><span class="hint">Mileage = km between odometer readings ÷ litres put in · ≈ means an estimate, because the tank was not marked full at both readings</span></div>
+      <div class="tbl-wrap"><table><thead><tr><th>Bus / driver</th><th>Fills</th><th>Litres</th><th>Fuel cost</th><th>Avg ₹ / L</th><th>Km covered</th><th>Mileage</th><th>₹ per km</th></tr></thead>
+      <tbody>${report.buses.map((b) => `<tr>
+        <td><button class="text-link" data-go="#bus/${encodeURIComponent(b.bus_no)}">Bus ${esc(b.bus_no)}</button><div class="hint">${esc(b.driver_name || 'Driver not recorded')}</div></td>
+        <td class="mono">${b.fills}</td><td class="mono">${b.litres ? Number(b.litres).toLocaleString('en-IN') : '—'}</td><td class="mono">${b.amount ? inr(b.amount) : '—'}</td><td class="mono">${rupee(b.avg_price)}</td>
+        <td class="mono">${b.km ? km(b.km) : '—'}</td><td class="mono">${b.mileage === '' ? '<span class="hint">no readings</span>' : `<b>${kmpl(b.mileage, b.estimated)}</b>`}</td><td class="mono">${rupee(b.cost_per_km)}</td>
+      </tr>`).join('') || '<tr><td colspan="8" class="hint">No buses.</td></tr>'}
+      ${report.buses.length > 1 ? `<tr><td><b>All buses</b></td><td class="mono"><b>${t.fills}</b></td><td class="mono"><b>${Number(t.litres).toLocaleString('en-IN')}</b></td><td class="mono"><b>${inr(t.amount)}</b></td><td class="mono"><b>${rupee(t.avg_price)}</b></td><td class="mono"><b>${km(t.km)}</b></td><td class="mono"><b>${kmpl(t.mileage, t.estimated)}</b></td><td class="mono"><b>${rupee(t.cost_per_km)}</b></td></tr>` : ''}
+      </tbody></table></div>
+    </div>`;
+
+  const go = (over = {}) => {
+    const v = { view: yearly ? 'yearly' : 'monthly', year, month, bus: selectedBus, ...over };
+    location.hash = `#fuelreport/${encodeURIComponent(`${v.view}!${v.year}!${v.month}!${v.bus}`)}`;
+  };
+  $('#fr-view').addEventListener('change', (e) => go({ view: e.target.value }));
+  $('#fr-month')?.addEventListener('change', (e) => go({ month: e.target.value }));
+  $('#fr-year').addEventListener('change', (e) => go({ year: e.target.value }));
+  $('#fr-bus').addEventListener('change', (e) => go({ bus: e.target.value }));
+}
+
 // ---------- Late & extra km report
 
 async function viewLateReport(range = '') {
@@ -840,8 +905,8 @@ async function renderFuelTab(busNo, slot) {
     <div class="strip">
       <div><div class="n">${inr(s.amount)}</div><div class="d">Fuel spend (all records)</div></div>
       <div><div class="n">${Number(s.litres).toLocaleString('en-IN')} L</div><div class="d">Diesel bought</div></div>
-      <div><div class="n">${mileage(s.average_mileage)}</div><div class="d">Average mileage${s.intervals ? ` · ${s.intervals} full-tank interval${s.intervals === 1 ? '' : 's'}` : ''}</div></div>
-      <div><div class="n">${mileage(s.last_mileage)}</div><div class="d">Latest mileage</div></div>
+      <div><div class="n">${s.estimated && s.average_mileage !== '' ? '≈ ' : ''}${mileage(s.average_mileage)}</div><div class="d">Average mileage${s.intervals ? ` · ${s.intervals} ${s.estimated ? 'estimated' : 'full-tank'} interval${s.intervals === 1 ? '' : 's'}` : ''}</div></div>
+      <div><div class="n">${s.estimated && s.last_mileage !== '' ? '≈ ' : ''}${mileage(s.last_mileage)}</div><div class="d">Latest mileage</div></div>
       <div><div class="n">${s.records}</div><div class="d">Fuel records</div></div>
     </div>
     <div class="panel report-panel">
@@ -850,14 +915,14 @@ async function renderFuelTab(busNo, slot) {
         <div class="error full" id="fu-error" hidden></div>
         <div class="field full"><label for="fu-type">Fuel record type<span class="req">*</span></label><select id="fu-type"><option value="Refuelling">Refuelling</option><option value="Interval">Interval</option></select>
           <span class="hint">Use Refuelling for a purchase; use Interval for verified full-tank mileage.</span></div>
-        <div class="field full"><label for="fu-full">Full tank</label><input id="fu-full" type="checkbox" style="width:auto">
+        <div class="field full fu-check"><label for="fu-full"><input id="fu-full" type="checkbox"><span>Full tank</span></label>
           <span class="hint">Tick only when the tank was filled completely. Date and odometer are required for this fill.</span></div>
         <div class="field"><label for="fu-date">Date (blank = today)</label><input id="fu-date" type="date" max="${esc(data.today)}" value="${esc(data.today)}"></div>
         <div class="field"><label for="fu-litres">Diesel purchased (L)<span class="req">*</span></label><input id="fu-litres" type="number" min="0" step="0.01" inputmode="decimal"></div>
         <div class="field"><label for="fu-odo">Odometer reading (km, optional)</label><input id="fu-odo" type="number" min="0" step="1" inputmode="numeric" value="0"></div>
         <div class="field"><label for="fu-bill">Bill number (optional)</label><input id="fu-bill" maxlength="40" autocomplete="off"></div>
-        <div class="field"><label for="fu-price">Diesel price (₹ / L)</label><input id="fu-price" type="number" min="0" step="0.01" inputmode="decimal">
-          <span class="hint">Price used for the calculated amount, or amount ÷ litres for an entered bill.</span></div>
+        <div class="field"><label for="fu-price">Diesel price (₹ / L)</label><input id="fu-price" readonly tabindex="-1" class="auto-field" title="Worked out automatically">
+          <span class="hint" id="fu-price-hint">Worked out automatically: amount ÷ litres.</span></div>
         <div class="field"><label for="fu-amount">Amount (₹)</label><input id="fu-amount" type="number" min="0" step="0.01" inputmode="decimal">
           <span class="hint" id="fu-amount-hint">Automatically calculated from dated diesel prices when covered. Enter the actual bill total to override.</span></div>
         <div class="field"><label for="fu-station">Petrol station (optional)</label><input id="fu-station" maxlength="80" autocomplete="off"></div>
@@ -865,13 +930,13 @@ async function renderFuelTab(busNo, slot) {
       </form>
     </div>
     <div class="panel report-panel">
-      <div class="panel-h"><h2>Fuel records · Bus ${esc(busNo)}</h2><span class="hint">Mileage = km since the previous full tank ÷ litres put in since then</span></div>
+      <div class="panel-h"><h2>Fuel records · Bus ${esc(busNo)}</h2><span class="hint">Mileage = km since the previous odometer reading ÷ litres put in since then · exact between two full tanks, ≈ an estimate otherwise</span></div>
       <div class="tbl-wrap"><table><thead><tr><th>Date</th><th>Type</th><th>Litres</th><th>Odometer</th><th>₹ / L</th><th>Amount</th><th>Station / bill</th><th>Mileage</th><th>Actions</th></tr></thead>
       <tbody>${data.records.map((r) => `<tr>
         <td>${fullDate(r.fuel_date)}</td><td>${esc(r.record_type)}${r.full_tank ? '<div class="hint">Full tank</div>' : ''}</td><td class="mono">${r.litres}</td><td class="mono">${r.odometer_km === '' ? '—' : Number(r.odometer_km).toLocaleString('en-IN')}</td>
         <td class="mono">${r.price_per_litre === '' ? '—' : r.price_per_litre}</td><td class="mono">${r.amount === '' ? '—' : inr(r.amount)}${r.record_type === 'Interval' ? '<div class="hint">not an expense</div>' : ''}</td>
         <td>${esc(r.station || '—')}${r.bill_no ? `<div class="hint">Bill ${esc(r.bill_no)}</div>` : ''}</td>
-        <td class="mono">${r.mileage ? `<b>${r.mileage} km/L</b><div class="hint">${Number(r.interval_km).toLocaleString('en-IN')} km on ${r.interval_litres} L</div>` : '—'}</td>
+        <td class="mono">${r.mileage ? `<b>${r.mileage} km/L</b><div class="hint">${Number(r.interval_km).toLocaleString('en-IN')} km on ${r.interval_litres} L</div>` : r.est_mileage ? `≈ ${r.est_mileage} km/L<div class="hint">estimate: ${Number(r.est_km).toLocaleString('en-IN')} km on ${r.est_litres} L, tank not full</div>` : '—'}</td>
         <td class="tt-acts"><button type="button" class="icon-btn" data-fedit="${esc(r.fuel_id)}" aria-label="Edit this fuel record" title="Edit">${ICON_EDIT}</button><button type="button" class="icon-btn danger" data-fdel="${esc(r.fuel_id)}" aria-label="Delete this fuel record" title="Delete">${ICON_TRASH}</button></td>
       </tr>`).join('') || '<tr><td colspan="9" class="hint">No fuel records yet.</td></tr>'}</tbody></table></div>
     </div>
@@ -894,7 +959,18 @@ async function renderFuelTab(busNo, slot) {
   const refreshCalc = () => {
     const listed = priceFor(q('fu-date').value || data.today);
     const litres = Number(q('fu-litres').value);
-    q('fu-price').placeholder = listed ? `${listed.price_per_litre} (price list)` : 'not in the price list';
+    const amount = Number(q('fu-amount').value);
+    // the price is never typed: it is the amount ÷ litres when an amount is entered, otherwise the price-list price for the date
+    if (amount > 0 && litres > 0) {
+      q('fu-price').value = (amount / litres).toFixed(2);
+      q('fu-price-hint').textContent = 'Worked out from the amount ÷ litres.';
+    } else if (listed) {
+      q('fu-price').value = Number(listed.price_per_litre).toFixed(2);
+      q('fu-price-hint').textContent = 'From the diesel price list for this date.';
+    } else {
+      q('fu-price').value = '';
+      q('fu-price-hint').textContent = 'Worked out automatically: enter the amount, or add the price below.';
+    }
     q('fu-amount').placeholder = listed && litres > 0 ? (litres * listed.price_per_litre).toFixed(2) : '';
     q('fu-amount-hint').textContent = !listed && q('fu-type').value === 'Refuelling'
       ? 'No diesel price covers this date: enter the price or the actual bill total, or add the price below.'
@@ -907,7 +983,7 @@ async function renderFuelTab(busNo, slot) {
     q('fu-save').textContent = editing ? 'Save changes' : 'Save fuel record';
     refreshCalc();
   };
-  ['fu-date', 'fu-litres', 'fu-type'].forEach((id) => q(id).addEventListener('input', syncType));
+  ['fu-date', 'fu-litres', 'fu-amount', 'fu-type'].forEach((id) => q(id).addEventListener('input', syncType));
   syncType();
   const reset = () => {
     editing = null;
@@ -924,7 +1000,7 @@ async function renderFuelTab(busNo, slot) {
     ev.preventDefault();
     const body = {
       record_type: q('fu-type').value, full_tank: q('fu-full').checked, fuel_date: q('fu-date').value, litres: q('fu-litres').value,
-      odometer_km: q('fu-odo').value, bill_no: q('fu-bill').value, price_per_litre: q('fu-price').value, amount: q('fu-amount').value, station: q('fu-station').value,
+      odometer_km: q('fu-odo').value, bill_no: q('fu-bill').value, amount: q('fu-amount').value, station: q('fu-station').value,
     };
     q('fu-save').disabled = true;
     try {
@@ -948,7 +1024,6 @@ async function renderFuelTab(busNo, slot) {
     q('fu-litres').value = r.litres;
     q('fu-odo').value = r.odometer_km === '' ? 0 : r.odometer_km;
     q('fu-bill').value = r.bill_no;
-    q('fu-price').value = r.price_per_litre;
     q('fu-amount').value = r.amount;
     q('fu-station').value = r.station;
     q('fu-title').textContent = `Edit the fuel record of ${fullDate(r.fuel_date)}`;

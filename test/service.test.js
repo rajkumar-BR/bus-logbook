@@ -957,3 +957,46 @@ test('editing and removing a fuel record keeps its expense in step, and the pric
   assert.equal((await service.getFuel('01')).prices.length, 1);
   await assert.rejects(service.removeDieselPrice('2026-11-20'), /not found/);
 });
+
+test('every odometer reading gives a mileage: verified between full tanks, an estimate otherwise', async () => {
+  const { service } = fuelSetup();
+  const fill = (date, litres, odo, full) => service.addFuel('01', { fuel_date: date, litres, odometer_km: odo, full_tank: full, amount: litres * 90 });
+  await fill('2026-11-01', 40, 10000, false); // first reading: nothing to compare with
+  await fill('2026-11-06', 30, 10270, false); // 270 km on 30 litres, but the tank was not marked full: an estimate
+  await fill('2026-11-12', 20, '', false); // no odometer: its litres count toward the next reading
+  await fill('2026-11-15', 30, 10520, false); // 250 km on 20 + 30 litres
+  let f = await service.getFuel('01');
+  assert.deepEqual(f.records.map((r) => [r.fuel_date, r.mileage ?? null, r.est_mileage ?? null]), [['2026-11-15', null, 5], ['2026-11-12', null, null], ['2026-11-06', null, 9], ['2026-11-01', null, null]]);
+  assert.equal(f.records[0].est_km, 250);
+  assert.equal(f.records[0].est_litres, 50);
+  assert.deepEqual([f.summary.estimated, f.summary.average_mileage, f.summary.last_mileage, f.summary.intervals], [true, 6.5, 5, 2]); // 520 km on 80 litres
+  // two full-tank readings give a verified mileage, which replaces the estimates and becomes the average
+  await fill('2026-11-20', 40, 10900, true);
+  await fill('2026-11-27', 38, 11300, true); // 400 km on 38 litres
+  f = await service.getFuel('01');
+  assert.equal(f.records[0].mileage, 10.53);
+  assert.equal(f.records[0].est_mileage, undefined);
+  assert.deepEqual([f.summary.estimated, f.summary.average_mileage, f.summary.last_mileage, f.summary.intervals], [false, 10.53, 10.53, 1]);
+});
+
+test('the fuel and mileage report adds up each bus for a period, using the odometer readings', async () => {
+  const { service } = fuelSetup();
+  const fill = (bus, date, litres, odo, full, amount) => service.addFuel(bus, { fuel_date: date, litres, odometer_km: odo, full_tank: full, amount });
+  await fill('01', '2026-10-28', 40, 10000, true, 3600); // before the period: it starts the interval
+  await fill('01', '2026-11-05', 25, 10250, true, 2250); // 250 km on 25 litres = 10 km/L
+  await fill('01', '2026-11-20', 30, 10550, true, 2850); // 300 km on 30 litres = 10 km/L
+  await fill('02', '2026-11-10', 20, 5000, false, 1900); // bus 02: one reading, no mileage yet
+  const r = await service.getFuelReport('2026-11-01', '2026-11-30');
+  const one = r.buses.find((b) => b.bus_no === '01');
+  assert.deepEqual([one.fills, one.litres, one.amount, one.avg_price, one.km, one.mileage, one.estimated, one.cost_per_km], [2, 55, 5100, 92.73, 550, 10, false, 9.27]);
+  const two = r.buses.find((b) => b.bus_no === '02');
+  assert.deepEqual([two.fills, two.litres, two.amount, two.mileage, two.km], [1, 20, 1900, '', 0]);
+  assert.deepEqual([r.totals.fills, r.totals.litres, r.totals.amount, r.totals.km, r.totals.mileage], [3, 75, 7000, 550, 10]);
+  // a period that holds no fills is empty, and a single bus can be asked for
+  const none = await service.getFuelReport('2026-09-01', '2026-09-30');
+  assert.deepEqual([none.totals.fills, none.totals.litres, none.totals.mileage], [0, 0, '']);
+  assert.deepEqual((await service.getFuelReport('2026-11-01', '2026-11-30', '02')).buses.map((b) => b.bus_no), ['02']);
+  await assert.rejects(service.getFuelReport('2026-11-30', '2026-11-01'), /on or before/);
+  await assert.rejects(service.getFuelReport('x', 'y'), /valid start and end/);
+  await assert.rejects(service.getFuelReport('2026-11-01', '2026-11-30', '99'), /not active or does not exist/);
+});

@@ -1339,6 +1339,20 @@ export function createService(storage, { readBill = null, today = localToday, us
       last = r;
       litresSince = 0;
     }
+    // Every odometer reading counts: where two readings are not both full-tank fills, the mileage between them is an estimate
+    // (km between the readings / litres put in since the earlier reading), shown as such.
+    let prev = null;
+    let litresBetween = 0;
+    for (const r of ordered) {
+      litresBetween += r.litres;
+      if (r.odometer_km === '') continue;
+      if (prev && !r.mileage) {
+        const km = r.odometer_km - prev.odometer_km;
+        if (km > 0 && litresBetween > 0) Object.assign(r, { est_mileage: r2(km / litresBetween), est_km: km, est_litres: r2(litresBetween) });
+      }
+      prev = r;
+      litresBetween = 0;
+    }
     return ordered;
   }
 
@@ -1347,10 +1361,13 @@ export function createService(storage, { readBill = null, today = localToday, us
     if (!bus) throw new UserError(`Bus ${busNo} is not active or does not exist.`, 404);
     const live = (await storage.read('Fuel records')).filter((r) => r.fuel_id && r.bus_no === bus.bus_no && r.record_status !== 'Removed');
     const ordered = withMileage(live);
-    const intervals = ordered.filter((r) => r.mileage);
+    const verified = ordered.filter((r) => r.mileage);
+    const estimated = ordered.filter((r) => !r.mileage && r.est_mileage);
+    const useVerified = verified.length > 0; // the average comes from full-tank intervals when there are any, otherwise from the estimates
+    const intervals = useVerified ? verified : estimated;
     const purchases = ordered.filter((r) => r.record_type === 'Refuelling');
-    const km = intervals.reduce((a, r) => a + r.interval_km, 0);
-    const litres = intervals.reduce((a, r) => a + r.interval_litres, 0);
+    const km = intervals.reduce((a, r) => a + (useVerified ? r.interval_km : r.est_km), 0);
+    const litres = intervals.reduce((a, r) => a + (useVerified ? r.interval_litres : r.est_litres), 0);
     return {
       bus_no: bus.bus_no,
       records: [...ordered].reverse(), // newest first
@@ -1359,11 +1376,55 @@ export function createService(storage, { readBill = null, today = localToday, us
         litres: r2(purchases.reduce((a, r) => a + r.litres, 0)),
         amount: r2(purchases.reduce((a, r) => a + (Number(r.amount) || 0), 0)),
         average_mileage: litres ? r2(km / litres) : '',
-        last_mileage: intervals.length ? intervals.at(-1).mileage : '',
+        last_mileage: intervals.length ? (useVerified ? intervals.at(-1).mileage : intervals.at(-1).est_mileage) : '',
+        estimated: !useVerified && estimated.length > 0, // true when the figures come from readings that are not both full tanks
         intervals: intervals.length,
       },
       prices: livePrices(await storage.read('Diesel prices')).map((p) => ({ effective_from: p.effective_from, price_per_litre: Number(p.price_per_litre) })),
       today: today(),
+    };
+  }
+
+  // Fuel and mileage per bus for a period: what was bought and spent, and the mileage worked out from the odometer readings.
+  async function getFuelReport(startDate = '', endDate = '', busNo = '') {
+    const from = String(startDate || '');
+    const to = String(endDate || from);
+    if (!isDate(from) || !isDate(to)) throw new UserError('Choose valid start and end dates.');
+    if (from > to) throw new UserError('The start date must be on or before the end date.');
+    if (L.daysBetween(from, to) + 1 > 366) throw new UserError('Choose a date range of 366 days or less.');
+    const allBuses = (await storage.read('Buses')).filter((b) => b.bus_no && b.active !== false);
+    const selected = String(busNo || '').trim();
+    if (selected && !allBuses.some((b) => b.bus_no === selected)) throw new UserError(`Bus ${selected} is not active or does not exist.`, 404);
+    const all = (await storage.read('Fuel records')).filter((r) => r.fuel_id && r.record_status !== 'Removed');
+    const rows = (selected ? allBuses.filter((b) => b.bus_no === selected) : allBuses).map((b) => {
+      // mileage needs the bus's whole history (an interval starts before the period), then the period's records are picked out
+      const ordered = withMileage(all.filter((r) => r.bus_no === b.bus_no));
+      const inRange = ordered.filter((r) => r.fuel_date >= from && r.fuel_date <= to);
+      const purchases = inRange.filter((r) => r.record_type === 'Refuelling');
+      const verified = inRange.filter((r) => r.mileage);
+      const estimated = inRange.filter((r) => !r.mileage && r.est_mileage);
+      const useVerified = verified.length > 0;
+      const basis = useVerified ? verified : estimated;
+      const km = basis.reduce((a, r) => a + (useVerified ? r.interval_km : r.est_km), 0);
+      const basisLitres = basis.reduce((a, r) => a + (useVerified ? r.interval_litres : r.est_litres), 0);
+      const litres = r2(purchases.reduce((a, r) => a + r.litres, 0));
+      const amount = r2(purchases.reduce((a, r) => a + (Number(r.amount) || 0), 0));
+      const mileage = basisLitres ? r2(km / basisLitres) : '';
+      const avgPrice = litres ? r2(amount / litres) : '';
+      return {
+        bus_no: b.bus_no, driver_name: b.driver_name || '', fills: purchases.length, records: inRange.length, litres, amount, avg_price: avgPrice,
+        km: r2(km), basis_litres: r2(basisLitres), mileage, estimated: !useVerified && estimated.length > 0, cost_per_km: mileage && avgPrice ? r2(avgPrice / mileage) : '',
+      };
+    });
+    const km = rows.reduce((a, r) => a + r.km, 0);
+    const basisLitres = rows.reduce((a, r) => a + r.basis_litres, 0);
+    const litres = r2(rows.reduce((a, r) => a + r.litres, 0));
+    const amount = r2(rows.reduce((a, r) => a + r.amount, 0));
+    const mileage = basisLitres ? r2(km / basisLitres) : '';
+    const avgPrice = litres ? r2(amount / litres) : '';
+    return {
+      from, to, bus_no: selected, buses: rows,
+      totals: { fills: rows.reduce((a, r) => a + r.fills, 0), litres, amount, avg_price: avgPrice, km: r2(km), mileage, estimated: rows.some((r) => r.estimated), cost_per_km: mileage && avgPrice ? r2(avgPrice / mileage) : '' },
     };
   }
 
@@ -1839,5 +1900,5 @@ export function createService(storage, { readBill = null, today = localToday, us
     return I.buildTemplate({ kinds: lists.entry_kinds, systems: lists.systems });
   }
 
-  return { getLists, getFleet, getBus, getEntry, getRepeats, getDailyReport, getMonthlyExpenses, getExpenseDetail, getFuel, addFuel, updateFuel, removeFuel, addDieselPrice, removeDieselPrice, getTimetable, loadTimetable, addStop, updateStop, removeStop, setTripKm, removeTrip, saveDailyReport, saveExpense, setTripTimes, updateTrip, getTyres, addTyres, moveTyres, returnRetread, updateTyreCosts, getTripPlans, checkRepeat, readBillFields, addBusDocument, removeBusDocument, saveEntry, voidEntry, addBus, updateBus, listBuses, getChangeLog, importWorkbook, importTemplate };
+  return { getLists, getFleet, getBus, getEntry, getRepeats, getDailyReport, getMonthlyExpenses, getExpenseDetail, getFuel, getFuelReport, addFuel, updateFuel, removeFuel, addDieselPrice, removeDieselPrice, getTimetable, loadTimetable, addStop, updateStop, removeStop, setTripKm, removeTrip, saveDailyReport, saveExpense, setTripTimes, updateTrip, getTyres, addTyres, moveTyres, returnRetread, updateTyreCosts, getTripPlans, checkRepeat, readBillFields, addBusDocument, removeBusDocument, saveEntry, voidEntry, addBus, updateBus, listBuses, getChangeLog, importWorkbook, importTemplate };
 }

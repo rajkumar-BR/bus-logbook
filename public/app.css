@@ -394,3 +394,16 @@ ol.logs{list-style:none;margin:0;padding:0}
 .tt-trip-acts{display:flex;flex-wrap:wrap;gap:8px}
 .btn.ghost.danger{background:transparent;border:1px solid var(--crit);color:var(--crit)}
 .btn.ghost.danger:hover{background:var(--crit);color:#fff}
+
+/* Fuel form: the Full tank box sits next to its label; the price is a worked-out figure */
+.trip-form .fu-check>label{display:flex;align-items:center;gap:8px;font-size:14px;color:var(--ink);cursor:pointer}
+.trip-form .fu-check input[type=checkbox]{width:18px;height:18px;margin:0;padding:0;flex:none}
+.auto-field{background:var(--surface-2);color:var(--ink);cursor:default}
+
+/* Fuel & mileage report: mileage by bus */
+.mbars{display:flex;flex-direction:column;gap:8px;padding:14px}
+.mbar{display:grid;grid-template-columns:72px 1fr 96px;gap:10px;align-items:center}
+.mlabel{font-size:13px;color:var(--muted)}
+.mtrack{background:var(--surface-2);border-radius:4px;height:16px;overflow:hidden}
+.mfill{height:100%;border-radius:4px;min-width:3px}
+.mval{font-family:var(--mono);font-size:13px;text-align:right}
