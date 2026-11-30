@@ -1326,6 +1326,26 @@ export function createService(storage, { readBill = null, today = localToday, us
     }
   };
 
+  // Load a whole timetable for a bus that has none, in one go (used by the import): trips = [{ stops: [...], morning_km, evening_km }].
+  async function loadTimetable(busNo, trips) {
+    if (!Array.isArray(trips) || !trips.length) throw new UserError('There are no trips to load.');
+    const checked = trips.map((t) => ({ stops: (t.stops || []).map((s) => stopFields(s)), morning: tripKm(t.morning_km, 'Morning km'), evening: tripKm(t.evening_km, 'Evening km') }));
+    if (checked.some((t) => !t.stops.length)) throw new UserError('Every trip needs at least one stop.');
+    const now = localNow();
+    return storage.transact((tx) => {
+      const bus = tx.read('Buses').find((b) => b.bus_no === String(busNo) && b.active !== false);
+      if (!bus) throw new UserError(`Bus ${busNo} is not active or does not exist.`, 404);
+      if (tripNumbers(tx.read('Bus stops'), tx.read('Bus trips'), bus.bus_no).length) throw new UserError(`Bus ${bus.bus_no} already has a timetable.`);
+      checked.forEach((t, i) => {
+        tx.append('Bus trips', [{ bus_no: bus.bus_no, trip_number: i + 1, morning_km: t.morning, evening_km: t.evening, record_status: '', entered_by: user, entered_at: now }]);
+        tx.append('Bus stops', t.stops.map((f, j) => ({ stop_id: `S-${randomUUID().slice(0, 8)}`, bus_no: bus.bus_no, trip_number: i + 1, stop_order: j + 1, ...f, record_status: '', entered_by: user, entered_at: now })));
+      });
+      const stopCount = checked.reduce((a, t) => a + t.stops.length, 0);
+      tx.append('Change log', [{ timestamp: now, user, action: 'Added', tab: 'Bus stops', record_id: bus.bus_no, field: 'timetable', old_value: '', new_value: `${checked.length} trip${checked.length === 1 ? '' : 's'}, ${stopCount} stops` }]);
+      return { trips: checked.length, stops: stopCount };
+    });
+  }
+
   async function getTimetable(busNo) {
     const d = await load();
     const bus = activeBuses(d).find((b) => b.bus_no === String(busNo));
@@ -1649,5 +1669,5 @@ export function createService(storage, { readBill = null, today = localToday, us
     return I.buildTemplate({ kinds: lists.entry_kinds, systems: lists.systems });
   }
 
-  return { getLists, getFleet, getBus, getEntry, getRepeats, getDailyReport, getMonthlyExpenses, getExpenseDetail, getTimetable, addStop, updateStop, removeStop, setTripKm, removeTrip, saveDailyReport, saveExpense, setTripTimes, updateTrip, getTyres, addTyres, moveTyres, returnRetread, updateTyreCosts, getTripPlans, checkRepeat, readBillFields, addBusDocument, removeBusDocument, saveEntry, voidEntry, addBus, updateBus, listBuses, getChangeLog, importWorkbook, importTemplate };
+  return { getLists, getFleet, getBus, getEntry, getRepeats, getDailyReport, getMonthlyExpenses, getExpenseDetail, getTimetable, loadTimetable, addStop, updateStop, removeStop, setTripKm, removeTrip, saveDailyReport, saveExpense, setTripTimes, updateTrip, getTyres, addTyres, moveTyres, returnRetread, updateTyreCosts, getTripPlans, checkRepeat, readBillFields, addBusDocument, removeBusDocument, saveEntry, voidEntry, addBus, updateBus, listBuses, getChangeLog, importWorkbook, importTemplate };
 }

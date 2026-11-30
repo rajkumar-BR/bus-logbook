@@ -70,14 +70,10 @@ try {
     if (!appBus) { skipped++; continue; }
     if ((await service.getTimetable(appBus)).trips.length) { console.log(`  -> Bus ${appBus} already has a timetable: skipped.`); skipped++; continue; }
     try {
-      for (const [i, t] of b.trips.entries()) {
-        for (const [j, s] of t.stops.entries()) await service.addStop(appBus, { ...s, trip_number: i === 0 ? 1 : (j === 0 ? 'new' : i + 1) });
-        await service.setTripKm(appBus, i + 1, { morning_km: t.morning_km, evening_km: t.evening_km });
-      }
+      await service.loadTimetable(appBus, b.trips); // one transaction per bus: all of its trips or nothing
       loaded++;
-    } catch (err) { // do not leave half a timetable behind: take its trips off again
-      console.error(`  -> Bus ${appBus} failed (${err.message}); its partly added trips were taken off again.`);
-      while ((await service.getTimetable(appBus)).trips.length) await service.removeTrip(appBus, 1);
+    } catch (err) {
+      console.error(`  -> Bus ${appBus} failed (${err.message}); nothing was saved for it.`);
       skipped++;
     }
   }

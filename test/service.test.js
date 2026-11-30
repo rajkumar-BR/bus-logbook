@@ -825,3 +825,25 @@ test('timetable stops are checked', async () => {
   await assert.rejects(service.getTimetable('99'), /not active or does not exist/);
   assert.deepEqual((await service.getTimetable('01')).trips, []); // nothing was saved by the failed adds
 });
+
+test('a whole timetable can be loaded at once, only for a bus that has none, and all or nothing', async () => {
+  const storage = memoryStorage({ Buses: [{ bus_no: '01', active: true, status: 'On route' }, { bus_no: '02', active: true, status: 'On route' }] });
+  const service = createService(storage, { today: () => '2026-11-19', user: 'import' });
+  const trips = [
+    { stops: [{ stop: 'Valaiyur', pickup_time: '07:40', drop_time: '17:10', students: 2 }, { stop: 'SCHOOL', pickup_time: '09:00', drop_time: '16:00', students: '' }], morning_km: 29, evening_km: 29 },
+    { stops: [{ stop: 'Mavalingai', pickup_time: '08:50', drop_time: '16:10', students: 36 }], morning_km: 10, evening_km: '' },
+  ];
+  assert.deepEqual(await service.loadTimetable('01', trips), { trips: 2, stops: 3 });
+  const t = await service.getTimetable('01');
+  assert.deepEqual(t.trips.map((x) => [x.trip_number, x.stops.map((y) => [y.stop_order, y.stop]), x.morning_km, x.evening_km]), [[1, [[1, 'Valaiyur'], [2, 'SCHOOL']], 29, 29], [2, [[1, 'Mavalingai']], 10, '']]);
+  assert.equal(t.total_students, 38);
+  assert.equal(storage.tables['Change log'].filter((l) => l.tab === 'Bus stops').length, 1);
+  await assert.rejects(service.loadTimetable('01', trips), /already has a timetable/);
+  await assert.rejects(service.loadTimetable('99', trips), /not active or does not exist/);
+  // a bad stop in any trip saves nothing for the bus
+  await assert.rejects(service.loadTimetable('02', [trips[0], { stops: [{ stop: 'X', pickup_time: '7:40' }] }]), /Pickup time must be a time/);
+  assert.deepEqual((await service.getTimetable('02')).trips, []);
+  // editing still works on a loaded timetable
+  await service.addStop('01', { stop: 'Extra', trip_number: 1 });
+  assert.equal((await service.getTimetable('01')).trips[0].stops.length, 3);
+});
