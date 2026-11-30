@@ -1169,3 +1169,27 @@ test('the buses list carries each bus\'s last service and service status, which 
   const fleet = await service.getFleet(); // the fleet data keeps its service figures (the Service due tile counts them)
   assert.equal(fleet.buses.find((b) => b.bus_no === '01').last_service, '2026-10-20');
 });
+
+test('the fleet page splits this year\'s spending into fuel, bus and driver expense, adding up to the total', async () => {
+  const storage = memoryStorage({ Buses: [{ bus_no: '01', active: true, status: 'On route' }, { bus_no: '02', active: true, status: 'On route' }] });
+  const service = createService(storage, { today: () => '2026-12-01', user: 'test' });
+  await service.addFuel('01', { fuel_date: '2026-11-10', litres: 40, amount: 3600 }); // fuel
+  await service.addFuel('01', { fuel_date: '2026-11-20', litres: 30, amount: 2700 });
+  await service.saveExpense({ bus_no: '01', report_date: '2026-11-15', category: 'Driver weekly salary', amount: 3500 }); // driver
+  await service.saveExpense({ bus_no: '01', report_date: '2026-11-15', category: 'Driver beta', amount: 600 });
+  await service.saveExpense({ bus_no: '01', report_date: '2026-11-15', category: 'Cleaner weekly salary', amount: 2000 });
+  await service.saveExpense({ bus_no: '01', report_date: '2026-11-15', category: 'Cleaner beta', amount: 400 });
+  await service.saveEntry({ bus_no: '01', kind: 'Repair', date_in: '2026-11-22', date_out: '2026-11-22', problem_reported: 'x', total_cost: 1500, lines: [{ category: 'Brakes' }] }); // bus
+  await service.saveExpense({ bus_no: '01', report_date: '2026-11-23', category: 'Tax', amount: 800 });
+  await service.saveExpense({ bus_no: '01', report_date: '2026-11-24', amount: 150 }); // daily running (toll...)
+  await service.saveExpense({ bus_no: '01', report_date: '2026-11-25', category: 'Insurance', amount: 9000, valid_until: '2027-11-25' });
+  storage.tables['Expense items'].push({ expense_id: 'X-old', bus_no: '01', expense_date: '2025-12-30', category: 'Diesel', amount: 5000, record_status: 'Active' }); // last year: not counted
+  await service.saveExpense({ bus_no: '02', report_date: '2026-11-15', category: 'Driver beta', amount: 700 });
+  const fleet = await service.getFleet();
+  const one = fleet.buses.find((b) => b.bus_no === '01');
+  assert.deepEqual([one.fuel_expense, one.driver_expense, one.bus_expense], [6300, 6500, 11450]); // 1500 + 800 + 150 + 9000
+  assert.equal(one.fuel_expense + one.driver_expense + one.bus_expense, one.spent_year); // the three add up to the total
+  const two = fleet.buses.find((b) => b.bus_no === '02');
+  assert.deepEqual([two.fuel_expense, two.driver_expense, two.bus_expense, two.spent_year], [0, 700, 0, 700]);
+  assert.equal(fleet.summary.spendYear, one.spent_year + two.spent_year);
+});

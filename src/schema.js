@@ -139,6 +139,9 @@ export const KINDS = {
 // (Diesel is not here: fuel is entered under the bus's Fuel expense tab and is posted as a Diesel expense from there.)
 export const EXPENSE_CATEGORIES = ['Driver weekly salary', 'Driver beta', 'Cleaner weekly salary', 'Cleaner beta', 'Insurance', 'F.C - expense', 'Tax', 'Broker expense'];
 export const DAILY_EXPENSE = 'Daily running';
+// How the fleet page splits a bus's spending: fuel, driver (the driver's and the cleaner's salary and beta), and bus = everything else.
+export const FUEL_EXPENSE_CATEGORIES = ['Diesel'];
+export const DRIVER_EXPENSE_CATEGORIES = ['Driver weekly salary', 'Driver beta', 'Cleaner weekly salary', 'Cleaner beta'];
 // Expenses that renew a bus document: paying one sets the document's new valid-until date.
 export const RENEWALS = { Insurance: { doc_type: 'Insurance', required: true }, 'F.C - expense': { doc_type: 'Fitness certificate', required: true }, Tax: { doc_type: 'Road tax', required: false } };
 // Costs that are not a repair on the bus: they go in "Add an expense", never on a bill.

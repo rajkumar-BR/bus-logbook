@@ -159,16 +159,18 @@ async function viewFleet() {
       <div><div class="n">${inr(s.spendYear)}</div><div class="d">Total spent in ${s.year}, all expenses</div></div>
     </div>
     <div class="panel">
-      <div class="panel-h"><h2>All buses</h2><span class="hint">Last and next service are on the Buses page</span></div>
+      <div class="panel-h"><h2>All buses</h2><span class="hint">${esc(s.year)} spending: Fuel = diesel · Driver = driver and cleaner salary and beta · Bus = everything else · last and next service are on the Buses page</span></div>
       <div class="tbl-wrap"><table class="fleet">
-        <thead><tr><th>Bus</th><th>Route</th><th>Tyre changes</th><th>Spent in ${esc(s.year)}</th><th title="Yearly: everything spent on the bus in ${esc(s.year)} ÷ the students on the bus (from its timetable)">Cost / student · ${esc(s.year)}</th><th>Repairs · 12 mo</th><th>Watch</th></tr></thead>
+        <thead><tr><th>Bus</th><th>Route</th><th>Tyre changes</th><th title="Diesel bought in ${esc(s.year)}">Fuel expense</th><th title="Everything else spent on the bus in ${esc(s.year)}: repairs, services, tyres, insurance, tax, tolls and other costs">Bus expense</th><th title="Driver and cleaner salary and beta in ${esc(s.year)}">Driver expense</th><th title="Yearly: everything spent on the bus in ${esc(s.year)} ÷ the students on the bus (from its timetable)">Cost / student · ${esc(s.year)}</th><th>Repairs · 12 mo</th><th>Watch</th></tr></thead>
         <tbody>${d.buses.map((b) => `
           <tr data-go="#bus/${encodeURIComponent(b.bus_no)}" tabindex="0">
             <td><span class="busno">${esc(b.bus_no)}</span></td>
             <td>${esc(b.route || '—')}<div class="route">${esc([b.make_model, b.year].filter(Boolean).join(' · '))}</div><div class="route-status">${pill(b.status)}</div></td>
             <td class="mono">${b.tyre_changes}</td>
-            <td class="mono">${inr(b.spent_year)}</td>
-            <td class="mono">${b.cost_per_student === '' ? '<span class="hint">—</span>' : inr(b.cost_per_student)}<div class="hint">${b.students ? `${b.students} students` : 'no students in the timetable'}</div></td>
+            <td class="mono">${inr(b.fuel_expense)}</td>
+            <td class="mono">${inr(b.bus_expense)}</td>
+            <td class="mono">${inr(b.driver_expense)}</td>
+            <td class="mono">${b.cost_per_student === '' ? '<span class="hint">—</span>' : inr(b.cost_per_student)}<div class="hint">${b.students ? `${inr(b.spent_year)} ÷ ${b.students} students` : 'no students in the timetable'}</div></td>
             <td class="mono">${b.repairs12}</td>
             <td>${b.watch.length ? `<span class="flag">${REPEAT_ICON}${esc(b.watch[0])}</span>` : '<span class="hint">—</span>'}</td>
           </tr>`).join('')}</tbody>

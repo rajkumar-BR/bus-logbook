@@ -4,7 +4,7 @@
 import os from 'node:os';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { KINDS, STATUS, DEFAULT_LISTS, EXPENSE_CATEGORIES, DAILY_EXPENSE, RENEWALS, BUSINESS_EXPENSES, BILL_CATEGORIES, SYSTEM_ALIASES } from './schema.js';
+import { KINDS, STATUS, DEFAULT_LISTS, EXPENSE_CATEGORIES, FUEL_EXPENSE_CATEGORIES, DRIVER_EXPENSE_CATEGORIES, DAILY_EXPENSE, RENEWALS, BUSINESS_EXPENSES, BILL_CATEGORIES, SYSTEM_ALIASES } from './schema.js';
 
 const canon = (s) => SYSTEM_ALIASES[s] || s;
 import * as L from './logic.js';
@@ -180,6 +180,16 @@ export function createService(storage, { readBill = null, today = localToday, us
     // the students a bus carries: the total of its timetable's stops
     const stopRows = await storage.read('Bus stops');
     const studentsOf = (busNo) => liveStops(stopRows, busNo).reduce((a, s) => a + (Number(s.students) || 0), 0);
+    // this year's spending on each bus: fuel (diesel), driver (driver and cleaner salary and beta); the rest is the bus expense
+    const fuelOf = {};
+    const driverOf = {};
+    for (const a of expenseAtoms(d)) {
+      if (!String(a.date || '').startsWith(year)) continue;
+      const amount = Number(a.amount) || 0;
+      if (FUEL_EXPENSE_CATEGORIES.includes(a.category)) fuelOf[a.bus_no] = (fuelOf[a.bus_no] || 0) + amount;
+      else if (DRIVER_EXPENSE_CATEGORIES.includes(a.category)) driverOf[a.bus_no] = (driverOf[a.bus_no] || 0) + amount;
+    }
+    const cents = (n) => Math.round(n * 100) / 100;
     const rows = activeBuses(d).map((b) => {
       const be = d.entries.filter((e) => e.bus_no === b.bus_no);
       const svc = L.serviceStatus(b, be, d.settings, t);
@@ -198,6 +208,9 @@ export function createService(storage, { readBill = null, today = localToday, us
         service: { state: svc.state, progress: svc.progress, kmLeft: svc.kmLeft ?? null, daysLeft: svc.daysLeft ?? null },
         spent_since_service: spent.total,
         spent_year: spentYear,
+        fuel_expense: cents(fuelOf[b.bus_no] || 0),
+        driver_expense: cents(driverOf[b.bus_no] || 0),
+        bus_expense: cents(spentYear - (fuelOf[b.bus_no] || 0) - (driverOf[b.bus_no] || 0)), // everything else, so the three always add up to the year's total
         students: studentsOf(b.bus_no),
         cost_per_student: studentsOf(b.bus_no) ? Math.round(spentYear / studentsOf(b.bus_no)) : '', // this year's total expenses for the bus / its students
         repairs12: L.repairsInLastYear(be, t).length,
@@ -417,6 +430,17 @@ export function createService(storage, { readBill = null, today = localToday, us
     };
   }
 
+  // Every expense as one figure { bus_no, date, category, amount }: a bill's lines (or its total), added expenses and the typed daily totals.
+  function* expenseAtoms(d) {
+    for (const e of d.entries) {
+      const lines = d.billLines.filter((l) => l.entry_id === e.entry_id && l.record_status !== 'Corrected' && l.record_status !== 'Voided');
+      if (lines.length) for (const l of lines) yield { bus_no: e.bus_no, date: e.date_in, category: canon(l.category), amount: l.amount };
+      else yield { bus_no: e.bus_no, date: e.date_in, category: canon(e.system || e.kind), amount: e.total_cost };
+    }
+    for (const x of d.expenseItems) yield { bus_no: x.bus_no, date: x.expense_date, category: x.category, amount: x.amount };
+    for (const r of d.dailyReports) yield { bus_no: r.bus_no, date: r.report_date, category: DAILY_EXPENSE, amount: r.expenses };
+  }
+
   // Expenses per bus per month of a year, split by category: bills (by their lines), added expenses and the plain daily running total.
   async function getMonthlyExpenses(yearInput = '') {
     const d = await load();
@@ -440,13 +464,7 @@ export function createService(storage, { readBill = null, today = localToday, us
       tally(yearly[y] || (yearly[y] = {}), busNo, category, value);
       if (y === year) tally(months[Number(text.slice(5, 7)) - 1].buses, busNo, category, value);
     };
-    for (const e of d.entries) {
-      const lines = d.billLines.filter((l) => l.entry_id === e.entry_id && l.record_status !== 'Corrected' && l.record_status !== 'Voided');
-      if (lines.length) for (const l of lines) add(e.bus_no, e.date_in, canon(l.category), l.amount);
-      else add(e.bus_no, e.date_in, canon(e.system || e.kind), e.total_cost);
-    }
-    for (const x of d.expenseItems) add(x.bus_no, x.expense_date, x.category, x.amount);
-    for (const r of d.dailyReports) add(r.bus_no, r.report_date, DAILY_EXPENSE, r.expenses);
+    for (const a of expenseAtoms(d)) add(a.bus_no, a.date, a.category, a.amount);
     return { year, years: [...years].sort().reverse(), yearly: [...years].sort().map((y) => ({ year: y, buses: yearly[y] || {} })), buses: buses.map((b) => ({ bus_no: b.bus_no, label: busLabel(d, b) })), months };
   }
 
