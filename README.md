@@ -48,6 +48,15 @@ node --env-file=.env scripts/admin.js suspend <org-id>  # blocks an organisation
 - `PAYMENT_URL`, `PAYMENT_NOTE` and `SUPPORT_EMAIL` are shown to waiting organisations. Payment is checked by you; there is no automatic confirmation yet.
 - Emails are not verified and there is no password reset by email yet. Reset a password with `scripts/admin.js set-password <email>`.
 
+**Loading the bus timetables from the workbook** (one time). Preview first, then save:
+
+```
+node --env-file=.env scripts/import-timetable.js school-001            # preview, nothing is saved
+node --env-file=.env scripts/import-timetable.js school-001 --commit   # load it
+```
+
+It reads `data/Bus documents/BUS DETAILS WITH TIMINGS (2).xlsx` (or `--file "path.xlsx"`), turns times like `7.40 AM` into `07:40`, starts a new trip after each SCHOOL stop, and takes the trip km from the km columns. A bus that already has a timetable is skipped, so it is safe to run twice.
+
 Other admin commands: `create-user`, `disable-user`, `enable-user`. Passwords are stored as scrypt hashes and sessions live in the database for 24 hours.
 
 ## Working with records
