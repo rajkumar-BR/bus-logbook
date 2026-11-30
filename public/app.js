@@ -325,8 +325,10 @@ function pieSvg(slices) {
 }
 
 async function viewCharts(arg = '') {
-  // hash: view ! year ! month ! bus   (view is "monthly" or "yearly"; year and month default to today's)
-  const [viewPart = '', yearPart = '', monthPart = '', busPart = ''] = arg ? arg.split('!') : [];
+  // hash: view ! year ! month ! bus ! kind ! metric   (view is "monthly" or "yearly"; year and month default to today's; kind "fuel" shows the fuel charts)
+  const parts = arg ? arg.split('!') : [];
+  if (parts[4] === 'fuel') return viewFuelChart(parts);
+  const [viewPart = '', yearPart = '', monthPart = '', busPart = ''] = parts;
   const yearlyView = viewPart === 'yearly';
   const todayDate = new Date().toLocaleDateString('en-CA');
   const month = /^(0?[1-9]|1[0-2])$/.test(monthPart) ? Number(monthPart) : Number(todayDate.slice(5, 7));
@@ -379,6 +381,7 @@ async function viewCharts(arg = '') {
   main.innerHTML = `
     <div class="topbar"><div><h1>Charts</h1><p class="sub">Expenses of every bus, bills included · click a bar to see that bus's expenses by category</p></div></div>
     <form class="report-filter" id="chart-filter">
+      ${sel('chart-kind', 'Chart', [['expenses', 'Expenses'], ['fuel', 'Fuel & mileage']], 'expenses')}
       ${sel('chart-view', 'View', [['monthly', 'Monthly'], ['yearly', 'Yearly']], yearlyView ? 'yearly' : 'monthly')}
       ${yearlyView ? '' : sel('chart-month', 'Month', MONTH_FULL.map((n, i) => [i + 1, n]), month)}
       ${sel('chart-year', 'Year', data.years.map((y) => [y, y]), data.year)}
@@ -389,6 +392,7 @@ async function viewCharts(arg = '') {
     </div>
     <div class="panel report-panel" id="pie-panel">${pie}</div>`;
 
+  $('#chart-kind').addEventListener('change', (e) => { if (e.target.value === 'fuel') location.hash = `#charts/${encodeURIComponent(`${yearlyView ? 'yearly' : 'monthly'}!${data.year}!${month}!!fuel!mileage`)}`; });
   $('#chart-view').addEventListener('change', (e) => go({ view: e.target.value }));
   $('#chart-month')?.addEventListener('change', (e) => go({ month: e.target.value }));
   $('#chart-year').addEventListener('change', (e) => go({ year: e.target.value }));
@@ -398,6 +402,97 @@ async function viewCharts(arg = '') {
   });
   $('#chart-clear')?.addEventListener('click', () => go());
 }
+
+// Charts, fuel side: a bar per bus for mileage, diesel bought or fuel cost, for a month or a year. Click a bar for that bus's figures.
+async function viewFuelChart(parts) {
+  const [viewPart = '', yearPart = '', monthPart = '', busPart = '', , metricPart = ''] = parts;
+  const yearly = viewPart === 'yearly';
+  const todayDate = new Date().toLocaleDateString('en-CA');
+  const thisYear = Number(todayDate.slice(0, 4));
+  const year = /^\d{4}$/.test(yearPart) ? Number(yearPart) : thisYear;
+  const month = /^(0?[1-9]|1[0-2])$/.test(monthPart) ? Number(monthPart) : Number(todayDate.slice(5, 7));
+  const METRICS = { mileage: { label: 'Mileage (km per litre)', short: 'Mileage', unit: 'km/L' }, litres: { label: 'Diesel bought (litres)', short: 'Diesel bought', unit: 'L' }, cost: { label: 'Fuel cost (₹)', short: 'Fuel cost', unit: '₹' } };
+  const metric = METRICS[metricPart] ? metricPart : 'mileage';
+  const pad = (n) => String(n).padStart(2, '0');
+  const from = yearly ? `${year}-01-01` : `${year}-${pad(month)}-01`;
+  const to = yearly ? `${year}-12-31` : `${year}-${pad(month)}-${pad(new Date(year, month, 0).getDate())}`;
+  const report = await api(`/api/reports/fuel?start_date=${from}&end_date=${to}`);
+  const rows = report.buses;
+  const busNos = rows.map((b) => b.bus_no);
+  const colorOf = (busNo) => CHART_COLORS[busNos.indexOf(busNo) % CHART_COLORS.length];
+  const selBus = busNos.includes(busPart) ? busPart : '';
+  const periodName = yearly ? String(year) : `${MONTH_FULL[month - 1]} ${year}`;
+  const valueOf = (b) => (metric === 'mileage' ? Number(b.mileage) || 0 : metric === 'litres' ? b.litres : b.amount);
+  const go = (over = {}) => {
+    const v = { view: yearly ? 'yearly' : 'monthly', year, month, bus: '', metric, ...over };
+    location.hash = `#charts/${encodeURIComponent(`${v.view}!${v.year}!${v.month}!${v.bus}!fuel!${v.metric}`)}`;
+  };
+  const short = (v) => (v >= 100000 ? `${+(v / 100000).toFixed(2)}L` : v >= 1000 ? `${+(v / 1000).toFixed(1)}k` : String(+Number(v).toFixed(2)));
+  const text = (v, b) => (metric === 'cost' ? `₹${short(v)}` : metric === 'mileage' && b?.estimated ? `≈${v}` : short(v));
+
+  const W = 960, H = 340, L = 64, T = 22, B = 34;
+  const max = Math.max(0.0001, ...rows.map(valueOf));
+  const step = Math.pow(10, Math.floor(Math.log10(max)));
+  const top = Math.ceil(max / step) * step || 1;
+  const ticks = [0, 1, 2, 3, 4].map((i) => (top / 4) * i);
+  const yOf = (v) => T + (H - T - B) * (1 - v / top);
+  const groupW = (W - L - 8) / Math.max(rows.length, 1);
+  const barW = Math.min(56, groupW - 14);
+  const bars = rows.map((b, i) => {
+    const v = valueOf(b);
+    const x = L + i * groupW + (groupW - barW) / 2;
+    const dim = selBus && selBus !== b.bus_no ? 0.3 : 1;
+    return `<g class="barwrap" data-bus="${esc(b.bus_no)}">
+      <rect x="${(L + i * groupW).toFixed(1)}" y="${T}" width="${groupW.toFixed(1)}" height="${H - T - B}" fill="transparent"/>
+      ${v ? `<rect class="bar" x="${x.toFixed(1)}" y="${yOf(v).toFixed(1)}" width="${barW.toFixed(1)}" height="${(H - B - yOf(v)).toFixed(1)}" rx="3" fill="${colorOf(b.bus_no)}" opacity="${dim}" ${selBus === b.bus_no ? 'stroke="var(--ink)" stroke-width="2"' : ''} tabindex="0" role="button" aria-label="Bus ${esc(b.bus_no)}, ${esc(periodName)}: ${text(v, b)} ${esc(METRICS[metric].unit)}"><title>Bus ${esc(b.bus_no)} · ${esc(periodName)} · ${text(v, b)} ${esc(METRICS[metric].unit)}</title></rect>
+      <text x="${(x + barW / 2).toFixed(1)}" y="${(yOf(v) - 5).toFixed(1)}" text-anchor="middle" class="ax val" opacity="${dim}">${text(v, b)}</text>` : ''}
+    </g>`;
+  }).join('');
+  const axis = ticks.map((t) => `<line x1="${L}" x2="${W - 8}" y1="${yOf(t)}" y2="${yOf(t)}" stroke="var(--line)"/><text x="${L - 8}" y="${yOf(t) + 4}" text-anchor="end" class="ax">${short(t)}</text>`).join('')
+    + busNos.map((n, i) => `<text x="${L + i * groupW + groupW / 2}" y="${H - 12}" text-anchor="middle" class="ax" ${selBus === n ? 'font-weight="700"' : ''}>Bus ${esc(n)}</text>`).join('');
+  const hasData = rows.some((b) => valueOf(b) > 0);
+
+  const rupee = (v) => (v === '' ? '—' : `₹${Number(v).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`);
+  const picked = rows.find((b) => b.bus_no === selBus);
+  const detail = picked
+    ? `<div class="panel-h"><h2>Bus ${esc(picked.bus_no)} · fuel &amp; mileage · ${esc(periodName)}</h2><span class="hint"><button class="text-link" data-go="#bus/${encodeURIComponent(picked.bus_no)}">Open the bus to see its fuel records</button> · <button class="text-link" id="fchart-clear">Clear</button></span></div>
+      <div class="strip">
+        <div><div class="n">${picked.fills}</div><div class="d">Fills</div></div>
+        <div><div class="n">${Number(picked.litres).toLocaleString('en-IN')} L</div><div class="d">Diesel bought</div></div>
+        <div><div class="n">${inr(picked.amount)}</div><div class="d">Fuel cost · ${rupee(picked.avg_price)} per litre</div></div>
+        <div><div class="n">${picked.km ? `${Number(picked.km).toLocaleString('en-IN')} km` : '—'}</div><div class="d">Km covered</div></div>
+        <div><div class="n">${picked.mileage === '' ? '—' : `${picked.estimated ? '≈ ' : ''}${picked.mileage} km/L`}</div><div class="d">Mileage${picked.cost_per_km !== '' ? ` · ${rupee(picked.cost_per_km)} per km` : ''}</div></div>
+      </div>`
+    : '<p class="hint" style="padding:14px">Click a bar to see that bus\'s fuel and mileage figures.</p>';
+
+  const sel = (id, label, options, current) => `<div class="fgroup"><label for="${id}">${label}</label><select id="${id}">${options.map(([v, l]) => `<option value="${esc(v)}" ${String(v) === String(current) ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></div>`;
+  main.innerHTML = `
+    <div class="topbar"><div><h1>Charts</h1><p class="sub">Fuel and mileage of every bus · click a bar for that bus's figures · the full table is under Reports → Fuel &amp; mileage report</p></div></div>
+    <form class="report-filter" id="chart-filter">
+      ${sel('chart-kind', 'Chart', [['expenses', 'Expenses'], ['fuel', 'Fuel & mileage']], 'fuel')}
+      ${sel('chart-metric', 'Show', Object.entries(METRICS).map(([k, m]) => [k, m.label]), metric)}
+      ${sel('chart-view', 'View', [['monthly', 'Monthly'], ['yearly', 'Yearly']], yearly ? 'yearly' : 'monthly')}
+      ${yearly ? '' : sel('chart-month', 'Month', MONTH_FULL.map((n, i) => [i + 1, n]), month)}
+      ${sel('chart-year', 'Year', Array.from({ length: 6 }, (_, i) => [thisYear - i, thisYear - i]), year)}
+    </form>
+    <div class="panel report-panel">
+      <div class="panel-h"><h2>${esc(METRICS[metric].short)} by bus · ${esc(periodName)}</h2><span class="hint">${metric === 'mileage' ? 'km per litre, higher is better · ≈ is an estimate (tank not marked full)' : 'All buses together: ' + (metric === 'cost' ? inr(report.totals.amount) : `${Number(report.totals.litres).toLocaleString('en-IN')} L`)}</span></div>
+      ${hasData ? `<div class="chart-scroll"><svg viewBox="0 0 ${W} ${H}" class="barchart" role="group" aria-label="${esc(METRICS[metric].label)} of each bus">${axis}${bars}</svg></div>` : '<p class="hint" style="padding:14px">No fuel records with this figure for the period. Record fuel on each bus\'s Fuel expense tab.</p>'}
+    </div>
+    <div class="panel report-panel" id="pie-panel">${detail}</div>`;
+
+  $('#chart-kind').addEventListener('change', (e) => { if (e.target.value === 'expenses') location.hash = `#charts/${encodeURIComponent(`${yearly ? 'yearly' : 'monthly'}!${year}!${month}!`)}`; });
+  $('#chart-metric').addEventListener('change', (e) => go({ metric: e.target.value }));
+  $('#chart-view').addEventListener('change', (e) => go({ view: e.target.value }));
+  $('#chart-month')?.addEventListener('change', (e) => go({ month: e.target.value }));
+  $('#chart-year').addEventListener('change', (e) => go({ year: e.target.value }));
+  document.querySelectorAll('.barwrap').forEach((g) => {
+    g.addEventListener('click', () => go({ bus: g.dataset.bus }));
+    g.querySelector('.bar')?.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go({ bus: g.dataset.bus }); } });
+  });
+  $('#fchart-clear')?.addEventListener('click', () => go());
+}
+
 
 // Running costs and Insurance & compliance are the costs added under "Add an expense"; Repair & maintenance is everything else, i.e. the bill categories.
 const GROUPS = [
