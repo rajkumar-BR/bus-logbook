@@ -64,7 +64,8 @@ test('problems are reported and the rest is still read', () => {
   assert.match(all, /cannot read the time "late"/);
   assert.match(all, /students "many"/);
   assert.match(all, /evening km "x"/);
-  assert.match(all, /SCHOOL stop has 40 students/);
+  assert.match(all, /SCHOOL stop's 40 students were left out/);
+  assert.equal(buses[0].trips[0].stops[2].students, ''); // and it is saved without them
   assert.match(all, /skipped, it has no stop name/);
   assert.match(all, /several evening km values \(7, 8\)/);
 });

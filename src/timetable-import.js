@@ -91,7 +91,10 @@ export function parseTimetableRows(rows) {
         if (Number.isNaN(km)) warnings.push(`${where}: ${which} km "${text(raw)}" is not a number; ignored.`);
         else if (km !== '') current.km[which].add(km);
       }
-      if (/^school$/i.test(r.stop) && students !== '') warnings.push(`${where}: the SCHOOL stop has ${students} students (kept; it may repeat the stop before it, so the students total can count them twice).`);
+      if (/^school$/i.test(r.stop) && students !== '') { // the school is not a pickup stop: its count repeats the stop before it
+        warnings.push(`${where}: the SCHOOL stop's ${students} students were left out, so they are not counted twice.`);
+        students = '';
+      }
       current.stops.push({ stop: r.stop, pickup_time: pick.error ? '' : pick.time, drop_time: drop.error ? '' : drop.time, students });
       if (/^school$/i.test(r.stop)) { trips.push(current); current = null; } // SCHOOL closes a trip
     }
