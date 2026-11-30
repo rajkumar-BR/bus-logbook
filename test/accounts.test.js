@@ -355,3 +355,24 @@ test('fuel records, mileage and the diesel price list work on the real database,
     assert.deepEqual((await sa.getFuel('04')).prices, []);
   } finally { await storage.drop(); }
 });
+
+test('outpasses work on the real database, per school', opts, async () => {
+  const { storage, accounts } = await setup();
+  try {
+    const a = await accounts.createSchool({ name: 'School A' });
+    const b = await accounts.createSchool({ name: 'School B' });
+    const sa = createService(storage.forSchool(a), { today: () => '2026-12-06', user: 'a@a.test' });
+    const sb = createService(storage.forSchool(b), { today: () => '2026-12-06', user: 'b@b.test' });
+    await sa.addBus({ bus_no: '01' });
+    const p = await sa.addOutpass({ out_date: '2026-12-05', out_time: '16:30', bus_no: '01', return_date: '2026-12-05', return_time: '18:00', reason: 'Parent meeting' });
+    assert.deepEqual([p.pass_no, p.status, p.vehicle, p.overdue], ['OP-0001', 'Out', 'Bus 01', true]);
+    const [read] = await sa.listOutpasses();
+    assert.deepEqual([read.out_date, read.out_time, read.return_date, read.return_time, read.reason], ['2026-12-05', '16:30', '2026-12-05', '18:00', 'Parent meeting']);
+    await sa.returnOutpass(p.outpass_id, { returned_at: '2026-12-05 17:45' });
+    assert.deepEqual([(await sa.listOutpasses())[0].status, (await sa.listOutpasses())[0].returned_at], ['Returned', '2026-12-05 17:45']);
+    assert.deepEqual(await sb.listOutpasses(), []); // another school sees none
+    assert.equal((await sb.addOutpass({ out_date: '2026-12-05', out_time: '10:00', return_date: '2026-12-05', reason: 'Bank' })).pass_no, 'OP-0001'); // each school numbers its own
+    await sa.removeOutpass(p.outpass_id);
+    assert.deepEqual(await sa.listOutpasses(), []);
+  } finally { await storage.drop(); }
+});

@@ -69,8 +69,8 @@ const reportTabs = (active) => `<nav class="rtabs" aria-label="Reports">${[['mon
 
 // ---------- router
 
-const views = { fleet: viewFleet, timetable: viewTimetable, charts: viewCharts, monthlyyearlyreport: viewMonthlyYearlyReport, fuelreport: viewFuelReport, expensedetail: viewExpenseDetail, incomereport: viewMonthlyYearlyReport, latereport: viewLateReport, bus: viewBus, repeats: viewRepeats, new: viewNew, correct: viewCorrect, buses: viewBuses, import: viewImport, editbus: viewEditBus, changelog: viewChangeLog, tyres: viewTyres, tyrereport: viewTyreReport, tyrebill: viewTyreBill };
-const NAV_FOR = { fleet: '#fleet', timetable: '#timetable', charts: '#charts', monthlyyearlyreport: '#monthlyyearlyreport', fuelreport: '#monthlyyearlyreport', expensedetail: '#monthlyyearlyreport', incomereport: '#monthlyyearlyreport', latereport: '#monthlyyearlyreport', bus: '#fleet', repeats: '#monthlyyearlyreport', new: '#new', correct: '#new', buses: '#buses', import: '#import', editbus: '#fleet', changelog: '#changelog', tyres: '#tyres', tyrereport: '#monthlyyearlyreport', tyrebill: '#new' };
+const views = { fleet: viewFleet, outpasses: viewOutpasses, outpassprint: viewOutpassPrint, timetable: viewTimetable, charts: viewCharts, monthlyyearlyreport: viewMonthlyYearlyReport, fuelreport: viewFuelReport, expensedetail: viewExpenseDetail, incomereport: viewMonthlyYearlyReport, latereport: viewLateReport, bus: viewBus, repeats: viewRepeats, new: viewNew, correct: viewCorrect, buses: viewBuses, import: viewImport, editbus: viewEditBus, changelog: viewChangeLog, tyres: viewTyres, tyrereport: viewTyreReport, tyrebill: viewTyreBill };
+const NAV_FOR = { fleet: '#fleet', outpasses: '#outpasses', outpassprint: '#outpasses', timetable: '#timetable', charts: '#charts', monthlyyearlyreport: '#monthlyyearlyreport', fuelreport: '#monthlyyearlyreport', expensedetail: '#monthlyyearlyreport', incomereport: '#monthlyyearlyreport', latereport: '#monthlyyearlyreport', bus: '#fleet', repeats: '#monthlyyearlyreport', new: '#new', correct: '#new', buses: '#buses', import: '#import', editbus: '#fleet', changelog: '#changelog', tyres: '#tyres', tyrereport: '#monthlyyearlyreport', tyrebill: '#new' };
 
 async function router() {
   const [name, arg] = location.hash.slice(1).split('/');
@@ -177,6 +177,127 @@ async function viewFleet() {
       </table></div>
     </div>`;
   $$('tbody tr[data-go]', main).forEach((tr) => tr.addEventListener('keydown', (e) => { if (e.key === 'Enter') location.hash = tr.dataset.go; }));
+}
+
+// ---------- Outpasses: permission for a vehicle to go out; print one or save it as a PDF with the browser
+
+const outpassStatus = (p) => (p.status === 'Returned' ? ['ok', 'Returned'] : p.overdue ? ['crit', 'Overdue'] : ['warn', 'Out']);
+
+async function viewOutpasses() {
+  const [passes, lists] = await Promise.all([api('/api/outpasses'), getLists(true)]);
+  const rowHtml = (p) => {
+    const [cls, label] = outpassStatus(p);
+    return `<tr>
+      <td>${fullDate(p.out_date)}<div class="hint">${esc(p.out_time)} · ${esc(p.pass_no)}</div></td>
+      <td>${esc(p.vehicle || '—')}</td>
+      <td>${fullDate(p.return_date)}<div class="hint">${p.return_time ? esc(p.return_time) : 'time not set'}</div></td>
+      <td class="op-reason">${esc(p.reason)}</td>
+      <td><span class="pill ${cls}"><i></i>${label}</span>${p.status === 'Returned' && p.returned_at ? `<div class="hint">back ${esc(p.returned_at.slice(0, 10) === p.out_date ? p.returned_at.slice(11) : `${fullDate(p.returned_at.slice(0, 10))} ${p.returned_at.slice(11)}`)}</div>` : ''}</td>
+      <td class="tt-acts"><button type="button" class="btn ghost" data-print="${esc(p.outpass_id)}">Print</button>${p.status === 'Out' ? ` <button type="button" class="btn ghost" data-return="${esc(p.outpass_id)}">Mark returned</button>` : ''}
+        <button type="button" class="icon-btn" data-edit="${esc(p.outpass_id)}" aria-label="Edit ${esc(p.pass_no)}" title="Edit">${ICON_EDIT}</button><button type="button" class="icon-btn danger" data-del="${esc(p.outpass_id)}" aria-label="Delete ${esc(p.pass_no)}" title="Delete">${ICON_TRASH}</button></td>
+    </tr>`;
+  };
+  const stillOut = passes.filter((p) => p.status === 'Out').length;
+  main.innerHTML = `
+    <div class="topbar"><div><h1>Outpasses</h1><p class="sub">Manage your transport outpasses</p></div></div>
+    <div class="panel report-panel">
+      <div class="op-bar"><button class="btn" type="button" id="op-add">Add outpass</button>
+        <span class="hint">Create an outpass for a vehicle going out, then print it or save it as a PDF using your browser.${stillOut ? ` · ${stillOut} still out` : ''}</span></div>
+      <div class="tbl-wrap"><table><thead><tr><th>Date / out</th><th>Vehicle</th><th>Expected return</th><th>Reason</th><th>Status</th><th>Actions</th></tr></thead>
+      <tbody>${passes.map(rowHtml).join('') || '<tr><td colspan="6" class="hint">No outpasses yet. Press “Add outpass” to create the first one.</td></tr>'}</tbody></table></div>
+    </div>`;
+
+  const openDialog = (p = null) => {
+    const now = new Date();
+    const today = now.toLocaleDateString('en-CA');
+    const dlg = document.createElement('dialog');
+    dlg.className = 'dlg';
+    dlg.innerHTML = `<form id="op-form" novalidate><h2>${p ? `Edit outpass ${esc(p.pass_no)}` : 'Add outpass'}</h2>
+      <div class="error" id="op-error" hidden></div>
+      <div class="dlg-grid">
+        <div class="field"><label for="op-date">Date</label><input id="op-date" type="date" value="${esc(p?.out_date || today)}" required></div>
+        <div class="field"><label for="op-out">Departure time</label><input id="op-out" type="time" value="${esc(p?.out_time || now.toTimeString().slice(0, 5))}" required></div>
+        <div class="field"><label for="op-bus">School vehicle (optional)</label><select id="op-bus"><option value="">No school vehicle / other vehicle</option>${lists.buses.map((b) => `<option value="${esc(b.bus_no)}" ${p?.bus_no === b.bus_no ? 'selected' : ''}>${esc(b.label)}</option>`).join('')}</select></div>
+        <div class="field"><label for="op-other">Other vehicle registration (optional)</label><input id="op-other" maxlength="30" autocomplete="off" value="${esc(p?.other_vehicle || '')}"></div>
+        <div class="field"><label for="op-rdate">Expected return date</label><input id="op-rdate" type="date" value="${esc(p?.return_date || today)}" required></div>
+        <div class="field"><label for="op-rtime">Expected return time</label><input id="op-rtime" type="time" value="${esc(p?.return_time || '')}"></div>
+        <div class="field full"><label for="op-reason">Reason</label><textarea id="op-reason" rows="4" maxlength="500" required>${esc(p?.reason || '')}</textarea></div>
+      </div>
+      <div class="btns"><button class="btn ghost" type="button" id="op-close">Close</button><button class="btn" type="submit" id="op-save">Save</button></div></form>`;
+    document.body.append(dlg);
+    dlg.addEventListener('close', () => dlg.remove());
+    $('#op-close', dlg).addEventListener('click', () => dlg.close());
+    // choosing a school vehicle clears the other-vehicle box and the other way round: a pass has one vehicle
+    $('#op-bus', dlg).addEventListener('change', (e) => { if (e.target.value) $('#op-other', dlg).value = ''; });
+    $('#op-other', dlg).addEventListener('input', (e) => { if (e.target.value) $('#op-bus', dlg).value = ''; });
+    $('#op-form', dlg).addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      const body = { out_date: $('#op-date', dlg).value, out_time: $('#op-out', dlg).value, bus_no: $('#op-bus', dlg).value, other_vehicle: $('#op-other', dlg).value, return_date: $('#op-rdate', dlg).value, return_time: $('#op-rtime', dlg).value, reason: $('#op-reason', dlg).value };
+      $('#op-save', dlg).disabled = true;
+      try {
+        if (p) { const r = await putJSON(`/api/outpasses/${encodeURIComponent(p.outpass_id)}`, body); toast(r.changed ? 'Outpass saved.' : 'Nothing was changed.'); }
+        else { const r = await postJSON('/api/outpasses', body); toast(`Outpass ${r.pass_no} saved.`); }
+        dlg.close();
+        router();
+      } catch (err) {
+        $('#op-error', dlg).textContent = err.message;
+        $('#op-error', dlg).hidden = false;
+        $('#op-save', dlg).disabled = false;
+      }
+    });
+    dlg.showModal();
+    $(p ? '#op-reason' : '#op-bus', dlg).focus();
+  };
+  const find = (id) => passes.find((x) => x.outpass_id === id);
+  $('#op-add').addEventListener('click', () => openDialog());
+  $$('[data-edit]').forEach((b) => b.addEventListener('click', () => openDialog(find(b.dataset.edit))));
+  $$('[data-print]').forEach((b) => b.addEventListener('click', () => { location.hash = `#outpassprint/${encodeURIComponent(b.dataset.print)}`; }));
+  $$('[data-return]').forEach((b) => b.addEventListener('click', async () => {
+    const p = find(b.dataset.return);
+    if (!confirm(`Mark ${p.pass_no} as returned now?`)) return;
+    try {
+      await postJSON(`/api/outpasses/${encodeURIComponent(p.outpass_id)}/return`, {});
+      toast(`${p.pass_no} marked as returned.`);
+      router();
+    } catch (err) {
+      toast(err.message);
+    }
+  }));
+  $$('[data-del]').forEach((b) => b.addEventListener('click', async () => {
+    const p = find(b.dataset.del);
+    if (!confirm(`Delete outpass ${p.pass_no} (${fullDate(p.out_date)})?`)) return;
+    try {
+      await api(`/api/outpasses/${encodeURIComponent(p.outpass_id)}`, { method: 'DELETE' });
+      toast('Outpass deleted.');
+      router();
+    } catch (err) {
+      toast(err.message);
+    }
+  }));
+}
+
+// The page that is printed (or saved as a PDF from the browser's print window): one outpass on its own.
+async function viewOutpassPrint(id = '') {
+  const [passes, account] = await Promise.all([api('/api/outpasses'), api('/api/account')]);
+  const p = passes.find((x) => x.outpass_id === id);
+  if (!p) { main.innerHTML = '<div class="topbar"><h1>Outpass not found</h1></div><p><a href="#outpasses">← Back to the outpasses</a></p>'; return; }
+  const [, label] = outpassStatus(p);
+  const row = (k, v) => `<div class="slip-row"><span>${k}</span><b>${v}</b></div>`;
+  main.innerHTML = `
+    <div class="topbar no-print"><div><h1>Print outpass ${esc(p.pass_no)}</h1><p class="sub"><a href="#outpasses">← Back to the outpasses</a></p></div>
+      <button class="btn" type="button" id="op-print">Print / Save as PDF</button></div>
+    <p class="hint no-print">In the print window choose “Save as PDF” as the destination to keep a copy.</p>
+    <div class="slip">
+      <div class="slip-head"><div><div class="slip-org">${esc(account.organisation || 'Transport office')}</div><h2>OUTPASS</h2></div><div class="slip-no">${esc(p.pass_no)}<small>${esc(label)}</small></div></div>
+      ${row('Date', esc(fullDate(p.out_date)))}
+      ${row('Departure time', esc(p.out_time))}
+      ${row('Vehicle', esc(p.vehicle || 'Not specified'))}
+      ${row('Expected return', `${esc(fullDate(p.return_date))}${p.return_time ? `, ${esc(p.return_time)}` : ''}`)}
+      ${p.status === 'Returned' && p.returned_at ? row('Returned', `${esc(fullDate(p.returned_at.slice(0, 10)))}, ${esc(p.returned_at.slice(11))}`) : ''}
+      <div class="slip-reason"><span>Reason</span><p>${esc(p.reason)}</p></div>
+      <div class="slip-sign"><div><i></i>Issued by</div><div><i></i>Approved by</div><div><i></i>Gate / security</div></div>
+    </div>`;
+  $('#op-print').addEventListener('click', () => window.print());
 }
 
 // ---------- Timetable: each bus's stops with pickup time, drop time and students
@@ -1857,7 +1978,7 @@ async function viewTyreReport() {
 
 // ---------- Change log
 
-const LOG_WHAT = { Entries: 'service visit', Buses: 'bus', 'Parts changed': 'parts', 'Daily reports': 'daily report', Trips: 'trip', 'Bus documents': 'document', Workshops: 'workshop', 'Bus stops': 'timetable stop', 'Fuel records': 'fuel record', 'Diesel prices': 'diesel price' };
+const LOG_WHAT = { Entries: 'service visit', Buses: 'bus', 'Parts changed': 'parts', 'Daily reports': 'daily report', Trips: 'trip', 'Bus documents': 'document', Workshops: 'workshop', 'Bus stops': 'timetable stop', 'Fuel records': 'fuel record', Outpasses: 'outpass', 'Diesel prices': 'diesel price' };
 const prettyField = (f) => String(f || '').replace(/_/g, ' ');
 
 function logEvent(ev) {

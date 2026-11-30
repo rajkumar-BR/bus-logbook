@@ -1502,6 +1502,100 @@ export function createService(storage, { readBill = null, today = localToday, us
     });
   }
 
+  // ---------- Outpasses: permission for a vehicle to go out, with when it left and when it is expected back
+
+  const outpassTime = (v) => String(v ?? '').trim();
+  const asOf = () => `${today()} ${localNow().slice(11)}`; // today's date (as the service sees it) and the time now
+  const outpassFields = (input) => {
+    const out_date = String(input.out_date ?? '').trim();
+    const out_time = outpassTime(input.out_time);
+    const return_date = String(input.return_date ?? '').trim();
+    const return_time = outpassTime(input.return_time);
+    if (!isDate(out_date)) throw new UserError('Choose the date of the outpass.');
+    if (!HHMM.test(out_time)) throw new UserError('Enter the departure time, like 16:30.');
+    if (!isDate(return_date)) throw new UserError('Choose the expected return date.');
+    if (return_time && !HHMM.test(return_time)) throw new UserError('Enter the expected return time, like 18:00.');
+    if (`${return_date} ${return_time || '23:59'}` < `${out_date} ${out_time}`) throw new UserError('The expected return cannot be before the departure.');
+    const bus_no = String(input.bus_no ?? '').trim();
+    const other_vehicle = String(input.other_vehicle ?? '').trim().replace(/\s+/g, ' ').slice(0, 30);
+    if (bus_no && other_vehicle) throw new UserError('Choose a school vehicle or type another vehicle\'s registration, not both.');
+    const reason = String(input.reason ?? '').trim().replace(/[ \t]+/g, ' ');
+    if (reason.length < 3) throw new UserError('Write the reason for the outpass.');
+    if (reason.length > 500) throw new UserError('Keep the reason to 500 characters or less.');
+    return { out_date, out_time, bus_no, other_vehicle, return_date, return_time, reason };
+  };
+  // A pass still out after its expected return is overdue.
+  const publicOutpass = (r, now) => ({
+    outpass_id: r.outpass_id, pass_no: r.pass_no, out_date: r.out_date, out_time: r.out_time || '', bus_no: r.bus_no || '', other_vehicle: r.other_vehicle || '',
+    vehicle: r.bus_no ? `Bus ${r.bus_no}` : r.other_vehicle || '', return_date: r.return_date, return_time: r.return_time || '', reason: r.reason || '',
+    status: r.status === 'Returned' ? 'Returned' : 'Out', returned_at: r.returned_at || '',
+    overdue: r.status !== 'Returned' && `${r.return_date} ${r.return_time || '23:59'}` < now,
+  });
+  const liveOutpass = (tx, id) => tx.read('Outpasses').find((r) => r.outpass_id === id && r.record_status !== 'Removed');
+  const checkOutpassBus = (tx, bus_no) => {
+    if (bus_no && !tx.read('Buses').some((b) => b.bus_no === bus_no && b.active !== false)) throw new UserError('Choose an active school vehicle.');
+  };
+
+  async function listOutpasses() {
+    const now = asOf();
+    const rows = (await storage.read('Outpasses')).filter((r) => r.outpass_id && r.record_status !== 'Removed');
+    return rows.map((r) => publicOutpass(r, now)).sort((a, b) => `${b.out_date} ${b.out_time}`.localeCompare(`${a.out_date} ${a.out_time}`) || b.pass_no.localeCompare(a.pass_no));
+  }
+
+  async function addOutpass(input) {
+    const f = outpassFields(input || {});
+    const now = localNow();
+    return storage.transact((tx) => {
+      checkOutpassBus(tx, f.bus_no);
+      const pass_no = `OP-${String(tx.read('Outpasses').length + 1).padStart(4, '0')}`; // every pass ever made counts, so numbers are never reused
+      const row = { outpass_id: `O-${randomUUID().slice(0, 8)}`, pass_no, ...f, status: 'Out', returned_at: '', record_status: 'Active', entered_by: user, entered_at: now };
+      tx.append('Outpasses', [row]);
+      tx.append('Change log', [{ timestamp: now, user, action: 'Added', tab: 'Outpasses', record_id: pass_no, field: '', old_value: '', new_value: `${f.out_date} ${f.out_time}${f.bus_no ? `, Bus ${f.bus_no}` : f.other_vehicle ? `, ${f.other_vehicle}` : ''}: ${f.reason.slice(0, 60)}` }]);
+      return publicOutpass(row, asOf());
+    });
+  }
+
+  async function updateOutpass(id, input) {
+    const f = outpassFields(input || {});
+    const now = localNow();
+    return storage.transact((tx) => {
+      const cur = liveOutpass(tx, id);
+      if (!cur) throw new UserError('That outpass was not found.', 404);
+      checkOutpassBus(tx, f.bus_no);
+      const changed = Object.keys(f).filter((k) => String(cur[k] ?? '') !== String(f[k] ?? ''));
+      if (changed.length) tx.update('Outpasses', (r) => r.outpass_id === id, f);
+      for (const k of changed) tx.append('Change log', [{ timestamp: now, user, action: 'Edited', tab: 'Outpasses', record_id: cur.pass_no, field: k, old_value: String(cur[k] ?? ''), new_value: String(f[k] ?? '') }]);
+      return { ...publicOutpass({ ...cur, ...f }, asOf()), changed: changed.length > 0 };
+    });
+  }
+
+  // The vehicle is back: records when (now, unless a time is given).
+  async function returnOutpass(id, input = {}) {
+    const now = localNow();
+    const at = String(input?.returned_at ?? '').trim() || asOf();
+    if (!/^\d{4}-\d{2}-\d{2} ([01]\d|2[0-3]):[0-5]\d$/.test(at) || !isDate(at.slice(0, 10))) throw new UserError('Enter the return as a date and time.');
+    return storage.transact((tx) => {
+      const cur = liveOutpass(tx, id);
+      if (!cur) throw new UserError('That outpass was not found.', 404);
+      if (cur.status === 'Returned') throw new UserError(`${cur.pass_no} is already marked as returned.`);
+      if (at < `${cur.out_date} ${cur.out_time}`) throw new UserError('The return cannot be before the departure.');
+      tx.update('Outpasses', (r) => r.outpass_id === id, { status: 'Returned', returned_at: at });
+      tx.append('Change log', [{ timestamp: now, user, action: 'Edited', tab: 'Outpasses', record_id: cur.pass_no, field: 'status', old_value: 'Out', new_value: `Returned ${at}` }]);
+      return publicOutpass({ ...cur, status: 'Returned', returned_at: at }, asOf());
+    });
+  }
+
+  async function removeOutpass(id) {
+    const now = localNow();
+    return storage.transact((tx) => {
+      const cur = liveOutpass(tx, id);
+      if (!cur) throw new UserError('That outpass was not found.', 404);
+      tx.update('Outpasses', (r) => r.outpass_id === id, { record_status: 'Removed' });
+      tx.append('Change log', [{ timestamp: now, user, action: 'Removed', tab: 'Outpasses', record_id: cur.pass_no, field: '', old_value: `${cur.out_date} ${cur.out_time}: ${String(cur.reason || '').slice(0, 60)}`, new_value: '' }]);
+      return { removed: 1 };
+    });
+  }
+
   // ---------- Timetable: a bus's trips, each with its stops (pickup time, drop time, students) and its morning and evening km
 
   const TIME_OF_DAY = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -1900,5 +1994,5 @@ export function createService(storage, { readBill = null, today = localToday, us
     return I.buildTemplate({ kinds: lists.entry_kinds, systems: lists.systems });
   }
 
-  return { getLists, getFleet, getBus, getEntry, getRepeats, getDailyReport, getMonthlyExpenses, getExpenseDetail, getFuel, getFuelReport, addFuel, updateFuel, removeFuel, addDieselPrice, removeDieselPrice, getTimetable, loadTimetable, addStop, updateStop, removeStop, setTripKm, removeTrip, saveDailyReport, saveExpense, setTripTimes, updateTrip, getTyres, addTyres, moveTyres, returnRetread, updateTyreCosts, getTripPlans, checkRepeat, readBillFields, addBusDocument, removeBusDocument, saveEntry, voidEntry, addBus, updateBus, listBuses, getChangeLog, importWorkbook, importTemplate };
+  return { getLists, getFleet, getBus, getEntry, getRepeats, getDailyReport, getMonthlyExpenses, getExpenseDetail, listOutpasses, addOutpass, updateOutpass, returnOutpass, removeOutpass, getFuel, getFuelReport, addFuel, updateFuel, removeFuel, addDieselPrice, removeDieselPrice, getTimetable, loadTimetable, addStop, updateStop, removeStop, setTripKm, removeTrip, saveDailyReport, saveExpense, setTripTimes, updateTrip, getTyres, addTyres, moveTyres, returnRetread, updateTyreCosts, getTripPlans, checkRepeat, readBillFields, addBusDocument, removeBusDocument, saveEntry, voidEntry, addBus, updateBus, listBuses, getChangeLog, importWorkbook, importTemplate };
 }

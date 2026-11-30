@@ -5,7 +5,7 @@ import { createService } from '../src/service.js';
 function memoryStorage(initial = {}) {
   const tables = Object.fromEntries([
     'Buses', 'Routes', 'Route assignments', 'Daily reports', 'Trips', 'Entries', 'Parts changed',
-    'Workshops', 'Lists', 'Settings', 'Bus documents', 'Change log', 'Tyres', 'Tyre fitments', 'Tyre retreads', 'Trip settings', 'Expense items', 'Bill lines', 'Bus stops', 'Bus trips', 'Fuel records', 'Diesel prices',
+    'Workshops', 'Lists', 'Settings', 'Bus documents', 'Change log', 'Tyres', 'Tyre fitments', 'Tyre retreads', 'Trip settings', 'Expense items', 'Bill lines', 'Bus stops', 'Bus trips', 'Fuel records', 'Diesel prices', 'Outpasses',
   ].map((tab) => [tab, initial[tab] || []]));
   return {
     tables,
@@ -999,4 +999,71 @@ test('the fuel and mileage report adds up each bus for a period, using the odome
   await assert.rejects(service.getFuelReport('2026-11-30', '2026-11-01'), /on or before/);
   await assert.rejects(service.getFuelReport('x', 'y'), /valid start and end/);
   await assert.rejects(service.getFuelReport('2026-11-01', '2026-11-30', '99'), /not active or does not exist/);
+});
+
+// ---------- outpasses
+
+function outpassSetup(now = '2026-11-30') {
+  const storage = memoryStorage({ Buses: [{ bus_no: '01', active: true, status: 'On route' }, { bus_no: '02', active: false, status: 'On route' }] });
+  return { storage, service: createService(storage, { today: () => now, user: 'test' }) };
+}
+const OUT = { out_date: '2026-12-05', out_time: '16:30', return_date: '2026-12-05', return_time: '18:00', reason: ' Parent  meeting at the district office ' };
+
+test('an outpass is saved with a number, listed newest first, and can be edited and removed', async () => {
+  const { storage, service } = outpassSetup();
+  const a = await service.addOutpass({ ...OUT, bus_no: '01' });
+  const b = await service.addOutpass({ ...OUT, out_date: '2026-12-06', return_date: '2026-12-06', other_vehicle: '  TN 49  AB 1234 ', return_time: '' });
+  assert.deepEqual([a.pass_no, b.pass_no, a.status, a.vehicle, b.vehicle, a.reason], ['OP-0001', 'OP-0002', 'Out', 'Bus 01', 'TN 49 AB 1234', 'Parent meeting at the district office']);
+  assert.deepEqual((await service.listOutpasses()).map((x) => x.pass_no), ['OP-0002', 'OP-0001']); // newest first
+  const edit = await service.updateOutpass(a.outpass_id, { ...OUT, bus_no: '', other_vehicle: 'Hired van', reason: 'Bank work' });
+  assert.deepEqual([edit.changed, edit.vehicle, edit.reason], [true, 'Hired van', 'Bank work']);
+  assert.equal((await service.updateOutpass(a.outpass_id, { ...OUT, bus_no: '', other_vehicle: 'Hired van', reason: 'Bank work' })).changed, false);
+  await service.removeOutpass(a.outpass_id);
+  assert.deepEqual((await service.listOutpasses()).map((x) => x.pass_no), ['OP-0002']);
+  const c = await service.addOutpass(OUT); // numbers are not reused after a removal
+  assert.equal(c.pass_no, 'OP-0003');
+  await assert.rejects(service.removeOutpass(a.outpass_id), /not found/);
+  await assert.rejects(service.updateOutpass('O-nope', OUT), /not found/);
+  const log = storage.tables['Change log'].filter((x) => x.tab === 'Outpasses').map((x) => x.action);
+  assert.ok(log.includes('Added') && log.includes('Edited') && log.includes('Removed'));
+});
+
+test('an outpass is checked', async () => {
+  const { service } = outpassSetup();
+  await assert.rejects(service.addOutpass({ ...OUT, out_date: '' }), /date of the outpass/);
+  await assert.rejects(service.addOutpass({ ...OUT, out_time: '4pm' }), /departure time/);
+  await assert.rejects(service.addOutpass({ ...OUT, return_date: '' }), /expected return date/);
+  await assert.rejects(service.addOutpass({ ...OUT, return_time: '25:00' }), /expected return time/);
+  await assert.rejects(service.addOutpass({ ...OUT, return_time: '15:00' }), /cannot be before the departure/);
+  await assert.rejects(service.addOutpass({ ...OUT, return_date: '2026-12-04' }), /cannot be before the departure/);
+  await assert.rejects(service.addOutpass({ ...OUT, reason: '  ' }), /reason/);
+  await assert.rejects(service.addOutpass({ ...OUT, reason: 'x'.repeat(501) }), /500 characters/);
+  await assert.rejects(service.addOutpass({ ...OUT, bus_no: '01', other_vehicle: 'TN 1' }), /not both/);
+  await assert.rejects(service.addOutpass({ ...OUT, bus_no: '99' }), /active school vehicle/);
+  await assert.rejects(service.addOutpass({ ...OUT, bus_no: '02' }), /active school vehicle/); // a retired bus
+  assert.deepEqual(await service.listOutpasses(), []); // nothing was saved by the failed ones
+  const noVehicle = await service.addOutpass(OUT); // a vehicle is optional
+  assert.equal(noVehicle.vehicle, '');
+  const noReturnTime = await service.addOutpass({ ...OUT, return_time: '' }); // and so is the return time
+  assert.equal(noReturnTime.return_time, '');
+});
+
+test('a vehicle that is back is marked returned; one still out past its return time is overdue', async () => {
+  const early = outpassSetup('2026-12-05'); // the day of the outing, return expected the next day: not overdue
+  const p = await early.service.addOutpass({ ...OUT, return_date: '2026-12-06' });
+  assert.equal(p.overdue, false);
+  const { storage, service } = outpassSetup('2026-12-06'); // the next day
+  storage.tables.Outpasses.push({ outpass_id: 'O-1', pass_no: 'OP-0001', ...OUT, bus_no: '01', status: 'Out', record_status: 'Active' });
+  let [one] = await service.listOutpasses();
+  assert.deepEqual([one.status, one.overdue], ['Out', true]);
+  const back = await service.returnOutpass('O-1', { returned_at: '2026-12-05 17:45' });
+  assert.deepEqual([back.status, back.returned_at, back.overdue], ['Returned', '2026-12-05 17:45', false]);
+  [one] = await service.listOutpasses();
+  assert.equal(one.overdue, false);
+  await assert.rejects(service.returnOutpass('O-1', {}), /already marked as returned/);
+  await assert.rejects(service.returnOutpass('O-nope', {}), /not found/);
+  storage.tables.Outpasses.push({ outpass_id: 'O-2', pass_no: 'OP-0002', ...OUT, status: 'Out', record_status: 'Active' });
+  await assert.rejects(service.returnOutpass('O-2', { returned_at: '2026-12-05 10:00' }), /before the departure/);
+  await assert.rejects(service.returnOutpass('O-2', { returned_at: 'yesterday' }), /date and time/);
+  assert.equal((await service.returnOutpass('O-2', {})).status, 'Returned'); // no time given: now
 });

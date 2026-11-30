@@ -407,3 +407,34 @@ ol.logs{list-style:none;margin:0;padding:0}
 .mtrack{background:var(--surface-2);border-radius:4px;height:16px;overflow:hidden}
 .mfill{height:100%;border-radius:4px;min-width:3px}
 .mval{font-family:var(--mono);font-size:13px;text-align:right}
+
+/* Outpasses */
+.op-bar{display:flex;flex-wrap:wrap;gap:12px;align-items:center;padding:16px}
+.op-reason{max-width:340px;white-space:pre-wrap;overflow-wrap:anywhere}
+dialog.dlg{border:1px solid var(--line);border-radius:16px;padding:26px 28px;width:min(720px,94vw);background:var(--surface);color:inherit}
+dialog.dlg::backdrop{background:rgba(0,0,0,.45)}
+dialog.dlg h2{margin:0 0 18px;font-size:22px}
+dialog.dlg .dlg-grid{display:grid;grid-template-columns:1fr 1fr;gap:16px 20px}
+dialog.dlg .field.full{grid-column:1/-1}
+dialog.dlg .field label{font-size:14px;color:var(--ink)}
+dialog.dlg textarea{width:100%;font:inherit;padding:10px;border:1px solid var(--line);border-radius:8px;resize:vertical;box-sizing:border-box}
+dialog.dlg .error{margin-bottom:14px}
+dialog.dlg .btns{display:flex;gap:10px;margin-top:18px}
+@media(max-width:640px){dialog.dlg .dlg-grid{grid-template-columns:1fr}}
+.slip{max-width:680px;background:#fff;color:#111;border:1px solid var(--line);border-radius:10px;padding:28px 32px}
+.slip-head{display:flex;justify-content:space-between;align-items:flex-start;border-bottom:2px solid #111;padding-bottom:12px;margin-bottom:8px}
+.slip-org{font-size:14px;letter-spacing:.04em;text-transform:uppercase;color:#444}
+.slip-head h2{margin:4px 0 0;font-size:30px;letter-spacing:.1em}
+.slip-no{font-family:var(--mono);font-size:18px;text-align:right}
+.slip-no small{display:block;font-size:12px;color:#555}
+.slip-row{display:flex;justify-content:space-between;gap:16px;padding:9px 0;border-bottom:1px solid #ddd}
+.slip-row span,.slip-reason span{color:#555}
+.slip-reason{padding:12px 0}
+.slip-reason p{margin:6px 0 0;white-space:pre-wrap;overflow-wrap:anywhere;min-height:60px}
+.slip-sign{display:grid;grid-template-columns:repeat(3,1fr);gap:24px;margin-top:56px;font-size:13px;color:#444;text-align:center}
+.slip-sign i{display:block;border-top:1px solid #111;margin-bottom:6px}
+@media print{
+  .side,.toast,.no-print,.tip{display:none!important}
+  body,.app,main{background:#fff!important;padding:0!important;margin:0!important;display:block!important}
+  .slip{border:0;max-width:none;padding:0}
+}
