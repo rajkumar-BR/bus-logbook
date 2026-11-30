@@ -1909,7 +1909,11 @@ export function createService(storage, { readBill = null, today = localToday, us
 
   async function listBuses() {
     const d = await load();
-    return d.buses.map((b) => ({ ...b, route: currentRoute(d, b.bus_no) }));
+    const t = today();
+    return d.buses.map((b) => {
+      const svc = L.serviceStatus(b, d.entries.filter((e) => e.bus_no === b.bus_no), d.settings, t); // the same service figures the fleet page used to show
+      return { ...b, route: currentRoute(d, b.bus_no), last_service: svc.last ? svc.last.date_in : '', service: { state: svc.state, progress: svc.progress, kmLeft: svc.kmLeft ?? null, daysLeft: svc.daysLeft ?? null } };
+    });
   }
 
   // Removes a visit from the books without deleting it: it stops counting in costs and repeat checks,

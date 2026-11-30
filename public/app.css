@@ -438,3 +438,4 @@ dialog.dlg .btns{display:flex;gap:10px;margin-top:18px}
   body,.app,main{background:#fff!important;padding:0!important;margin:0!important;display:block!important}
   .slip{border:0;max-width:none;padding:0}
 }
+.route-status{margin-top:4px}

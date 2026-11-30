@@ -1152,3 +1152,20 @@ test('fees count as income in the report on the date collected, however the pare
   assert.equal(year.summary.income_collected >= 180000, true);
   assert.equal(year.buses.reduce((a, b) => a + b.fee_income, 0), 180000);
 });
+
+test('the buses list carries each bus\'s last service and service status, which the fleet page no longer shows', async () => {
+  const storage = memoryStorage({ Buses: [{ bus_no: '01', active: true, status: 'On route' }, { bus_no: '02', active: true, status: 'On route' }, { bus_no: '03', active: false, status: 'On route' }] });
+  const service = createService(storage, { today: () => '2026-12-01', user: 'test' });
+  await service.saveEntry({ bus_no: '01', kind: 'Scheduled service', date_in: '2026-10-20', date_out: '2026-10-20', odometer_km: 50000, problem_reported: 'Routine', total_cost: 5000, lines: [{ category: 'Other' }] });
+  const buses = await service.listBuses();
+  const one = buses.find((b) => b.bus_no === '01');
+  assert.equal(one.last_service, '2026-10-20');
+  assert.equal(one.service.state === 'unknown', false);
+  assert.ok('kmLeft' in one.service && 'daysLeft' in one.service && 'progress' in one.service);
+  const two = buses.find((b) => b.bus_no === '02');
+  assert.deepEqual([two.last_service, two.service.state], ['', 'unknown']); // no service recorded yet
+  assert.equal(buses.find((b) => b.bus_no === '03').active, false); // retired buses are still listed
+  assert.equal(buses.find((b) => b.bus_no === '01').route, ''); // the other fields are still there
+  const fleet = await service.getFleet(); // the fleet data keeps its service figures (the Service due tile counts them)
+  assert.equal(fleet.buses.find((b) => b.bus_no === '01').last_service, '2026-10-20');
+});

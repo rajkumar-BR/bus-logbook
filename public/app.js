@@ -159,17 +159,14 @@ async function viewFleet() {
       <div><div class="n">${inr(s.spendYear)}</div><div class="d">Total spent in ${s.year}, all expenses</div></div>
     </div>
     <div class="panel">
-      <div class="panel-h"><h2>All buses</h2><span class="hint">Service due: every 10,000 km or 90 days unless set per bus</span></div>
+      <div class="panel-h"><h2>All buses</h2><span class="hint">Last and next service are on the Buses page</span></div>
       <div class="tbl-wrap"><table class="fleet">
-        <thead><tr><th>Bus</th><th>Route</th><th>Status</th><th>Tyre changes</th><th>Last service</th><th>Next service</th><th>Spent in ${esc(s.year)}</th><th title="Yearly: everything spent on the bus in ${esc(s.year)} ÷ the students on the bus (from its timetable)">Cost / student · ${esc(s.year)}</th><th>Repairs · 12 mo</th><th>Watch</th></tr></thead>
+        <thead><tr><th>Bus</th><th>Route</th><th>Tyre changes</th><th>Spent in ${esc(s.year)}</th><th title="Yearly: everything spent on the bus in ${esc(s.year)} ÷ the students on the bus (from its timetable)">Cost / student · ${esc(s.year)}</th><th>Repairs · 12 mo</th><th>Watch</th></tr></thead>
         <tbody>${d.buses.map((b) => `
           <tr data-go="#bus/${encodeURIComponent(b.bus_no)}" tabindex="0">
             <td><span class="busno">${esc(b.bus_no)}</span></td>
-            <td>${esc(b.route || '—')}<div class="route">${esc([b.make_model, b.year].filter(Boolean).join(' · '))}</div></td>
-            <td>${pill(b.status)}</td>
+            <td>${esc(b.route || '—')}<div class="route">${esc([b.make_model, b.year].filter(Boolean).join(' · '))}</div><div class="route-status">${pill(b.status)}</div></td>
             <td class="mono">${b.tyre_changes}</td>
-            <td>${fullDate(b.last_service)}</td>
-            <td>${serviceCell(b.service, b.status)}</td>
             <td class="mono">${inr(b.spent_year)}</td>
             <td class="mono">${b.cost_per_student === '' ? '<span class="hint">—</span>' : inr(b.cost_per_student)}<div class="hint">${b.students ? `${b.students} students` : 'no students in the timetable'}</div></td>
             <td class="mono">${b.repairs12}</td>
@@ -1807,10 +1804,10 @@ async function entryForm(e, correctsId = null) {
 async function viewBuses() {
   const buses = await api('/api/buses');
   main.innerHTML = `
-    <div class="topbar"><div><h1>Buses</h1><p class="sub">The fleet the office tracks</p></div></div>
+    <div class="topbar"><div><h1>Buses</h1><p class="sub">The fleet the office tracks · service is due every 10,000 km or 90 days unless set per bus</p></div></div>
     ${buses.length ? `<div class="panel" style="margin-bottom:18px"><div class="tbl-wrap"><table>
-      <thead><tr><th>Bus</th><th>Route</th><th>Make / model</th><th>Registration</th><th>Year</th><th>Driver</th><th>Cleaner</th><th>In-charge</th><th>Status</th></tr></thead>
-      <tbody>${buses.map((b) => `<tr data-go="#bus/${encodeURIComponent(b.bus_no)}"><td><span class="busno">${esc(b.bus_no)}</span></td><td>${esc(b.route || '—')}</td><td>${esc(b.make_model || '—')}</td><td class="mono">${esc(b.reg_no || '—')}</td><td>${esc(b.year || '—')}</td><td>${esc(b.driver_name || '—')}</td><td>${esc(b.cleaner_name || '—')}</td><td>${esc(b.incharge_name || '—')}</td><td>${b.active === false ? '<span class="hint">Retired</span>' : pill(b.status || 'On route')}</td></tr>`).join('')}</tbody>
+      <thead><tr><th>Bus</th><th>Route</th><th>Make / model</th><th>Registration</th><th>Year</th><th>Driver</th><th>Cleaner</th><th>In-charge</th><th>Last service</th><th>Next service</th><th>Status</th></tr></thead>
+      <tbody>${buses.map((b) => `<tr data-go="#bus/${encodeURIComponent(b.bus_no)}"><td><span class="busno">${esc(b.bus_no)}</span></td><td>${esc(b.route || '—')}</td><td>${esc(b.make_model || '—')}</td><td class="mono">${esc(b.reg_no || '—')}</td><td>${esc(b.year || '—')}</td><td>${esc(b.driver_name || '—')}</td><td>${esc(b.cleaner_name || '—')}</td><td>${esc(b.incharge_name || '—')}</td><td>${b.active === false ? '—' : fullDate(b.last_service)}</td><td>${b.active === false ? '<span class="hint">—</span>' : serviceCell(b.service, b.status)}</td><td>${b.active === false ? '<span class="hint">Retired</span>' : pill(b.status || 'On route')}</td></tr>`).join('')}</tbody>
     </table></div></div>` : ''}
     <form class="panel" id="busform" novalidate>
       <div class="panel-h"><h2>Add a bus</h2></div>
