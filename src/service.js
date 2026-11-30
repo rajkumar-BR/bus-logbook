@@ -23,7 +23,7 @@ function localNow() {
 export function createService(storage, { readBill = null, today = localToday, user = process.env.OFFICE_USER || os.userInfo().username } = {}) {
   async function load() {
     const t = {};
-    for (const tab of ['Buses', 'Routes', 'Route assignments', 'Daily reports', 'Trips', 'Entries', 'Parts changed', 'Workshops', 'Lists', 'Settings', 'Bus documents', 'Trip settings', 'Expense items', 'Bill lines']) {
+    for (const tab of ['Buses', 'Routes', 'Route assignments', 'Daily reports', 'Trips', 'Entries', 'Parts changed', 'Workshops', 'Lists', 'Settings', 'Bus documents', 'Trip settings', 'Expense items', 'Bill lines', 'Fee collections']) {
       t[tab] = await storage.read(tab);
     }
     const lists = { ...DEFAULT_LISTS, ...L.listsFrom(t.Lists) };
@@ -48,6 +48,7 @@ export function createService(storage, { readBill = null, today = localToday, us
       billLines: t['Bill lines'].filter((l) => l.entry_id),
       repairLines,
       expenseItems: t['Expense items'].filter((x) => x.expense_id && x.record_status !== 'Removed'),
+      fees: t['Fee collections'].filter((f) => f.fee_id && f.record_status !== 'Removed'),
       voided: t.Entries.filter((e) => e.entry_id && e.record_status === 'Voided'),
       parts: t['Parts changed'].filter(L.isActive),
       workshops: t.Workshops.map((w) => w.workshop_name).filter(Boolean),
@@ -176,6 +177,9 @@ export function createService(storage, { readBill = null, today = localToday, us
     // a tyre change is a tyre taken off the bus for repair, retreading or scrap (moving it to another wheel is not one)
     const fitments = await storage.read('Tyre fitments');
     const tyreChanges = (busNo) => fitments.filter((f) => f.bus_no === busNo && f.removed_date && f.removed_to && f.removed_to !== 'Position changed').length;
+    // the students a bus carries: the total of its timetable's stops
+    const stopRows = await storage.read('Bus stops');
+    const studentsOf = (busNo) => liveStops(stopRows, busNo).reduce((a, s) => a + (Number(s.students) || 0), 0);
     const rows = activeBuses(d).map((b) => {
       const be = d.entries.filter((e) => e.bus_no === b.bus_no);
       const svc = L.serviceStatus(b, be, d.settings, t);
@@ -194,6 +198,8 @@ export function createService(storage, { readBill = null, today = localToday, us
         service: { state: svc.state, progress: svc.progress, kmLeft: svc.kmLeft ?? null, daysLeft: svc.daysLeft ?? null },
         spent_since_service: spent.total,
         spent_year: spentYear,
+        students: studentsOf(b.bus_no),
+        cost_per_student: studentsOf(b.bus_no) ? Math.round(spentYear / studentsOf(b.bus_no)) : '', // this year's total expenses for the bus / its students
         repairs12: L.repairsInLastYear(be, t).length,
         watch: f.watch.map((w) => `${w.system} ×${w.count}`),
       };
@@ -322,7 +328,7 @@ export function createService(storage, { readBill = null, today = localToday, us
     // Buses do not run on Sundays, so those days are not listed (unless something was reported or billed on one).
     const isSunday = (date) => new Date(`${date}T00:00:00`).getDay() === 0;
     const days = Array.from({ length: dayCount }, (_, index) => L.addDays(from, index))
-      .filter((date) => !isSunday(date) || d.dailyReports.some((r) => r.report_date === date) || d.trips.some((t) => t.trip_date === date) || d.entries.some((e) => e.date_in === date && Number(e.total_cost) > 0) || d.expenseItems.some((x) => x.expense_date === date));
+      .filter((date) => !isSunday(date) || d.dailyReports.some((r) => r.report_date === date) || d.trips.some((t) => t.trip_date === date) || d.entries.some((e) => e.date_in === date && Number(e.total_cost) > 0) || d.expenseItems.some((x) => x.expense_date === date) || d.fees.some((f) => f.collected_date === date));
     const allRows = days.flatMap((reportDate) => {
       const reports = d.dailyReports.filter((report) => report.report_date === reportDate);
       const trips = d.trips.filter((trip) => trip.trip_date === reportDate).sort((a, b) => (Number(a.trip_number) - Number(b.trip_number)) || (SESSIONS.indexOf(sessionOf(a)) - SESSIONS.indexOf(sessionOf(b))) || String(a.actual_start).localeCompare(String(b.actual_start)));
@@ -355,6 +361,8 @@ export function createService(storage, { readBill = null, today = localToday, us
           const ls = d.billLines.filter((l) => l.entry_id === e.entry_id && l.record_status !== 'Corrected' && l.record_status !== 'Voided');
           for (const l of ls.length ? ls.map((x) => [canon(x.category), Number(x.amount) || 0]) : [[e.system || e.kind, Number(e.total_cost) || 0]]) billByCategory[l[0]] = (billByCategory[l[0]] || 0) + l[1];
         }
+        // fees the students paid count as income on the day they were collected, on top of any income typed for the bus day
+        const feeIncome = d.fees.filter((f) => f.bus_no === bus.bus_no && f.collected_date === reportDate).reduce((a, f) => a + (Number(f.amount) || 0), 0);
         const typedExpenses = Number(daily?.expenses) || 0;
         const categoryExpenses = {};
         for (const x of d.expenseItems.filter((x) => x.bus_no === bus.bus_no && x.expense_date === reportDate)) categoryExpenses[x.category] = (categoryExpenses[x.category] || 0) + (Number(x.amount) || 0);
@@ -370,11 +378,12 @@ export function createService(storage, { readBill = null, today = localToday, us
           trip_count: new Set(busTrips.map((trip) => Number(trip.trip_number))).size,
           trips_expected: Math.max(1, plans.length),
           late_trips: lateTrips,
-          income_collected: Number(daily?.income_collected) || 0,
+          income_collected: (Number(daily?.income_collected) || 0) + feeIncome,
+          fee_income: feeIncome,
           expenses: typedExpenses + itemExpenses + billExpenses,
           bill_expenses: billExpenses,
           category_expenses: Object.entries({ ...(typedExpenses ? { [DAILY_EXPENSE]: typedExpenses } : {}), ...categoryExpenses }).concat(Object.entries(billByCategory).filter(([, v]) => v)).reduce((acc, [k, v]) => ({ ...acc, [k]: (acc[k] || 0) + v }), {}),
-          net_collection: (Number(daily?.income_collected) || 0) - typedExpenses - itemExpenses - billExpenses,
+          net_collection: (Number(daily?.income_collected) || 0) + feeIncome - typedExpenses - itemExpenses - billExpenses,
           extra_km: busTrips.reduce((sum, trip) => sum + Math.max(0, Number(trip.extra_km) || 0), 0),
           trips: busTrips,
         };
@@ -1502,6 +1511,70 @@ export function createService(storage, { readBill = null, today = localToday, us
     });
   }
 
+  // ---------- Fees collected: what a bus's students paid (termly, so up to three times a year). Each counts as income on the date it was collected.
+
+  const FEE_TERMS = ['Term 1', 'Term 2', 'Term 3', 'All terms', 'Other'];
+  const publicFee = (r) => ({ fee_id: r.fee_id, bus_no: r.bus_no, collected_date: r.collected_date, term: r.term || '', amount: Number(r.amount) || 0, note: r.note || '' });
+  const liveFees = (rows) => rows.filter((r) => r.fee_id && r.record_status !== 'Removed');
+  const feeFields = (input) => {
+    const collected_date = String(input.collected_date ?? '').trim();
+    if (!isDate(collected_date) || collected_date > today()) throw new UserError('Choose the date the money was collected. It cannot be in the future.');
+    const term = String(input.term ?? '').trim();
+    if (term && !FEE_TERMS.includes(term)) throw new UserError(`Choose a term: ${FEE_TERMS.join(', ')}.`);
+    const raw = String(input.amount ?? '').trim();
+    const amount = Number(raw);
+    if (raw === '' || !Number.isFinite(amount) || amount <= 0 || amount > 100000000) throw new UserError('Enter the amount collected in rupees.');
+    const note = String(input.note ?? '').trim().replace(/\s+/g, ' ').slice(0, 120);
+    return { collected_date, term, amount: Math.round(amount * 100) / 100, note };
+  };
+
+  async function getFees(busNo) {
+    const bus = (await storage.read('Buses')).find((b) => b.bus_no === String(busNo) && b.active !== false);
+    if (!bus) throw new UserError(`Bus ${busNo} is not active or does not exist.`, 404);
+    const records = liveFees(await storage.read('Fee collections')).filter((r) => r.bus_no === bus.bus_no).map(publicFee)
+      .sort((a, b) => b.collected_date.localeCompare(a.collected_date) || b.fee_id.localeCompare(a.fee_id)); // newest first
+    const year = today().slice(0, 4);
+    const sum = (rows) => Math.round(rows.reduce((a, r) => a + r.amount, 0) * 100) / 100;
+    return { bus_no: bus.bus_no, records, terms: FEE_TERMS, summary: { year, year_total: sum(records.filter((r) => r.collected_date.startsWith(year))), total: sum(records), count: records.length }, today: today() };
+  }
+
+  async function addFee(busNo, input) {
+    const f = feeFields(input || {});
+    const now = localNow();
+    return storage.transact((tx) => {
+      const bus = tx.read('Buses').find((b) => b.bus_no === String(busNo) && b.active !== false);
+      if (!bus) throw new UserError(`Bus ${busNo} is not active or does not exist.`, 404);
+      const row = { fee_id: `E-${f.collected_date}-${bus.bus_no}-${randomUUID().slice(0, 6)}`, bus_no: bus.bus_no, ...f, record_status: 'Active', entered_by: user, entered_at: now };
+      tx.append('Fee collections', [row]);
+      tx.append('Change log', [{ timestamp: now, user, action: 'Added', tab: 'Fee collections', record_id: bus.bus_no, field: f.term || 'fees', old_value: '', new_value: `₹${f.amount} collected on ${f.collected_date}` }]);
+      return publicFee(row);
+    });
+  }
+
+  async function updateFee(feeId, input) {
+    const f = feeFields(input || {});
+    const now = localNow();
+    return storage.transact((tx) => {
+      const cur = liveFees(tx.read('Fee collections')).find((r) => r.fee_id === feeId);
+      if (!cur) throw new UserError('That fee entry was not found.', 404);
+      const changed = Object.keys(f).filter((k) => String(cur[k] ?? '') !== String(f[k] ?? ''));
+      if (changed.length) tx.update('Fee collections', (r) => r.fee_id === feeId, f);
+      for (const k of changed) tx.append('Change log', [{ timestamp: now, user, action: 'Edited', tab: 'Fee collections', record_id: cur.bus_no, field: k, old_value: String(cur[k] ?? ''), new_value: String(f[k] ?? '') }]);
+      return { ...publicFee({ ...cur, ...f }), changed: changed.length > 0 };
+    });
+  }
+
+  async function removeFee(feeId) {
+    const now = localNow();
+    return storage.transact((tx) => {
+      const cur = liveFees(tx.read('Fee collections')).find((r) => r.fee_id === feeId);
+      if (!cur) throw new UserError('That fee entry was not found.', 404);
+      tx.update('Fee collections', (r) => r.fee_id === feeId, { record_status: 'Removed' });
+      tx.append('Change log', [{ timestamp: now, user, action: 'Removed', tab: 'Fee collections', record_id: cur.bus_no, field: cur.term || 'fees', old_value: `₹${cur.amount} collected on ${cur.collected_date}`, new_value: '' }]);
+      return { removed: 1 };
+    });
+  }
+
   // ---------- Outpasses: permission for a vehicle to go out, with when it left and when it is expected back
 
   const outpassTime = (v) => String(v ?? '').trim();
@@ -1994,5 +2067,5 @@ export function createService(storage, { readBill = null, today = localToday, us
     return I.buildTemplate({ kinds: lists.entry_kinds, systems: lists.systems });
   }
 
-  return { getLists, getFleet, getBus, getEntry, getRepeats, getDailyReport, getMonthlyExpenses, getExpenseDetail, listOutpasses, addOutpass, updateOutpass, returnOutpass, removeOutpass, getFuel, getFuelReport, addFuel, updateFuel, removeFuel, addDieselPrice, removeDieselPrice, getTimetable, loadTimetable, addStop, updateStop, removeStop, setTripKm, removeTrip, saveDailyReport, saveExpense, setTripTimes, updateTrip, getTyres, addTyres, moveTyres, returnRetread, updateTyreCosts, getTripPlans, checkRepeat, readBillFields, addBusDocument, removeBusDocument, saveEntry, voidEntry, addBus, updateBus, listBuses, getChangeLog, importWorkbook, importTemplate };
+  return { getLists, getFleet, getBus, getEntry, getRepeats, getDailyReport, getMonthlyExpenses, getExpenseDetail, getFees, addFee, updateFee, removeFee, listOutpasses, addOutpass, updateOutpass, returnOutpass, removeOutpass, getFuel, getFuelReport, addFuel, updateFuel, removeFuel, addDieselPrice, removeDieselPrice, getTimetable, loadTimetable, addStop, updateStop, removeStop, setTripKm, removeTrip, saveDailyReport, saveExpense, setTripTimes, updateTrip, getTyres, addTyres, moveTyres, returnRetread, updateTyreCosts, getTripPlans, checkRepeat, readBillFields, addBusDocument, removeBusDocument, saveEntry, voidEntry, addBus, updateBus, listBuses, getChangeLog, importWorkbook, importTemplate };
 }

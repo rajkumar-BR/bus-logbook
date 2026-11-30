@@ -10,6 +10,7 @@ A logbook for school and transport organisations. It records every service, repa
 - **Fuel & mileage report (under Reports):** per bus for a month or a year: diesel bought, fuel cost, average price, km covered, mileage (km/L) and cost per km, with a mileage bar chart by bus
 - **Charts:** monthly or yearly bar charts per bus: expenses (click a bar for the category pie) and fuel & mileage (mileage, diesel bought or fuel cost; click a bar for that bus's figures)
 - **Outpasses:** create an outpass for a vehicle going out (date, departure time, school vehicle or another vehicle's registration, expected return, reason), mark it returned, and print it or save it as a PDF with the browser
+- **Fees collected (a tab on each bus):** what the students paid, entered with the date it was collected (students pay each term, or sometimes several terms together); each payment counts as that bus's income in the Monthly / Yearly report on its date
 - **Timetable:** each bus's trips, with every stop's pickup time, drop-off time and students, and the morning and evening km of each trip; stops and trips can be edited and deleted
 - **Monthly / Yearly report:** income, expenses (running costs, insurance & compliance, repair & maintenance) and net per bus for a month or a year; click a row for every actual expense behind it
 - **Late & extra km report:** trips, late buses and extra km per bus per day

@@ -5,7 +5,7 @@ import { createService } from '../src/service.js';
 function memoryStorage(initial = {}) {
   const tables = Object.fromEntries([
     'Buses', 'Routes', 'Route assignments', 'Daily reports', 'Trips', 'Entries', 'Parts changed',
-    'Workshops', 'Lists', 'Settings', 'Bus documents', 'Change log', 'Tyres', 'Tyre fitments', 'Tyre retreads', 'Trip settings', 'Expense items', 'Bill lines', 'Bus stops', 'Bus trips', 'Fuel records', 'Diesel prices', 'Outpasses',
+    'Workshops', 'Lists', 'Settings', 'Bus documents', 'Change log', 'Tyres', 'Tyre fitments', 'Tyre retreads', 'Trip settings', 'Expense items', 'Bill lines', 'Bus stops', 'Bus trips', 'Fuel records', 'Diesel prices', 'Outpasses', 'Fee collections',
   ].map((tab) => [tab, initial[tab] || []]));
   return {
     tables,
@@ -1066,4 +1066,89 @@ test('a vehicle that is back is marked returned; one still out past its return t
   await assert.rejects(service.returnOutpass('O-2', { returned_at: '2026-12-05 10:00' }), /before the departure/);
   await assert.rejects(service.returnOutpass('O-2', { returned_at: 'yesterday' }), /date and time/);
   assert.equal((await service.returnOutpass('O-2', {})).status, 'Returned'); // no time given: now
+});
+
+test('the fleet page shows each bus\'s cost per student: this year\'s total expenses / the students in its timetable', async () => {
+  const storage = memoryStorage({ Buses: [{ bus_no: '01', active: true, status: 'On route' }, { bus_no: '02', active: true, status: 'On route' }, { bus_no: '03', active: true, status: 'On route' }] });
+  const service = createService(storage, { today: () => '2026-12-01', user: 'test' });
+  await service.loadTimetable('01', [
+    { stops: [{ stop: 'A', students: 10 }, { stop: 'B', students: 20 }, { stop: 'SCHOOL', students: '' }], morning_km: 20, evening_km: 20 },
+    { stops: [{ stop: 'C', students: 10 }], morning_km: 5, evening_km: 5 },
+  ]);
+  await service.loadTimetable('03', [{ stops: [{ stop: 'D', students: '' }], morning_km: '', evening_km: '' }]); // a timetable without counts
+  await service.saveExpense({ bus_no: '01', report_date: '2026-11-20', category: 'Driver beta', amount: 6000 });
+  await service.addFuel('01', { fuel_date: '2026-11-21', litres: 50, amount: 4500 });
+  await service.saveEntry({ bus_no: '01', kind: 'Repair', date_in: '2026-11-22', date_out: '2026-11-22', problem_reported: 'x', total_cost: 1500, lines: [{ category: 'Brakes' }] });
+  await service.saveExpense({ bus_no: '02', report_date: '2026-11-20', category: 'Driver beta', amount: 3000 });
+  await service.removeStop((await service.getTimetable('01')).trips[0].stops[2].stop_id); // taking a stop off leaves the others
+  const fleet = await service.getFleet();
+  const row = (n) => fleet.buses.find((b) => b.bus_no === n);
+  assert.deepEqual([row('01').students, row('01').spent_year, row('01').cost_per_student], [40, 12000, 300]); // 6000 + 4500 + 1500 over 40 students
+  assert.deepEqual([row('02').students, row('02').cost_per_student], [0, '']); // no timetable: no figure, not a division by zero
+  assert.deepEqual([row('03').students, row('03').cost_per_student], [0, '']); // stops without student counts
+  await service.removeTrip('01', 2); // the later trip's 10 students go with it
+  assert.deepEqual([(await service.getFleet()).buses[0].students, (await service.getFleet()).buses[0].cost_per_student], [30, 400]);
+});
+
+// ---------- fees collected from the students (termly): income on the date collected
+
+function feeSetup(now = '2026-12-01') {
+  const storage = memoryStorage({ Buses: [{ bus_no: '01', driver_name: 'D', active: true, status: 'On route' }, { bus_no: '02', active: true, status: 'On route' }] });
+  return { storage, service: createService(storage, { today: () => now, user: 'test' }) };
+}
+
+test('fees collected are saved per bus with the date, listed newest first, and can be edited and removed', async () => {
+  const { storage, service } = feeSetup();
+  const a = await service.addFee('01', { collected_date: '2026-06-02', term: 'Term 1', amount: '40000', note: ' first  term ' });
+  const b = await service.addFee('01', { collected_date: '2026-09-15', term: 'Term 2', amount: 38000.456 });
+  await service.addFee('01', { collected_date: '2025-06-05', term: 'All terms', amount: 100000 }); // last year
+  await service.addFee('02', { collected_date: '2026-06-03', amount: 5000 }); // another bus, and a term is optional
+  assert.deepEqual([a.amount, a.note, a.term, b.amount], [40000, 'first term', 'Term 1', 38000.46]);
+  const f = await service.getFees('01');
+  assert.deepEqual(f.records.map((r) => r.collected_date), ['2026-09-15', '2026-06-02', '2025-06-05']);
+  assert.deepEqual([f.summary.year, f.summary.year_total, f.summary.total, f.summary.count], ['2026', 78000.46, 178000.46, 3]); // this year's total counts the dates in this year only
+  assert.equal((await service.getFees('02')).records.length, 1);
+  const edit = await service.updateFee(a.fee_id, { collected_date: '2026-06-02', term: 'Term 1', amount: 42000, note: 'first term' });
+  assert.deepEqual([edit.changed, edit.amount], [true, 42000]);
+  assert.equal((await service.updateFee(a.fee_id, { collected_date: '2026-06-02', term: 'Term 1', amount: 42000, note: 'first term' })).changed, false);
+  await service.removeFee(b.fee_id);
+  assert.equal((await service.getFees('01')).summary.year_total, 42000);
+  await assert.rejects(service.removeFee(b.fee_id), /not found/);
+  await assert.rejects(service.updateFee('E-nope', { collected_date: '2026-06-02', amount: 1 }), /not found/);
+  const log = storage.tables['Change log'].filter((x) => x.tab === 'Fee collections').map((x) => x.action);
+  assert.ok(log.includes('Added') && log.includes('Edited') && log.includes('Removed'));
+});
+
+test('fees are checked', async () => {
+  const { service } = feeSetup();
+  await assert.rejects(service.addFee('01', { collected_date: '', amount: 100 }), /date the money was collected/);
+  await assert.rejects(service.addFee('01', { collected_date: '2026-12-25', amount: 100 }), /cannot be in the future/);
+  await assert.rejects(service.addFee('01', { collected_date: '2026-06-02', term: 'Term 9', amount: 100 }), /Choose a term/);
+  await assert.rejects(service.addFee('01', { collected_date: '2026-06-02', amount: '' }), /amount collected/);
+  await assert.rejects(service.addFee('01', { collected_date: '2026-06-02', amount: 0 }), /amount collected/);
+  await assert.rejects(service.addFee('01', { collected_date: '2026-06-02', amount: -5 }), /amount collected/);
+  await assert.rejects(service.addFee('99', { collected_date: '2026-06-02', amount: 100 }), /not active or does not exist/);
+  assert.deepEqual((await service.getFees('01')).records, []); // nothing saved by the failed ones
+});
+
+test('fees count as income in the report on the date collected, however the parents paid', async () => {
+  const { service } = feeSetup('2026-12-01');
+  // one family pays all three terms at the start of the year, another pays each term, another late
+  await service.addFee('01', { collected_date: '2026-06-01', term: 'All terms', amount: 90000 });
+  await service.addFee('01', { collected_date: '2026-06-01', term: 'Term 1', amount: 30000 }); // two payments on one day add up
+  await service.addFee('01', { collected_date: '2026-09-14', term: 'Term 2', amount: 30000 });
+  await service.addFee('01', { collected_date: '2026-11-29', term: 'Term 3', amount: 30000 }); // a Sunday: still counted
+  await service.addFee('02', { collected_date: '2026-09-14', term: 'Term 2', amount: 20000 });
+  await service.saveDailyReport({ report_date: '2026-09-14', bus_no: '01', driver_name: 'D', income_collected: 500, trips: [] }).catch(() => {}); // income typed for a bus day still adds
+  await service.saveExpense({ bus_no: '01', report_date: '2026-09-14', category: 'Driver beta', amount: 1000 });
+  const june = await service.getDailyReport('2026-06-01', '2026-06-01', '01');
+  assert.deepEqual([june.buses[0].income_collected, june.buses[0].fee_income, june.summary.income_collected], [120000, 120000, 120000]);
+  const sept = await service.getDailyReport('2026-09-14', '2026-09-14');
+  assert.equal(sept.buses.find((b) => b.bus_no === '02').income_collected, 20000);
+  assert.equal(sept.buses.find((b) => b.bus_no === '01').net_collection, sept.buses.find((b) => b.bus_no === '01').income_collected - 1000); // net = income - expenses
+  const sunday = await service.getDailyReport('2026-11-29', '2026-11-29', '01'); // a Sunday is not listed unless something happened on it
+  assert.deepEqual([sunday.buses.length, sunday.buses[0].income_collected], [1, 30000]);
+  const year = await service.getDailyReport('2026-01-01', '2026-12-01', '01'); // the yearly report adds up the whole year
+  assert.equal(year.summary.income_collected >= 180000, true);
+  assert.equal(year.buses.reduce((a, b) => a + b.fee_income, 0), 180000);
 });

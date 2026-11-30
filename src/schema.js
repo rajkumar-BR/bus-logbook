@@ -80,6 +80,10 @@ export const TABS = {
     ['litres', 'number'], ['odometer_km', 'number'], ['bill_no', 'text'], ['price_per_litre', 'number'], ['amount', 'number'], ['station', 'text'],
     ['record_status', 'text'], ['entered_by', 'text'], ['entered_at', 'datetime'],
   ],
+  'Fee collections': [
+    ['school_id', 'text'], ['fee_id', 'text'], ['bus_no', 'text'], ['collected_date', 'date'], ['term', 'text'], ['amount', 'number'], ['note', 'text'],
+    ['record_status', 'text'], ['entered_by', 'text'], ['entered_at', 'datetime'],
+  ],
   Outpasses: [
     ['school_id', 'text'], ['outpass_id', 'text'], ['pass_no', 'text'], ['out_date', 'date'], ['out_time', 'text'], ['bus_no', 'text'], ['other_vehicle', 'text'],
     ['return_date', 'date'], ['return_time', 'text'], ['reason', 'text'], ['status', 'text'], ['returned_at', 'text'],

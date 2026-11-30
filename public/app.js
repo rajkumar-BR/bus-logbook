@@ -161,7 +161,7 @@ async function viewFleet() {
     <div class="panel">
       <div class="panel-h"><h2>All buses</h2><span class="hint">Service due: every 10,000 km or 90 days unless set per bus</span></div>
       <div class="tbl-wrap"><table class="fleet">
-        <thead><tr><th>Bus</th><th>Route</th><th>Status</th><th>Tyre changes</th><th>Last service</th><th>Next service</th><th>Spent in ${esc(s.year)}</th><th>Repairs · 12 mo</th><th>Watch</th></tr></thead>
+        <thead><tr><th>Bus</th><th>Route</th><th>Status</th><th>Tyre changes</th><th>Last service</th><th>Next service</th><th>Spent in ${esc(s.year)}</th><th title="Yearly: everything spent on the bus in ${esc(s.year)} ÷ the students on the bus (from its timetable)">Cost / student · ${esc(s.year)}</th><th>Repairs · 12 mo</th><th>Watch</th></tr></thead>
         <tbody>${d.buses.map((b) => `
           <tr data-go="#bus/${encodeURIComponent(b.bus_no)}" tabindex="0">
             <td><span class="busno">${esc(b.bus_no)}</span></td>
@@ -171,6 +171,7 @@ async function viewFleet() {
             <td>${fullDate(b.last_service)}</td>
             <td>${serviceCell(b.service, b.status)}</td>
             <td class="mono">${inr(b.spent_year)}</td>
+            <td class="mono">${b.cost_per_student === '' ? '<span class="hint">—</span>' : inr(b.cost_per_student)}<div class="hint">${b.students ? `${b.students} students` : 'no students in the timetable'}</div></td>
             <td class="mono">${b.repairs12}</td>
             <td>${b.watch.length ? `<span class="flag">${REPEAT_ICON}${esc(b.watch[0])}</span>` : '<span class="hint">—</span>'}</td>
           </tr>`).join('')}</tbody>
@@ -676,7 +677,7 @@ async function viewMonthlyYearlyReport(arg = '') {
       <div><div class="n" style="color:${totals.income - totals.expenses < 0 ? 'var(--crit)' : 'inherit'}">${inr(totals.income - totals.expenses)}</div><div class="d">Net (income − expenses)</div></div>
     </div>
     <div class="panel report-panel">
-      <div class="panel-h"><h2>${selectedBus ? `Bus ${esc(selectedBus)}` : 'Buses'} · ${esc(periodName)}</h2><span class="hint">Running costs = daily running, diesel, salary, beta · Insurance &amp; compliance = insurance, F.C, tax, broker · Repair &amp; maintenance = bills · hover a figure for its split · click a row for the actual expenses</span></div>
+      <div class="panel-h"><h2>${selectedBus ? `Bus ${esc(selectedBus)}` : 'Buses'} · ${esc(periodName)}</h2><span class="hint">Income = fees collected (each bus's Fees collected tab) + income typed in Record a bus day · Running costs = daily running, diesel, salary, beta · Insurance &amp; compliance = insurance, F.C, tax, broker · Repair &amp; maintenance = bills · hover a figure for its split · click a row for the actual expenses</span></div>
       <div class="tbl-wrap"><table><thead><tr><th>Bus / driver</th><th>Income</th>${GROUPS.map((g) => `<th>${g.name}</th>`).join('')}<th>Total expenses</th><th>Net</th></tr></thead>
       <tbody>${rows.map((r) => `<tr class="rowlink" data-bus="${esc(r.bus_no)}" tabindex="0" title="Click for the expense details">
         <td><b>Bus ${esc(r.bus_no)}</b><div class="hint">${esc(r.driver_name || 'Driver not recorded')}</div></td>
@@ -1283,6 +1284,87 @@ async function renderFuelTab(busNo, slot) {
   }));
 }
 
+// ---------- Fees collected tab on a bus's page: what the students paid (termly), counted as income on the date collected
+
+async function renderFeesTab(busNo, slot) {
+  const data = await api(`/api/buses/${encodeURIComponent(busNo)}/fees`);
+  const s = data.summary;
+  slot.innerHTML = `
+    <div class="strip">
+      <div><div class="n">${inr(s.year_total)}</div><div class="d">Fees collected in ${esc(s.year)}</div></div>
+      <div><div class="n">${inr(s.total)}</div><div class="d">Collected in all, ${s.count} payment${s.count === 1 ? '' : 's'}</div></div>
+    </div>
+    <div class="panel report-panel">
+      <div class="panel-h"><h2 id="fe-title">Add fees collected</h2><span class="hint">Students pay each term. Enter what was collected and the date: it counts as this bus's income in the report on that date</span></div>
+      <form class="trip-form" id="fee-form" novalidate>
+        <div class="error full" id="fe-error" hidden></div>
+        <div class="field"><label for="fe-date">Date collected<span class="req">*</span></label><input id="fe-date" type="date" max="${esc(data.today)}" value="${esc(data.today)}" required></div>
+        <div class="field"><label for="fe-term">Term (optional)</label><select id="fe-term"><option value="">—</option>${data.terms.map((t) => `<option>${esc(t)}</option>`).join('')}</select>
+          <span class="hint">Only a label. Pick "All terms" when several terms were paid together.</span></div>
+        <div class="field"><label for="fe-amount">Amount collected (₹)<span class="req">*</span></label><input id="fe-amount" type="number" min="0" step="0.01" inputmode="decimal" required></div>
+        <div class="field full"><label for="fe-note">Note (optional)</label><input id="fe-note" maxlength="120" autocomplete="off" placeholder="For example: collected from the parents' committee"></div>
+        <div class="btns full"><button class="btn" type="submit" id="fe-save">Save</button> <button class="btn ghost" type="button" id="fe-cancel" hidden>Cancel edit</button></div>
+      </form>
+    </div>
+    <div class="panel report-panel">
+      <div class="panel-h"><h2>Fees collected · Bus ${esc(busNo)}</h2><span class="hint">Newest first</span></div>
+      <div class="tbl-wrap"><table><thead><tr><th>Date collected</th><th>Term</th><th>Amount</th><th>Note</th><th>Actions</th></tr></thead>
+      <tbody>${data.records.map((r) => `<tr>
+        <td>${fullDate(r.collected_date)}</td><td>${esc(r.term || '—')}</td><td class="mono"><b>${inr(r.amount)}</b></td><td>${esc(r.note || '—')}</td>
+        <td class="tt-acts"><button type="button" class="icon-btn" data-feedit="${esc(r.fee_id)}" aria-label="Edit this entry" title="Edit">${ICON_EDIT}</button><button type="button" class="icon-btn danger" data-feedel="${esc(r.fee_id)}" aria-label="Delete this entry" title="Delete">${ICON_TRASH}</button></td>
+      </tr>`).join('') || '<tr><td colspan="5" class="hint">No fees recorded yet.</td></tr>'}</tbody></table></div>
+    </div>`;
+
+  let editing = null;
+  const form = $('#fee-form', slot);
+  const q = (id) => $(`#${id}`, slot);
+  const reset = () => {
+    editing = null;
+    form.reset();
+    q('fe-date').value = data.today;
+    q('fe-title').textContent = 'Add fees collected';
+    q('fe-cancel').hidden = true;
+    q('fe-error').hidden = true;
+  };
+  q('fe-cancel').addEventListener('click', reset);
+  form.addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const body = { collected_date: q('fe-date').value, term: q('fe-term').value, amount: q('fe-amount').value, note: q('fe-note').value };
+    q('fe-save').disabled = true;
+    try {
+      if (editing) { const r = await putJSON(`/api/fees/${encodeURIComponent(editing.fee_id)}`, body); toast(r.changed ? 'Saved.' : 'Nothing was changed.'); }
+      else { const r = await postJSON(`/api/buses/${encodeURIComponent(busNo)}/fees`, body); toast(`Saved: ${inr(r.amount)} collected on ${fullDate(r.collected_date)}.`); }
+      await renderFeesTab(busNo, slot);
+    } catch (err) {
+      q('fe-error').textContent = err.message;
+      q('fe-error').hidden = false;
+      q('fe-save').disabled = false;
+    }
+  });
+  $$('[data-feedit]', slot).forEach((b) => b.addEventListener('click', () => {
+    const r = data.records.find((x) => x.fee_id === b.dataset.feedit);
+    editing = r;
+    q('fe-date').value = r.collected_date;
+    q('fe-term').value = r.term;
+    q('fe-amount').value = r.amount;
+    q('fe-note').value = r.note;
+    q('fe-title').textContent = `Edit the entry of ${fullDate(r.collected_date)}`;
+    q('fe-cancel').hidden = false;
+    form.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }));
+  $$('[data-feedel]', slot).forEach((b) => b.addEventListener('click', async () => {
+    const r = data.records.find((x) => x.fee_id === b.dataset.feedel);
+    if (!confirm(`Delete the ${inr(r.amount)} collected on ${fullDate(r.collected_date)}? It will no longer count as income.`)) return;
+    try {
+      await api(`/api/fees/${encodeURIComponent(r.fee_id)}`, { method: 'DELETE' });
+      toast('Entry deleted.');
+      await renderFeesTab(busNo, slot);
+    } catch (err) {
+      toast(err.message);
+    }
+  }));
+}
+
 async function viewBus(busNo) {
   const [d, lists] = await Promise.all([api(`/api/buses/${encodeURIComponent(busNo)}`), getLists(true)]);
   const panels = busEntryPanels(lists, busNo);
@@ -1318,10 +1400,11 @@ async function viewBus(busNo) {
         <div style="margin-top:6px">${pill(b.status)}${b.active === false ? ' <span class="hint">Retired: not shown in the fleet</span>' : ''}</div></div>
       <div class="head-actions"><a class="btn" href="#new/${encodeURIComponent(b.bus_no)}">Enter a repair bill for this bus</a> <a class="btn ghost" href="#timetable/${encodeURIComponent(b.bus_no)}">Timetable</a> <a class="btn ghost" href="#editbus/${encodeURIComponent(b.bus_no)}">Edit bus</a></div>
     </div>
-    <nav class="rtabs" id="bus-tabs" aria-label="Bus sections"><a href="#bus/${encodeURIComponent(b.bus_no)}" data-tab="history" aria-current="page">Service history</a><a href="#bus/${encodeURIComponent(b.bus_no)}" data-tab="day">Record a bus day</a><a href="#bus/${encodeURIComponent(b.bus_no)}" data-tab="expense">Add an expense</a><a href="#bus/${encodeURIComponent(b.bus_no)}" data-tab="fuel">Fuel expense</a></nav>
+    <nav class="rtabs" id="bus-tabs" aria-label="Bus sections"><a href="#bus/${encodeURIComponent(b.bus_no)}" data-tab="history" aria-current="page">Service history</a><a href="#bus/${encodeURIComponent(b.bus_no)}" data-tab="day">Record a bus day</a><a href="#bus/${encodeURIComponent(b.bus_no)}" data-tab="expense">Add an expense</a><a href="#bus/${encodeURIComponent(b.bus_no)}" data-tab="fuel">Fuel expense</a><a href="#bus/${encodeURIComponent(b.bus_no)}" data-tab="fees">Fees collected</a></nav>
     <div id="tab-day" hidden>${panels.day}</div>
     <div id="tab-expense" hidden>${panels.expense}</div>
     <div id="tab-fuel" hidden><p class="loading">Loading…</p></div>
+    <div id="tab-fees" hidden><p class="loading">Loading…</p></div>
     <div id="tab-history">
     <div class="facts">${facts.map(([k, v]) => `<div><div class="label">${esc(k)}</div><div class="v">${esc(v)}</div></div>`).join('')}</div>
     ${d.tyreHistory.length ? `<div class="panel report-panel"><div class="panel-h"><h2>Tyre replacement history</h2><span class="hint">Distance from each recorded fitment to its next recorded replacement</span></div><div class="tbl-wrap"><table><thead><tr><th>Tyre / position</th><th>Changed on</th><th>Odometer at change</th><th>Km survived</th><th>Replaced on</th></tr></thead><tbody>${d.tyreHistory.map((tyre) => `<tr><td>${esc(tyre.part_name)}${tyre.position ? `<div class="hint">${esc(tyre.position)}</div>` : ''}</td><td>${fullDate(tyre.date)}</td><td class="mono">${kmText(tyre.odometer_km)}</td><td class="mono">${tyre.km_survived === null ? '<span class="hint">Awaiting next recorded change</span>' : kmText(tyre.km_survived)}</td><td>${fullDate(tyre.replaced_on)}</td></tr>`).join('')}</tbody></table></div></div>` : ''}
@@ -1346,7 +1429,8 @@ async function viewBus(busNo) {
   $$('#bus-tabs a').forEach((a) => a.addEventListener('click', (ev) => {
     ev.preventDefault();
     $$('#bus-tabs a').forEach((x) => (x === a ? x.setAttribute('aria-current', 'page') : x.removeAttribute('aria-current')));
-    for (const t of ['history', 'day', 'expense', 'fuel']) $(`#tab-${t}`).hidden = a.dataset.tab !== t;
+    for (const t of ['history', 'day', 'expense', 'fuel', 'fees']) $(`#tab-${t}`).hidden = a.dataset.tab !== t;
+    if (a.dataset.tab === 'fees') renderFeesTab(b.bus_no, $('#tab-fees')).catch((err) => { $('#tab-fees').innerHTML = `<div class="error">${esc(err.message)}</div>`; });
     if (a.dataset.tab === 'fuel') renderFuelTab(b.bus_no, $('#tab-fuel')).catch((err) => { $('#tab-fuel').innerHTML = `<div class="error">${esc(err.message)}</div>`; }); // loaded each time it is opened, so it is always current
   }));
   const filters = $('#ev-filters');
@@ -1978,7 +2062,7 @@ async function viewTyreReport() {
 
 // ---------- Change log
 
-const LOG_WHAT = { Entries: 'service visit', Buses: 'bus', 'Parts changed': 'parts', 'Daily reports': 'daily report', Trips: 'trip', 'Bus documents': 'document', Workshops: 'workshop', 'Bus stops': 'timetable stop', 'Fuel records': 'fuel record', Outpasses: 'outpass', 'Diesel prices': 'diesel price' };
+const LOG_WHAT = { Entries: 'service visit', Buses: 'bus', 'Parts changed': 'parts', 'Daily reports': 'daily report', Trips: 'trip', 'Bus documents': 'document', Workshops: 'workshop', 'Bus stops': 'timetable stop', 'Fuel records': 'fuel record', 'Fee collections': 'fee payment', Outpasses: 'outpass', 'Diesel prices': 'diesel price' };
 const prettyField = (f) => String(f || '').replace(/_/g, ' ');
 
 function logEvent(ev) {
