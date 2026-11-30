@@ -1343,7 +1343,7 @@ export function createService(storage, { readBill = null, today = localToday, us
         stops,
       };
     });
-    return { bus_no: bus.bus_no, label: busLabel(d, bus), driver_name: bus.driver_name || '', trips, stop_count: trips.reduce((a, t) => a + t.stops.length, 0), total_students: trips.reduce((a, t) => a + t.students, 0) };
+    return { bus_no: bus.bus_no, label: busLabel(d, bus), driver_name: bus.driver_name || '', cleaner_name: bus.cleaner_name || '', incharge_name: bus.incharge_name || '', trips, stop_count: trips.reduce((a, t) => a + t.stops.length, 0), total_students: trips.reduce((a, t) => a + t.students, 0) };
   }
 
   async function addStop(busNo, input) {
@@ -1461,6 +1461,8 @@ export function createService(storage, { readBill = null, today = localToday, us
       year: input.year ? Number(input.year) : '',
       seats: input.seats ? Number(input.seats) : '',
       driver_name: String(input.driver_name || '').trim(),
+      cleaner_name: String(input.cleaner_name || '').trim(),
+      incharge_name: String(input.incharge_name || '').trim(),
       status: STATUS.ON_ROUTE,
       service_every_km: input.service_every_km ? Number(input.service_every_km) : '',
       service_every_days: input.service_every_days ? Number(input.service_every_days) : '',
@@ -1524,6 +1526,8 @@ export function createService(storage, { readBill = null, today = localToday, us
     if ('reg_no' in input) next.reg_no = text(input.reg_no);
     if ('make_model' in input) next.make_model = text(input.make_model);
     if ('driver_name' in input) next.driver_name = text(input.driver_name);
+    if ('cleaner_name' in input) next.cleaner_name = text(input.cleaner_name);
+    if ('incharge_name' in input) next.incharge_name = text(input.incharge_name);
     if ('year' in input) next.year = whole(input.year, 'The year', 1980, Number(today().slice(0, 4)) + 1);
     if ('seats' in input) next.seats = whole(input.seats, 'Seats', 1, 200);
     if ('service_every_km' in input) next.service_every_km = whole(input.service_every_km, 'Service every (km)', 100, 200000);

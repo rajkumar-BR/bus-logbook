@@ -205,7 +205,7 @@ async function viewTimetable(busNo = '') {
   main.innerHTML = `
     <div class="topbar"><div><h1>Timetable</h1><p class="sub">The trips of each bus: their stops with pickup time, drop-off time and students, and the km of each trip</p></div></div>
     <div class="panel tt-head"><div class="fgroup"><label for="tt-bus">Bus</label><select id="tt-bus">${lists.buses.map((b) => `<option value="${esc(b.bus_no)}" ${b.bus_no === bus ? 'selected' : ''}>${esc(b.label)}</option>`).join('')}</select></div>
-      <span class="hint">${tt.driver_name ? `Driver: <b>${esc(tt.driver_name)}</b> · ` : ''}${tt.trips.length} trip${tt.trips.length === 1 ? '' : 's'} · ${tt.stop_count} stop${tt.stop_count === 1 ? '' : 's'} · ${tt.total_students.toLocaleString('en-IN')} students</span></div>
+      <span class="hint">${[['Driver', tt.driver_name], ['Cleaner', tt.cleaner_name], ['In-charge', tt.incharge_name]].filter(([, n]) => n).map(([l, n]) => `${l}: <b>${esc(n)}</b> · `).join('')}${tt.trips.length} trip${tt.trips.length === 1 ? '' : 's'} · ${tt.stop_count} stop${tt.stop_count === 1 ? '' : 's'} · ${tt.total_students.toLocaleString('en-IN')} students</span></div>
     <div class="tt-bar"><input type="search" id="tt-search" placeholder="Search stops…" aria-label="Search stops"><button class="btn" type="button" id="tt-add">+ Add stop</button></div>
     <div id="tt-form-slot"></div>
     ${tt.trips.map(tripHtml).join('') || '<div class="panel report-panel"><p class="hint" style="padding:14px">No stops yet. Press “+ Add stop” to start this bus\'s timetable.</p></div>'}`;
@@ -401,7 +401,7 @@ async function viewCharts(arg = '') {
 
 // Running costs and Insurance & compliance are the costs added under "Add an expense"; Repair & maintenance is everything else, i.e. the bill categories.
 const GROUPS = [
-  { key: 'running', name: 'Running costs', cats: ['Daily running', 'Diesel', 'Driver weekly salary', 'Driver beta'] },
+  { key: 'running', name: 'Running costs', cats: ['Daily running', 'Diesel', 'Driver weekly salary', 'Driver beta', 'Cleaner weekly salary', 'Cleaner beta'] },
   { key: 'compliance', name: 'Insurance & compliance', cats: ['Insurance', 'F.C - expense', 'Tax', 'Broker expense'] },
   { key: 'repair', name: 'Repair & maintenance', cats: null },
 ];
@@ -860,7 +860,7 @@ async function viewBus(busNo) {
     <div class="bus-head">
       <div class="bus-plate">${esc(b.bus_no)}</div>
       <div><h1>Bus ${esc(b.bus_no)}${b.route ? ` · ${esc(b.route)}` : ''}</h1>
-        <p class="sub">${esc([b.make_model, b.year, b.seats ? `${b.seats} seats` : '', b.reg_no, b.driver_name ? `Driver ${b.driver_name}` : ''].filter(Boolean).join(' · '))}</p>
+        <p class="sub">${esc([b.make_model, b.year, b.seats ? `${b.seats} seats` : '', b.reg_no, b.driver_name ? `Driver ${b.driver_name}` : '', b.cleaner_name ? `Cleaner ${b.cleaner_name}` : '', b.incharge_name ? `In-charge ${b.incharge_name}` : ''].filter(Boolean).join(' · '))}</p>
         <div style="margin-top:6px">${pill(b.status)}${b.active === false ? ' <span class="hint">Retired: not shown in the fleet</span>' : ''}</div></div>
       <div class="head-actions"><a class="btn" href="#new/${encodeURIComponent(b.bus_no)}">Enter a repair bill for this bus</a> <a class="btn ghost" href="#timetable/${encodeURIComponent(b.bus_no)}">Timetable</a> <a class="btn ghost" href="#editbus/${encodeURIComponent(b.bus_no)}">Edit bus</a></div>
     </div>
@@ -1269,8 +1269,8 @@ async function viewBuses() {
   main.innerHTML = `
     <div class="topbar"><div><h1>Buses</h1><p class="sub">The fleet the office tracks</p></div></div>
     ${buses.length ? `<div class="panel" style="margin-bottom:18px"><div class="tbl-wrap"><table>
-      <thead><tr><th>Bus</th><th>Route</th><th>Make / model</th><th>Registration</th><th>Year</th><th>Driver</th><th>Status</th></tr></thead>
-      <tbody>${buses.map((b) => `<tr data-go="#bus/${encodeURIComponent(b.bus_no)}"><td><span class="busno">${esc(b.bus_no)}</span></td><td>${esc(b.route || '—')}</td><td>${esc(b.make_model || '—')}</td><td class="mono">${esc(b.reg_no || '—')}</td><td>${esc(b.year || '—')}</td><td>${esc(b.driver_name || '—')}</td><td>${b.active === false ? '<span class="hint">Retired</span>' : pill(b.status || 'On route')}</td></tr>`).join('')}</tbody>
+      <thead><tr><th>Bus</th><th>Route</th><th>Make / model</th><th>Registration</th><th>Year</th><th>Driver</th><th>Cleaner</th><th>In-charge</th><th>Status</th></tr></thead>
+      <tbody>${buses.map((b) => `<tr data-go="#bus/${encodeURIComponent(b.bus_no)}"><td><span class="busno">${esc(b.bus_no)}</span></td><td>${esc(b.route || '—')}</td><td>${esc(b.make_model || '—')}</td><td class="mono">${esc(b.reg_no || '—')}</td><td>${esc(b.year || '—')}</td><td>${esc(b.driver_name || '—')}</td><td>${esc(b.cleaner_name || '—')}</td><td>${esc(b.incharge_name || '—')}</td><td>${b.active === false ? '<span class="hint">Retired</span>' : pill(b.status || 'On route')}</td></tr>`).join('')}</tbody>
     </table></div></div>` : ''}
     <form class="panel" id="busform" novalidate>
       <div class="panel-h"><h2>Add a bus</h2></div>
@@ -1283,14 +1283,16 @@ async function viewBuses() {
         <div class="field"><label for="b-year">Year</label><input id="b-year" inputmode="numeric" placeholder="2018"></div>
         <div class="field"><label for="b-seats">Seats</label><input id="b-seats" inputmode="numeric" placeholder="40"></div>
         <div class="field"><label for="b-driver">Driver</label><input id="b-driver"></div>
+        <div class="field"><label for="b-cleaner">Cleaner</label><input id="b-cleaner"></div>
+        <div class="field"><label for="b-incharge">Bus in-charge</label><input id="b-incharge"></div>
         <div class="field"><label for="b-km">Service every (km)</label><input id="b-km" inputmode="numeric" placeholder="10000"></div>
         <div class="btns"><button class="btn" type="submit">Add bus</button></div>
       </div>
     </form>
-    <p class="ann">To change a bus (driver, registration, route, or retiring it), open the bus and choose <b>Edit bus</b>. Every change is recorded in the change log.</p>`;
+    <p class="ann">To change a bus (driver, cleaner, in-charge, registration, route, or retiring it), open the bus and choose <b>Edit bus</b>. Every change is recorded in the change log.</p>`;
   $('#busform').addEventListener('submit', async (ev) => {
     ev.preventDefault();
-    const body = { bus_no: $('#b-no').value.trim(), route_name: $('#b-route').value, make_model: $('#b-model').value, reg_no: $('#b-reg').value, year: $('#b-year').value, seats: $('#b-seats').value, driver_name: $('#b-driver').value, service_every_km: $('#b-km').value };
+    const body = { bus_no: $('#b-no').value.trim(), route_name: $('#b-route').value, make_model: $('#b-model').value, reg_no: $('#b-reg').value, year: $('#b-year').value, seats: $('#b-seats').value, driver_name: $('#b-driver').value, cleaner_name: $('#b-cleaner').value, incharge_name: $('#b-incharge').value, service_every_km: $('#b-km').value };
     try {
       const r = await postJSON('/api/buses', body);
       toast(`Added Bus ${r.bus_no}.`);
@@ -1627,6 +1629,8 @@ async function viewEditBus(busNo) {
         <div class="field"><label for="eb-year">Year</label><input id="eb-year" inputmode="numeric" value="${esc(b.year)}"></div>
         <div class="field"><label for="eb-seats">Seats</label><input id="eb-seats" inputmode="numeric" value="${esc(b.seats)}"></div>
         <div class="field"><label for="eb-driver">Driver</label><input id="eb-driver" value="${esc(b.driver_name)}"></div>
+        <div class="field"><label for="eb-cleaner">Cleaner</label><input id="eb-cleaner" value="${esc(b.cleaner_name)}"></div>
+        <div class="field"><label for="eb-incharge">Bus in-charge</label><input id="eb-incharge" value="${esc(b.incharge_name)}"></div>
         <div class="field"><label for="eb-km">Service every (km)</label><input id="eb-km" inputmode="numeric" value="${esc(b.service_every_km)}"></div>
         <div class="field"><label for="eb-days">Service every (days)</label><input id="eb-days" inputmode="numeric" value="${esc(b.service_every_days)}"></div>
         <div class="field full"><label style="display:flex;gap:8px;align-items:center;font-weight:500"><input type="checkbox" id="eb-active" ${b.active === false ? '' : 'checked'} style="width:auto"> This bus is still in use</label>
@@ -1731,7 +1735,7 @@ async function viewEditBus(busNo) {
     ev.preventDefault();
     const body = {
       route_name: $('#eb-route').value, make_model: $('#eb-model').value, reg_no: $('#eb-reg').value, year: $('#eb-year').value,
-      seats: $('#eb-seats').value, driver_name: $('#eb-driver').value, service_every_km: $('#eb-km').value,
+      seats: $('#eb-seats').value, driver_name: $('#eb-driver').value, cleaner_name: $('#eb-cleaner').value, incharge_name: $('#eb-incharge').value, service_every_km: $('#eb-km').value,
       service_every_days: $('#eb-days').value, active: $('#eb-active').checked,
     };
     try {

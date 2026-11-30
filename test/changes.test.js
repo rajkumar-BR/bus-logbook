@@ -249,3 +249,31 @@ test('the change log copes with an empty log and with rows that have no record i
   const log = await service.getChangeLog();
   assert.equal(log.events[0].changes[0].new_value, 'Demo data loaded');
 });
+
+test('a bus has a driver, a cleaner and a bus in-charge, set when adding and when editing', async () => {
+  const { storage, service } = setup({});
+  await service.addBus({ bus_no: '05', driver_name: ' Ravi ', cleaner_name: 'Mani', incharge_name: 'Selvi' });
+  let b = storage.tables.Buses[0];
+  assert.deepEqual([b.driver_name, b.cleaner_name, b.incharge_name], ['Ravi', 'Mani', 'Selvi']);
+  const out = await service.updateBus('05', { cleaner_name: 'Murugan', incharge_name: '' });
+  assert.equal(out.changed, 2);
+  b = storage.tables.Buses[0];
+  assert.deepEqual([b.driver_name, b.cleaner_name, b.incharge_name], ['Ravi', 'Murugan', '']);
+  const log = storage.tables['Change log'].filter((l) => l.action === 'Updated').map((l) => [l.field, l.old_value, l.new_value]);
+  assert.deepEqual(log.sort(), [['cleaner_name', 'Mani', 'Murugan'], ['incharge_name', 'Selvi', '']]);
+  assert.equal((await service.getBus('05')).bus.cleaner_name, 'Murugan');
+  assert.equal((await service.listBuses())[0].cleaner_name, 'Murugan');
+});
+
+test('cleaner salary and beta can be added as expenses, and there is no expense for the bus in-charge', async () => {
+  const { storage, service } = setup({ Buses: [bus('04')] });
+  const lists = await service.getLists();
+  assert.ok(lists.expense_categories.includes('Cleaner weekly salary'));
+  assert.ok(lists.expense_categories.includes('Cleaner beta'));
+  assert.ok(!lists.expense_categories.some((c) => /in-?charge/i.test(c)));
+  const saved = await service.saveExpense({ bus_no: '04', report_date: '2026-10-20', category: 'Cleaner weekly salary', amount: 1500 });
+  assert.equal(saved.expenses, 1500);
+  await service.saveExpense({ bus_no: '04', report_date: '2026-10-20', category: 'Cleaner beta', amount: 200 });
+  assert.deepEqual(storage.tables['Expense items'].map((x) => [x.category, x.amount]), [['Cleaner weekly salary', 1500], ['Cleaner beta', 200]]);
+  await assert.rejects(service.saveExpense({ bus_no: '04', report_date: '2026-10-20', category: 'Bus in-charge salary', amount: 900 }), /category from the list/);
+});
