@@ -69,8 +69,8 @@ const reportTabs = (active) => `<nav class="rtabs" aria-label="Reports">${[['mon
 
 // ---------- router
 
-const views = { fleet: viewFleet, charts: viewCharts, monthlyyearlyreport: viewMonthlyYearlyReport, expensedetail: viewExpenseDetail, incomereport: viewMonthlyYearlyReport, latereport: viewLateReport, bus: viewBus, repeats: viewRepeats, new: viewNew, correct: viewCorrect, buses: viewBuses, import: viewImport, editbus: viewEditBus, changelog: viewChangeLog, tyres: viewTyres, tyrereport: viewTyreReport, tyrebill: viewTyreBill };
-const NAV_FOR = { fleet: '#fleet', charts: '#charts', monthlyyearlyreport: '#monthlyyearlyreport', expensedetail: '#monthlyyearlyreport', incomereport: '#monthlyyearlyreport', latereport: '#monthlyyearlyreport', bus: '#fleet', repeats: '#monthlyyearlyreport', new: '#new', correct: '#new', buses: '#buses', import: '#import', editbus: '#fleet', changelog: '#changelog', tyres: '#tyres', tyrereport: '#monthlyyearlyreport', tyrebill: '#new' };
+const views = { fleet: viewFleet, timetable: viewTimetable, charts: viewCharts, monthlyyearlyreport: viewMonthlyYearlyReport, expensedetail: viewExpenseDetail, incomereport: viewMonthlyYearlyReport, latereport: viewLateReport, bus: viewBus, repeats: viewRepeats, new: viewNew, correct: viewCorrect, buses: viewBuses, import: viewImport, editbus: viewEditBus, changelog: viewChangeLog, tyres: viewTyres, tyrereport: viewTyreReport, tyrebill: viewTyreBill };
+const NAV_FOR = { fleet: '#fleet', timetable: '#timetable', charts: '#charts', monthlyyearlyreport: '#monthlyyearlyreport', expensedetail: '#monthlyyearlyreport', incomereport: '#monthlyyearlyreport', latereport: '#monthlyyearlyreport', bus: '#fleet', repeats: '#monthlyyearlyreport', new: '#new', correct: '#new', buses: '#buses', import: '#import', editbus: '#fleet', changelog: '#changelog', tyres: '#tyres', tyrereport: '#monthlyyearlyreport', tyrebill: '#new' };
 
 async function router() {
   const [name, arg] = location.hash.slice(1).split('/');
@@ -177,6 +177,129 @@ async function viewFleet() {
       </table></div>
     </div>`;
   $$('tbody tr[data-go]', main).forEach((tr) => tr.addEventListener('keydown', (e) => { if (e.key === 'Enter') location.hash = tr.dataset.go; }));
+}
+
+// ---------- Timetable: each bus's stops with pickup time, drop time and students
+
+const ICON_EDIT = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M14 4l6 6L9 21H3v-6z"/></svg>';
+const ICON_TRASH = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"/></svg>';
+
+async function viewTimetable(busNo = '') {
+  const lists = await getLists(true);
+  if (!lists.buses.length) { main.innerHTML = '<div class="topbar"><h1>Timetable</h1></div><p class="hint">Add a bus first.</p>'; return; }
+  const bus = lists.buses.some((b) => b.bus_no === busNo) ? busNo : lists.buses[0].bus_no;
+  const tt = await api(`/api/buses/${encodeURIComponent(bus)}/timetable`);
+  const kmLabel = (v) => (v === '' ? '—' : `${Number(v).toLocaleString('en-IN')} km`);
+  const rowHtml = (x) => `<tr data-stop="${esc(x.stop_id)}" data-text="${esc(x.stop.toLowerCase())}">
+        <td>${x.stop_order}</td><td>${esc(x.stop)}</td><td class="mono"><b>${esc(x.pickup_time || '—')}</b></td><td class="mono"><b>${esc(x.drop_time || '—')}</b></td><td class="mono">${x.students === '' ? '—' : x.students}</td>
+        <td class="tt-acts"><button type="button" class="icon-btn" data-edit="${esc(x.stop_id)}" aria-label="Edit ${esc(x.stop)}" title="Edit">${ICON_EDIT}</button><button type="button" class="icon-btn danger" data-del="${esc(x.stop_id)}" aria-label="Delete ${esc(x.stop)}" title="Delete">${ICON_TRASH}</button></td>
+      </tr>`;
+  const tripHtml = (t) => `<div class="panel report-panel tt-trip" data-trip="${t.trip_number}">
+      <div class="panel-h"><div><h2>Trip ${t.trip_number}</h2>
+        <p class="hint tt-km">Morning trip total: <b>${kmLabel(t.morning_km)}</b> · Evening trip total: <b>${kmLabel(t.evening_km)}</b> · ${t.stops.length} stop${t.stops.length === 1 ? '' : 's'} · ${t.students.toLocaleString('en-IN')} students</p></div>
+        <span class="tt-trip-acts"><button type="button" class="btn ghost" data-km="${t.trip_number}">Edit km</button> <button type="button" class="btn ghost" data-add-to="${t.trip_number}">+ Add stop</button> <button type="button" class="btn ghost danger" data-del-trip="${t.trip_number}">Delete trip</button></span></div>
+      <div class="tbl-wrap"><table><thead><tr><th>Order</th><th>Stop</th><th>Pickup time</th><th>Drop time</th><th>Students</th><th>Actions</th></tr></thead>
+      <tbody>${t.stops.map(rowHtml).join('') || '<tr><td colspan="6" class="hint">No stops in this trip yet.</td></tr>'}</tbody></table></div>
+    </div>`;
+
+  main.innerHTML = `
+    <div class="topbar"><div><h1>Timetable</h1><p class="sub">The trips of each bus: their stops with pickup time, drop-off time and students, and the km of each trip</p></div></div>
+    <div class="panel tt-head"><div class="fgroup"><label for="tt-bus">Bus</label><select id="tt-bus">${lists.buses.map((b) => `<option value="${esc(b.bus_no)}" ${b.bus_no === bus ? 'selected' : ''}>${esc(b.label)}</option>`).join('')}</select></div>
+      <span class="hint">${tt.driver_name ? `Driver: <b>${esc(tt.driver_name)}</b> · ` : ''}${tt.trips.length} trip${tt.trips.length === 1 ? '' : 's'} · ${tt.stop_count} stop${tt.stop_count === 1 ? '' : 's'} · ${tt.total_students.toLocaleString('en-IN')} students</span></div>
+    <div class="tt-bar"><input type="search" id="tt-search" placeholder="Search stops…" aria-label="Search stops"><button class="btn" type="button" id="tt-add">+ Add stop</button></div>
+    <div id="tt-form-slot"></div>
+    ${tt.trips.map(tripHtml).join('') || '<div class="panel report-panel"><p class="hint" style="padding:14px">No stops yet. Press “+ Add stop” to start this bus\'s timetable.</p></div>'}`;
+
+  $('#tt-bus').addEventListener('change', (e) => { location.hash = `#timetable/${encodeURIComponent(e.target.value)}`; });
+  $('#tt-search').addEventListener('input', (e) => {
+    const q = e.target.value.trim().toLowerCase();
+    $$('.tt-trip tr[data-stop]').forEach((tr) => { tr.hidden = Boolean(q) && !tr.dataset.text.includes(q); });
+  });
+
+  const slot = $('#tt-form-slot');
+  const tripOptions = (selected) => [...tt.trips.map((t) => [t.trip_number, `Trip ${t.trip_number}`]), ['new', 'New trip']]
+    .map(([v, l]) => `<option value="${v}" ${String(v) === String(selected) ? 'selected' : ''}>${l}</option>`).join('');
+  const nextOrderIn = (trip) => (tt.trips.find((t) => t.trip_number === Number(trip))?.stops.length || 0) + 1;
+  const openForm = (x = null, trip = null) => {
+    const chosen = x ? x.trip_number : (trip ?? tt.trips.at(-1)?.trip_number ?? 'new');
+    slot.innerHTML = `<form class="panel trip-form" id="tt-form" novalidate style="padding:14px;margin-bottom:14px">
+      <div class="full"><b>${x ? `Edit stop · ${esc(x.stop)}` : 'Add a stop'}</b></div>
+      <div class="error full" id="tt-error" hidden></div>
+      <div class="field"><label for="tt-trip">Trip</label><select id="tt-trip">${tripOptions(chosen)}</select></div>
+      <div class="field"><label for="tt-order">Order in the trip</label><input id="tt-order" type="number" min="1" step="1" value="${x ? x.stop_order : nextOrderIn(chosen)}"></div>
+      <div class="field"><label for="tt-stop">Stop<span class="req">*</span></label><input id="tt-stop" maxlength="80" value="${esc(x?.stop || '')}" required></div>
+      <div class="field"><label for="tt-pick">Pickup time</label><input id="tt-pick" type="time" value="${esc(x?.pickup_time || '')}"></div>
+      <div class="field"><label for="tt-drop">Drop time</label><input id="tt-drop" type="time" value="${esc(x?.drop_time || '')}"></div>
+      <div class="field"><label for="tt-students">Students</label><input id="tt-students" type="number" min="0" max="500" step="1" value="${esc(x?.students ?? '')}"></div>
+      <div class="btns full"><button class="btn" type="submit">${x ? 'Save stop' : 'Add stop'}</button> <button class="btn ghost" type="button" id="tt-cancel">Cancel</button></div>
+    </form>`;
+    $('#tt-stop').focus();
+    if (!x) $('#tt-trip').addEventListener('change', (e) => { $('#tt-order').value = nextOrderIn(e.target.value); });
+    $('#tt-cancel').addEventListener('click', () => { slot.innerHTML = ''; });
+    $('#tt-form').addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      const body = { trip_number: $('#tt-trip').value, stop: $('#tt-stop').value, stop_order: $('#tt-order').value, pickup_time: $('#tt-pick').value, drop_time: $('#tt-drop').value, students: $('#tt-students').value };
+      try {
+        if (x) { const r = await putJSON(`/api/stops/${encodeURIComponent(x.stop_id)}`, body); toast(r.changed ? 'Stop saved.' : 'Nothing was changed.'); }
+        else { await postJSON(`/api/buses/${encodeURIComponent(tt.bus_no)}/stops`, body); toast('Stop added.'); }
+        router();
+      } catch (err) {
+        $('#tt-error').textContent = err.message;
+        $('#tt-error').hidden = false;
+      }
+    });
+    window.scrollTo(0, 0);
+  };
+  const openKmForm = (t) => {
+    slot.innerHTML = `<form class="panel trip-form" id="km-form" novalidate style="padding:14px;margin-bottom:14px">
+      <div class="full"><b>Km of Trip ${t.trip_number}</b> <span class="hint">The total km of the whole trip, not of one stop</span></div>
+      <div class="error full" id="km-error" hidden></div>
+      <div class="field"><label for="km-morning">Morning trip total (km)</label><input id="km-morning" type="number" min="0" max="1000" step="0.1" value="${esc(t.morning_km)}"></div>
+      <div class="field"><label for="km-evening">Evening trip total (km)</label><input id="km-evening" type="number" min="0" max="1000" step="0.1" value="${esc(t.evening_km)}"></div>
+      <div class="btns full"><button class="btn" type="submit">Save km</button> <button class="btn ghost" type="button" id="km-cancel">Cancel</button></div>
+    </form>`;
+    $('#km-morning').focus();
+    $('#km-cancel').addEventListener('click', () => { slot.innerHTML = ''; });
+    $('#km-form').addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      try {
+        const r = await putJSON(`/api/buses/${encodeURIComponent(tt.bus_no)}/trips/${t.trip_number}/km`, { morning_km: $('#km-morning').value, evening_km: $('#km-evening').value });
+        toast(r.changed ? 'Km saved.' : 'Nothing was changed.');
+        router();
+      } catch (err) {
+        $('#km-error').textContent = err.message;
+        $('#km-error').hidden = false;
+      }
+    });
+    window.scrollTo(0, 0);
+  };
+  const tripOf = (n) => tt.trips.find((t) => t.trip_number === Number(n));
+  $('#tt-add').addEventListener('click', () => openForm());
+  $$('[data-add-to]').forEach((b) => b.addEventListener('click', () => openForm(null, Number(b.dataset.addTo))));
+  $$('[data-km]').forEach((b) => b.addEventListener('click', () => openKmForm(tripOf(b.dataset.km))));
+  $$('[data-edit]').forEach((b) => b.addEventListener('click', () => openForm(tt.trips.flatMap((t) => t.stops).find((x) => x.stop_id === b.dataset.edit))));
+  $$('[data-del]').forEach((b) => b.addEventListener('click', async () => {
+    const x = tt.trips.flatMap((t) => t.stops).find((y) => y.stop_id === b.dataset.del);
+    if (!confirm(`Delete the stop "${x.stop}" from Trip ${x.trip_number} of Bus ${tt.bus_no}?`)) return;
+    try {
+      await api(`/api/stops/${encodeURIComponent(x.stop_id)}`, { method: 'DELETE' });
+      toast('Stop deleted.');
+      router();
+    } catch (err) {
+      toast(err.message);
+    }
+  }));
+  $$('[data-del-trip]').forEach((b) => b.addEventListener('click', async () => {
+    const t = tripOf(b.dataset.delTrip);
+    if (!confirm(`Delete Trip ${t.trip_number} of Bus ${tt.bus_no} with its ${t.stops.length} stop${t.stops.length === 1 ? '' : 's'} and km? The later trips move up one number.`)) return;
+    try {
+      await api(`/api/buses/${encodeURIComponent(tt.bus_no)}/trips/${t.trip_number}`, { method: 'DELETE' });
+      toast(`Trip ${t.trip_number} deleted.`);
+      router();
+    } catch (err) {
+      toast(err.message);
+    }
+  }));
 }
 
 // ---------- Charts: monthly expenses per bus, and one bus's expenses by category
@@ -739,7 +862,7 @@ async function viewBus(busNo) {
       <div><h1>Bus ${esc(b.bus_no)}${b.route ? ` · ${esc(b.route)}` : ''}</h1>
         <p class="sub">${esc([b.make_model, b.year, b.seats ? `${b.seats} seats` : '', b.reg_no, b.driver_name ? `Driver ${b.driver_name}` : ''].filter(Boolean).join(' · '))}</p>
         <div style="margin-top:6px">${pill(b.status)}${b.active === false ? ' <span class="hint">Retired: not shown in the fleet</span>' : ''}</div></div>
-      <div class="head-actions"><a class="btn" href="#new/${encodeURIComponent(b.bus_no)}">Enter a repair bill for this bus</a> <a class="btn ghost" href="#editbus/${encodeURIComponent(b.bus_no)}">Edit bus</a></div>
+      <div class="head-actions"><a class="btn" href="#new/${encodeURIComponent(b.bus_no)}">Enter a repair bill for this bus</a> <a class="btn ghost" href="#timetable/${encodeURIComponent(b.bus_no)}">Timetable</a> <a class="btn ghost" href="#editbus/${encodeURIComponent(b.bus_no)}">Edit bus</a></div>
     </div>
     <nav class="rtabs" id="bus-tabs" aria-label="Bus sections"><a href="#bus/${encodeURIComponent(b.bus_no)}" data-tab="history" aria-current="page">Service history</a><a href="#bus/${encodeURIComponent(b.bus_no)}" data-tab="day">Record a bus day</a><a href="#bus/${encodeURIComponent(b.bus_no)}" data-tab="expense">Add an expense</a></nav>
     <div id="tab-day" hidden>${panels.day}</div>
@@ -1397,7 +1520,7 @@ async function viewTyreReport() {
 
 // ---------- Change log
 
-const LOG_WHAT = { Entries: 'service visit', Buses: 'bus', 'Parts changed': 'parts', 'Daily reports': 'daily report', Trips: 'trip', 'Bus documents': 'document', Workshops: 'workshop' };
+const LOG_WHAT = { Entries: 'service visit', Buses: 'bus', 'Parts changed': 'parts', 'Daily reports': 'daily report', Trips: 'trip', 'Bus documents': 'document', Workshops: 'workshop', 'Bus stops': 'timetable stop' };
 const prettyField = (f) => String(f || '').replace(/_/g, ' ');
 
 function logEvent(ev) {

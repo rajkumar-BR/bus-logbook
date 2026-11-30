@@ -83,6 +83,15 @@ export const TABS = {
     ['school_id', 'text'], ['bus_no', 'text'], ['doc_type', 'text'], ['doc_number', 'text'],
     ['valid_until', 'date'], ['file_link', 'text'], ['record_status', 'text'], ['entered_by', 'text'], ['entered_at', 'datetime'],
   ],
+  'Bus stops': [
+    ['school_id', 'text'], ['stop_id', 'text'], ['bus_no', 'text'], ['trip_number', 'number'], ['stop_order', 'number'], ['stop', 'text'],
+    ['pickup_time', 'text'], ['drop_time', 'text'], ['students', 'number'], ['record_status', 'text'],
+    ['entered_by', 'text'], ['entered_at', 'datetime'],
+  ],
+  'Bus trips': [
+    ['school_id', 'text'], ['bus_no', 'text'], ['trip_number', 'number'], ['morning_km', 'number'], ['evening_km', 'number'],
+    ['record_status', 'text'], ['entered_by', 'text'], ['entered_at', 'datetime'],
+  ],
   Workshops: [
     ['school_id', 'text'], ['workshop_name', 'text'], ['phone', 'text'], ['address', 'text'],
   ],

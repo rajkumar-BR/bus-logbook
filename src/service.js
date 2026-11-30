@@ -3,6 +3,7 @@
 
 import os from 'node:os';
 import path from 'node:path';
+import { randomUUID } from 'node:crypto';
 import { KINDS, STATUS, DEFAULT_LISTS, EXPENSE_CATEGORIES, DAILY_EXPENSE, RENEWALS, BUSINESS_EXPENSES, BILL_CATEGORIES, SYSTEM_ALIASES } from './schema.js';
 
 const canon = (s) => SYSTEM_ALIASES[s] || s;
@@ -1270,6 +1271,188 @@ export function createService(storage, { readBill = null, today = localToday, us
     });
   }
 
+  // ---------- Timetable: a bus's trips, each with its stops (pickup time, drop time, students) and its morning and evening km
+
+  const TIME_OF_DAY = /^([01]\d|2[0-3]):[0-5]\d$/;
+  const stopFields = (input) => {
+    const stop = String(input.stop ?? '').trim().replace(/\s+/g, ' ');
+    if (!stop || stop.length > 80) throw new UserError('Enter the stop name (up to 80 characters).');
+    const time = (value, label) => {
+      const text = String(value ?? '').trim();
+      if (text && !TIME_OF_DAY.test(text)) throw new UserError(`${label} must be a time like 07:40.`);
+      return text;
+    };
+    const raw = String(input.students ?? '').trim();
+    let students = '';
+    if (raw !== '') {
+      students = Number(raw);
+      if (!Number.isInteger(students) || students < 0 || students > 500) throw new UserError('Students must be a whole number from 0 to 500.');
+    }
+    return { stop, pickup_time: time(input.pickup_time, 'Pickup time'), drop_time: time(input.drop_time, 'Drop time'), students };
+  };
+  const tripKm = (value, label) => {
+    const raw = String(value ?? '').trim();
+    if (raw === '') return '';
+    const n = Number(raw);
+    if (!Number.isFinite(n) || n < 0 || n > 1000) throw new UserError(`${label} must be a number of km from 0 to 1000.`);
+    return Math.round(n * 10) / 10;
+  };
+  // A stop saved without a trip (before trips existed) belongs to trip 1.
+  const tripOf = (r) => Number(r.trip_number) || 1;
+  const liveStops = (rows, busNo) => rows.filter((r) => r.stop_id && r.bus_no === busNo && r.record_status !== 'Removed');
+  const liveTrips = (rows, busNo) => rows.filter((r) => r.bus_no === busNo && Number(r.trip_number) && r.record_status !== 'Removed');
+  const stopsInTrip = (rows, busNo, trip) => liveStops(rows, busNo).filter((r) => tripOf(r) === trip).sort((a, b) => (Number(a.stop_order) || 0) - (Number(b.stop_order) || 0));
+  // Trip numbers of a bus: those that have a km record or at least one stop.
+  const tripNumbers = (stopRows, tripRows, busNo) => [...new Set([...liveTrips(tripRows, busNo).map((r) => Number(r.trip_number)), ...liveStops(stopRows, busNo).map(tripOf)])].sort((a, b) => a - b);
+  const publicStop = (r) => ({ stop_id: r.stop_id, bus_no: r.bus_no, trip_number: tripOf(r), stop_order: Number(r.stop_order) || 0, stop: r.stop, pickup_time: r.pickup_time || '', drop_time: r.drop_time || '', students: r.students === '' || r.students === null || r.students === undefined ? '' : Number(r.students) });
+  // Give stops the order 1, 2, 3... in the order of the ids given.
+  const renumber = (tx, ids) => ids.forEach((id, i) => tx.update('Bus stops', (r) => r.stop_id === id && Number(r.stop_order) !== i + 1, { stop_order: i + 1 }));
+  const position = (wanted, count) => {
+    const n = Math.floor(Number(wanted));
+    return Number.isFinite(n) && n >= 1 ? Math.min(n, count) : count;
+  };
+  // The trip a stop is saved to: its number, or a new trip when it is beyond the last one ("new" or blank on a bus without trips counts as the next trip / trip 1).
+  const chooseTrip = (tx, busNo, wanted, fallback) => {
+    const existing = tripNumbers(tx.read('Bus stops'), tx.read('Bus trips'), busNo);
+    const next = (existing.at(-1) || 0) + 1;
+    if (wanted === 'new') return { trip: next, created: true };
+    const n = Math.floor(Number(wanted));
+    const trip = Number.isFinite(n) && n >= 1 ? n : fallback ?? existing.at(-1) ?? 1;
+    return { trip: Math.min(trip, next), created: !existing.includes(Math.min(trip, next)) };
+  };
+  const ensureTripRow = (tx, busNo, trip, now) => {
+    if (!liveTrips(tx.read('Bus trips'), busNo).some((r) => Number(r.trip_number) === trip)) {
+      tx.append('Bus trips', [{ bus_no: busNo, trip_number: trip, morning_km: '', evening_km: '', record_status: '', entered_by: user, entered_at: now }]);
+    }
+  };
+
+  async function getTimetable(busNo) {
+    const d = await load();
+    const bus = activeBuses(d).find((b) => b.bus_no === String(busNo));
+    if (!bus) throw new UserError(`Bus ${busNo} is not active or does not exist.`, 404);
+    const stopRows = await storage.read('Bus stops');
+    const tripRows = await storage.read('Bus trips');
+    const trips = tripNumbers(stopRows, tripRows, bus.bus_no).map((n) => {
+      const row = liveTrips(tripRows, bus.bus_no).find((r) => Number(r.trip_number) === n) || {};
+      const stops = stopsInTrip(stopRows, bus.bus_no, n).map(publicStop);
+      return {
+        trip_number: n,
+        morning_km: row.morning_km === '' || row.morning_km === undefined || row.morning_km === null ? '' : Number(row.morning_km),
+        evening_km: row.evening_km === '' || row.evening_km === undefined || row.evening_km === null ? '' : Number(row.evening_km),
+        students: stops.reduce((a, x) => a + (Number(x.students) || 0), 0),
+        stops,
+      };
+    });
+    return { bus_no: bus.bus_no, label: busLabel(d, bus), driver_name: bus.driver_name || '', trips, stop_count: trips.reduce((a, t) => a + t.stops.length, 0), total_students: trips.reduce((a, t) => a + t.students, 0) };
+  }
+
+  async function addStop(busNo, input) {
+    const fields = stopFields(input || {});
+    const now = localNow();
+    return storage.transact((tx) => {
+      const bus = tx.read('Buses').find((b) => b.bus_no === String(busNo) && b.active !== false);
+      if (!bus) throw new UserError(`Bus ${busNo} is not active or does not exist.`, 404);
+      const { trip } = chooseTrip(tx, bus.bus_no, input?.trip_number);
+      ensureTripRow(tx, bus.bus_no, trip, now);
+      const existing = stopsInTrip(tx.read('Bus stops'), bus.bus_no, trip);
+      const row = { stop_id: `S-${randomUUID().slice(0, 8)}`, bus_no: bus.bus_no, trip_number: trip, stop_order: existing.length + 1, ...fields, record_status: '', entered_by: user, entered_at: now };
+      tx.append('Bus stops', [row]);
+      const ids = existing.map((r) => r.stop_id);
+      ids.splice(position(input?.stop_order, ids.length + 1) - 1, 0, row.stop_id);
+      renumber(tx, ids);
+      tx.append('Change log', [{ timestamp: now, user, action: 'Added', tab: 'Bus stops', record_id: bus.bus_no, field: '', old_value: '', new_value: `Trip ${trip}: ${fields.stop} ${fields.pickup_time} / ${fields.drop_time}`.trim() }]);
+      return publicStop({ ...row, stop_order: ids.indexOf(row.stop_id) + 1 });
+    });
+  }
+
+  async function updateStop(stopId, input) {
+    const fields = stopFields(input || {});
+    const now = localNow();
+    return storage.transact((tx) => {
+      const all = tx.read('Bus stops');
+      const current = all.find((r) => r.stop_id === stopId && r.record_status !== 'Removed');
+      if (!current) throw new UserError('That stop was not found.', 404);
+      const log = [];
+      const changed = {};
+      for (const [k, v] of Object.entries(fields)) {
+        if (String(current[k] ?? '') === String(v ?? '')) continue;
+        changed[k] = v;
+        log.push({ field: k, old_value: String(current[k] ?? ''), new_value: String(v ?? '') });
+      }
+      const fromTrip = tripOf(current);
+      const { trip: toTrip } = chooseTrip(tx, current.bus_no, input?.trip_number === undefined || input.trip_number === '' ? fromTrip : input.trip_number, fromTrip);
+      if (toTrip !== fromTrip) {
+        changed.trip_number = toTrip;
+        log.push({ field: 'trip', old_value: String(fromTrip), new_value: String(toTrip) });
+        ensureTripRow(tx, current.bus_no, toTrip, now);
+      }
+      if (Object.keys(changed).length) tx.update('Bus stops', (r) => r.stop_id === stopId, changed);
+      const others = stopsInTrip(all, current.bus_no, toTrip).map((r) => r.stop_id).filter((id) => id !== stopId);
+      const wanted = input?.stop_order === undefined || input.stop_order === '' ? current.stop_order : input.stop_order; // blank keeps its place
+      const to = toTrip !== fromTrip && (input?.stop_order === undefined || input.stop_order === '') ? others.length + 1 : position(wanted, others.length + 1);
+      if (toTrip === fromTrip && to !== Number(current.stop_order)) log.push({ field: 'stop_order', old_value: String(current.stop_order), new_value: String(to) });
+      others.splice(to - 1, 0, stopId);
+      renumber(tx, others);
+      if (toTrip !== fromTrip) renumber(tx, stopsInTrip(all, current.bus_no, fromTrip).map((r) => r.stop_id).filter((id) => id !== stopId)); // close the gap it left
+      for (const l of log) tx.append('Change log', [{ timestamp: now, user, action: 'Edited', tab: 'Bus stops', record_id: current.bus_no, ...l }]);
+      return { ...publicStop({ ...current, ...changed, stop_order: to }), changed: log.length > 0 };
+    });
+  }
+
+  async function removeStop(stopId) {
+    const now = localNow();
+    return storage.transact((tx) => {
+      const all = tx.read('Bus stops');
+      const current = all.find((r) => r.stop_id === stopId && r.record_status !== 'Removed');
+      if (!current) throw new UserError('That stop was not found.', 404);
+      tx.update('Bus stops', (r) => r.stop_id === stopId, { record_status: 'Removed' });
+      renumber(tx, stopsInTrip(all, current.bus_no, tripOf(current)).map((r) => r.stop_id).filter((id) => id !== stopId));
+      tx.append('Change log', [{ timestamp: now, user, action: 'Removed', tab: 'Bus stops', record_id: current.bus_no, field: '', old_value: `Trip ${tripOf(current)}: ${current.stop} ${current.pickup_time || ''} / ${current.drop_time || ''}`.trim(), new_value: '' }]);
+      return { removed: 1 };
+    });
+  }
+
+  // The km of a whole trip: what the bus covers on the morning run and on the evening run.
+  async function setTripKm(busNo, tripNumber, input) {
+    const morning = tripKm(input?.morning_km, 'Morning km');
+    const evening = tripKm(input?.evening_km, 'Evening km');
+    const trip = Math.floor(Number(tripNumber));
+    const now = localNow();
+    return storage.transact((tx) => {
+      const bus = tx.read('Buses').find((b) => b.bus_no === String(busNo) && b.active !== false);
+      if (!bus) throw new UserError(`Bus ${busNo} is not active or does not exist.`, 404);
+      if (!tripNumbers(tx.read('Bus stops'), tx.read('Bus trips'), bus.bus_no).includes(trip)) throw new UserError(`Bus ${bus.bus_no} has no trip ${tripNumber}.`, 404);
+      ensureTripRow(tx, bus.bus_no, trip, now);
+      const row = liveTrips(tx.read('Bus trips'), bus.bus_no).find((r) => Number(r.trip_number) === trip);
+      const changes = [['morning_km', row.morning_km, morning], ['evening_km', row.evening_km, evening]].filter(([, before, after]) => String(before ?? '') !== String(after ?? ''));
+      if (changes.length) tx.update('Bus trips', (r) => r.bus_no === bus.bus_no && Number(r.trip_number) === trip && r.record_status !== 'Removed', { morning_km: morning, evening_km: evening });
+      for (const [field, before, after] of changes) tx.append('Change log', [{ timestamp: now, user, action: 'Edited', tab: 'Bus stops', record_id: bus.bus_no, field: `trip ${trip} ${field}`, old_value: String(before ?? ''), new_value: String(after ?? '') }]);
+      return { trip_number: trip, morning_km: morning, evening_km: evening, changed: changes.length > 0 };
+    });
+  }
+
+  // Take a whole trip (and its stops) off the timetable; the later trips move up so the numbers stay 1, 2, 3...
+  async function removeTrip(busNo, tripNumber) {
+    const trip = Math.floor(Number(tripNumber));
+    const now = localNow();
+    return storage.transact((tx) => {
+      const bus = tx.read('Buses').find((b) => b.bus_no === String(busNo) && b.active !== false);
+      if (!bus) throw new UserError(`Bus ${busNo} is not active or does not exist.`, 404);
+      const numbers = tripNumbers(tx.read('Bus stops'), tx.read('Bus trips'), bus.bus_no);
+      if (!numbers.includes(trip)) throw new UserError(`Bus ${bus.bus_no} has no trip ${tripNumber}.`, 404);
+      const stops = stopsInTrip(tx.read('Bus stops'), bus.bus_no, trip);
+      tx.update('Bus stops', (r) => r.stop_id && r.bus_no === bus.bus_no && r.record_status !== 'Removed' && tripOf(r) === trip, { record_status: 'Removed' });
+      tx.update('Bus trips', (r) => r.bus_no === bus.bus_no && Number(r.trip_number) === trip && r.record_status !== 'Removed', { record_status: 'Removed' });
+      numbers.filter((n) => n !== trip).forEach((n, i) => {
+        if (n === i + 1) return;
+        tx.update('Bus stops', (r) => r.stop_id && r.bus_no === bus.bus_no && r.record_status !== 'Removed' && tripOf(r) === n, { trip_number: i + 1 });
+        tx.update('Bus trips', (r) => r.bus_no === bus.bus_no && Number(r.trip_number) === n && r.record_status !== 'Removed', { trip_number: i + 1 });
+      });
+      tx.append('Change log', [{ timestamp: now, user, action: 'Removed', tab: 'Bus stops', record_id: bus.bus_no, field: `trip ${trip}`, old_value: `${stops.length} stop${stops.length === 1 ? '' : 's'}`, new_value: '' }]);
+      return { removed_stops: stops.length };
+    });
+  }
+
   async function addBus(input) {
     const b = {
       bus_no: String(input.bus_no || '').trim(),
@@ -1462,5 +1645,5 @@ export function createService(storage, { readBill = null, today = localToday, us
     return I.buildTemplate({ kinds: lists.entry_kinds, systems: lists.systems });
   }
 
-  return { getLists, getFleet, getBus, getEntry, getRepeats, getDailyReport, getMonthlyExpenses, getExpenseDetail, saveDailyReport, saveExpense, setTripTimes, updateTrip, getTyres, addTyres, moveTyres, returnRetread, updateTyreCosts, getTripPlans, checkRepeat, readBillFields, addBusDocument, removeBusDocument, saveEntry, voidEntry, addBus, updateBus, listBuses, getChangeLog, importWorkbook, importTemplate };
+  return { getLists, getFleet, getBus, getEntry, getRepeats, getDailyReport, getMonthlyExpenses, getExpenseDetail, getTimetable, addStop, updateStop, removeStop, setTripKm, removeTrip, saveDailyReport, saveExpense, setTripTimes, updateTrip, getTyres, addTyres, moveTyres, returnRetread, updateTyreCosts, getTripPlans, checkRepeat, readBillFields, addBusDocument, removeBusDocument, saveEntry, voidEntry, addBus, updateBus, listBuses, getChangeLog, importWorkbook, importTemplate };
 }

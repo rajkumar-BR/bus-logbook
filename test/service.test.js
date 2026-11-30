@@ -5,7 +5,7 @@ import { createService } from '../src/service.js';
 function memoryStorage(initial = {}) {
   const tables = Object.fromEntries([
     'Buses', 'Routes', 'Route assignments', 'Daily reports', 'Trips', 'Entries', 'Parts changed',
-    'Workshops', 'Lists', 'Settings', 'Bus documents', 'Change log', 'Tyres', 'Tyre fitments', 'Tyre retreads', 'Trip settings', 'Expense items', 'Bill lines',
+    'Workshops', 'Lists', 'Settings', 'Bus documents', 'Change log', 'Tyres', 'Tyre fitments', 'Tyre retreads', 'Trip settings', 'Expense items', 'Bill lines', 'Bus stops', 'Bus trips',
   ].map((tab) => [tab, initial[tab] || []]));
   return {
     tables,
@@ -748,4 +748,80 @@ test('expense detail lists every expense of a bus in a period', async () => {
   assert.equal(one.total, 2500);
   assert.equal((await service.getExpenseDetail('', '2026-10-01', '2026-10-31')).total, 3200);
   await assert.rejects(service.getExpenseDetail('99', '2026-10-01', '2026-10-31'), /not active or does not exist/);
+});
+
+test('a bus timetable: trips with their stops and km, each change logged', async () => {
+  const storage = memoryStorage({ Buses: [{ bus_no: '01', driver_name: 'Driver A', active: true, status: 'On route' }, { bus_no: '02', active: true, status: 'On route' }] });
+  const service = createService(storage, { today: () => '2026-11-19', user: 'test' });
+  const shape = async (bus = '01') => (await service.getTimetable(bus)).trips.map((t) => [t.trip_number, t.stops.map((x) => x.stop)]);
+
+  // stops go to the last trip (trip 1 to begin with); "new" starts the next trip
+  const a = await service.addStop('01', { stop: 'Valaiyur', pickup_time: '07:40', drop_time: '17:10', students: '2' });
+  const b = await service.addStop('01', { stop: ' Sriperamputhur ', pickup_time: '07:50', drop_time: '17:00', students: 12 });
+  const c = await service.addStop('01', { stop: 'School', pickup_time: '09:00', drop_time: '16:00' });
+  assert.deepEqual(await shape(), [[1, ['Valaiyur', 'Sriperamputhur', 'School']]]);
+  const d = await service.addStop('01', { stop: 'Mavalingai', pickup_time: '08:50', trip_number: 'new' });
+  await service.addStop('01', { stop: 'School', pickup_time: '09:05', trip_number: 2 });
+  let t = await service.getTimetable('01');
+  assert.deepEqual(await shape(), [[1, ['Valaiyur', 'Sriperamputhur', 'School']], [2, ['Mavalingai', 'School']]]);
+  assert.equal(t.driver_name, 'Driver A');
+  assert.equal(t.stop_count, 5);
+  assert.equal(t.total_students, 14);
+  assert.equal(t.trips[0].students, 14);
+  assert.deepEqual((await service.getTimetable('02')).trips, []); // another bus's timetable is separate
+
+  // km are per trip: morning and evening totals
+  assert.deepEqual(t.trips.map((x) => [x.morning_km, x.evening_km]), [['', ''], ['', '']]);
+  const km = await service.setTripKm('01', 1, { morning_km: '29', evening_km: '29.5' });
+  assert.equal(km.changed, true);
+  assert.equal((await service.setTripKm('01', 1, { morning_km: 29, evening_km: 29.5 })).changed, false);
+  await service.setTripKm('01', '2', { morning_km: 10, evening_km: '' });
+  t = await service.getTimetable('01');
+  assert.deepEqual(t.trips.map((x) => [x.morning_km, x.evening_km]), [[29, 29.5], [10, '']]);
+  await assert.rejects(service.setTripKm('01', 1, { morning_km: -3 }), /Morning km must be/);
+  await assert.rejects(service.setTripKm('01', 1, { evening_km: 'abc' }), /Evening km must be/);
+  await assert.rejects(service.setTripKm('01', 7, { morning_km: 3 }), /no trip 7/);
+
+  // insert at a position, move a stop within its trip, and move one to another trip
+  await service.addStop('01', { stop: 'Edhumalai', pickup_time: '08:00', trip_number: 1, stop_order: 3 });
+  assert.deepEqual(await shape(), [[1, ['Valaiyur', 'Sriperamputhur', 'Edhumalai', 'School']], [2, ['Mavalingai', 'School']]]);
+  const r = await service.updateStop(a.stop_id, { stop: 'Valaiyur', pickup_time: '07:35', drop_time: '17:10', students: 3, stop_order: 4 });
+  assert.equal(r.changed, true);
+  assert.deepEqual(await shape(), [[1, ['Sriperamputhur', 'Edhumalai', 'School', 'Valaiyur']], [2, ['Mavalingai', 'School']]]);
+  await service.updateStop(b.stop_id, { stop: 'Sriperamputhur', pickup_time: '07:51', drop_time: '17:00', students: 12, stop_order: '' }); // blank keeps its place
+  assert.equal((await service.getTimetable('01')).trips[0].stops[0].pickup_time, '07:51');
+  await service.updateStop(d.stop_id, { stop: 'Mavalingai', pickup_time: '08:50', trip_number: 1 }); // to trip 1, at its end
+  t = await service.getTimetable('01');
+  assert.deepEqual(t.trips.map((x) => [x.trip_number, x.stops.map((y) => [y.stop_order, y.stop])]), [
+    [1, [[1, 'Sriperamputhur'], [2, 'Edhumalai'], [3, 'School'], [4, 'Valaiyur'], [5, 'Mavalingai']]],
+    [2, [[1, 'School']]],
+  ]);
+
+  await service.removeStop(c.stop_id);
+  assert.deepEqual((await shape())[0], [1, ['Sriperamputhur', 'Edhumalai', 'Valaiyur', 'Mavalingai']]);
+  await assert.rejects(service.removeStop(c.stop_id), /not found/);
+
+  // removing a whole trip moves the later trips up
+  await service.addStop('01', { stop: 'Kunnumedu', trip_number: 'new' });
+  await service.setTripKm('01', 3, { morning_km: 6, evening_km: 6 });
+  await service.removeTrip('01', 2);
+  t = await service.getTimetable('01');
+  assert.deepEqual(t.trips.map((x) => [x.trip_number, x.stops.map((y) => y.stop), x.morning_km]), [[1, ['Sriperamputhur', 'Edhumalai', 'Valaiyur', 'Mavalingai'], 29], [2, ['Kunnumedu'], 6]]);
+  await assert.rejects(service.removeTrip('01', 9), /no trip 9/);
+
+  const log = storage.tables['Change log'].filter((x) => x.tab === 'Bus stops').map((x) => x.action);
+  assert.ok(log.includes('Added') && log.includes('Edited') && log.includes('Removed'));
+});
+
+test('timetable stops are checked', async () => {
+  const storage = memoryStorage({ Buses: [{ bus_no: '01', active: true, status: 'On route' }] });
+  const service = createService(storage, { today: () => '2026-11-19', user: 'test' });
+  await assert.rejects(service.addStop('01', { stop: '  ' }), /stop name/);
+  await assert.rejects(service.addStop('01', { stop: 'X', pickup_time: '7:40' }), /Pickup time must be a time/);
+  await assert.rejects(service.addStop('01', { stop: 'X', drop_time: '25:00' }), /Drop time must be a time/);
+  await assert.rejects(service.addStop('01', { stop: 'X', students: -1 }), /Students must be/);
+  await assert.rejects(service.addStop('01', { stop: 'X', students: 2.5 }), /Students must be/);
+  await assert.rejects(service.addStop('99', { stop: 'X' }), /not active or does not exist/);
+  await assert.rejects(service.getTimetable('99'), /not active or does not exist/);
+  assert.deepEqual((await service.getTimetable('01')).trips, []); // nothing was saved by the failed adds
 });
