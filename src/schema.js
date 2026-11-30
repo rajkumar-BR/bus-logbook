@@ -73,6 +73,15 @@ export const TABS = {
   'Expense items': [
     ['school_id', 'text'], ['expense_id', 'text'], ['bus_no', 'text'], ['expense_date', 'date'], ['category', 'text'],
     ['amount', 'number'], ['note', 'text'], ['record_status', 'text'], ['entered_by', 'text'], ['entered_at', 'datetime'],
+    ['fuel_id', 'text'],
+  ],
+  'Fuel records': [
+    ['school_id', 'text'], ['fuel_id', 'text'], ['bus_no', 'text'], ['record_type', 'text'], ['full_tank', 'bool'], ['fuel_date', 'date'],
+    ['litres', 'number'], ['odometer_km', 'number'], ['bill_no', 'text'], ['price_per_litre', 'number'], ['amount', 'number'], ['station', 'text'],
+    ['record_status', 'text'], ['entered_by', 'text'], ['entered_at', 'datetime'],
+  ],
+  'Diesel prices': [
+    ['school_id', 'text'], ['effective_from', 'date'], ['price_per_litre', 'number'], ['record_status', 'text'], ['entered_by', 'text'], ['entered_at', 'datetime'],
   ],
   'Trip settings': [
     ['school_id', 'text'], ['route_id', 'text'], ['effective_from', 'date'], ['start_stop', 'text'], ['end_stop', 'text'],
@@ -118,7 +127,8 @@ export const KINDS = {
 };
 
 // Categories for "Add an expense" (repair categories such as Body Work or Seat are entered on a bill instead). "Daily running" is the plain per-day total (diesel, toll...) kept in the daily report.
-export const EXPENSE_CATEGORIES = ['Diesel', 'Driver weekly salary', 'Driver beta', 'Cleaner weekly salary', 'Cleaner beta', 'Insurance', 'F.C - expense', 'Tax', 'Broker expense'];
+// (Diesel is not here: fuel is entered under the bus's Fuel expense tab and is posted as a Diesel expense from there.)
+export const EXPENSE_CATEGORIES = ['Driver weekly salary', 'Driver beta', 'Cleaner weekly salary', 'Cleaner beta', 'Insurance', 'F.C - expense', 'Tax', 'Broker expense'];
 export const DAILY_EXPENSE = 'Daily running';
 // Expenses that renew a bus document: paying one sets the document's new valid-until date.
 export const RENEWALS = { Insurance: { doc_type: 'Insurance', required: true }, 'F.C - expense': { doc_type: 'Fitness certificate', required: true }, Tax: { doc_type: 'Road tax', required: false } };

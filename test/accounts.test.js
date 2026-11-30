@@ -321,3 +321,37 @@ test('the change log shows an organisation only its own events', opts, async () 
     assert.equal((await sb.getChangeLog({ q: 'kumar' })).total, 0);
   } finally { await storage.drop(); }
 });
+
+test('fuel records, mileage and the diesel price list work on the real database, per school', opts, async () => {
+  const { storage, accounts } = await setup();
+  try {
+    const a = await accounts.createSchool({ name: 'School A' });
+    const b = await accounts.createSchool({ name: 'School B' });
+    const sa = createService(storage.forSchool(a), { today: () => '2026-11-30', user: 'a@a.test' });
+    const sb = createService(storage.forSchool(b), { today: () => '2026-11-30', user: 'b@b.test' });
+    await sa.addBus({ bus_no: '04' });
+    await sb.addBus({ bus_no: '04' });
+    await sa.addDieselPrice({ effective_from: '2026-11-01', price_per_litre: 90.5 });
+    const first = await sa.addFuel('04', { fuel_date: '2026-11-02', litres: '40', odometer_km: 10000, full_tank: true, station: 'HP' }); // priced from the list
+    assert.deepEqual([first.price_per_litre, first.amount, first.full_tank], [90.5, 3620, true]);
+    await sa.addFuel('04', { fuel_date: '2026-11-12', litres: 45, odometer_km: 10450, full_tank: true, amount: 4000 });
+    const f = await sa.getFuel('04');
+    assert.equal(f.records.length, 2);
+    assert.deepEqual([f.records[0].mileage, f.records[0].interval_km, f.records[0].full_tank, f.records[0].odometer_km], [10, 450, true, 10450]);
+    assert.equal(f.summary.amount, 7620);
+    assert.deepEqual(f.prices, [{ effective_from: '2026-11-01', price_per_litre: 90.5 }]);
+    // the Diesel expense is in the reports
+    assert.equal((await sa.getDailyReport('2026-11-02', '2026-11-02', '04')).summary.by_category.Diesel, 3620);
+    // another school sees none of it
+    assert.equal((await sb.getFuel('04')).records.length, 0);
+    assert.deepEqual((await sb.getFuel('04')).prices, []);
+    // edit and delete
+    await sa.updateFuel(first.fuel_id, { fuel_date: '2026-11-02', litres: 40, odometer_km: 10000, full_tank: true, amount: 3700 });
+    assert.equal((await sa.getDailyReport('2026-11-02', '2026-11-02', '04')).summary.by_category.Diesel, 3700);
+    await sa.removeFuel(first.fuel_id);
+    assert.equal((await sa.getFuel('04')).records.length, 1);
+    assert.equal((await sa.getDailyReport('2026-11-02', '2026-11-02', '04')).summary.expenses, 0);
+    await sa.removeDieselPrice('2026-11-01');
+    assert.deepEqual((await sa.getFuel('04')).prices, []);
+  } finally { await storage.drop(); }
+});

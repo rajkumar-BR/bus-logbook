@@ -461,7 +461,7 @@ export function createService(storage, { readBill = null, today = localToday, us
       if (lines.length) for (const l of lines) items.push({ ...base, category: canon(l.category), amount: Number(l.amount) || 0, detail: l.description || e.problem_reported || '' });
       else items.push({ ...base, category: canon(e.system || e.kind), amount: Number(e.total_cost) || 0, detail: e.problem_reported || '' });
     }
-    for (const x of d.expenseItems) if (inScope(x.bus_no, x.expense_date)) items.push({ date: x.expense_date, bus_no: x.bus_no, source: 'Expense', category: x.category, amount: Number(x.amount) || 0, detail: x.note || '' });
+    for (const x of d.expenseItems) if (inScope(x.bus_no, x.expense_date)) items.push({ date: x.expense_date, bus_no: x.bus_no, source: x.fuel_id ? 'Fuel record' : 'Expense', category: x.category, amount: Number(x.amount) || 0, detail: x.note || '' });
     for (const r of d.dailyReports) if (inScope(r.bus_no, r.report_date) && Number(r.expenses)) items.push({ date: r.report_date, bus_no: r.bus_no, source: 'Daily report', category: DAILY_EXPENSE, amount: Number(r.expenses) || 0, detail: r.notes || '' });
     const rows = items.filter((i) => i.amount).sort((a, b) => a.date.localeCompare(b.date) || a.bus_no.localeCompare(b.bus_no));
     return { bus_no: bus, from, to, items: rows, total: rows.reduce((a, i) => a + i.amount, 0) };
@@ -1271,6 +1271,176 @@ export function createService(storage, { readBill = null, today = localToday, us
     });
   }
 
+  // ---------- Fuel: a bus's refuelling records and mileage, priced from the dated diesel price list
+
+  const FUEL_TYPES = ['Refuelling', 'Interval'];
+  const r2 = (n) => Math.round(n * 100) / 100;
+  const isDate = (v) => /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(`${v}T00:00:00`));
+  const livePrices = (rows) => rows.filter((p) => p.effective_from && p.record_status !== 'Removed').sort((a, b) => b.effective_from.localeCompare(a.effective_from));
+  const priceOn = (rows, date) => livePrices(rows).find((p) => p.effective_from <= date) || null; // the latest price that started on or before the date
+  const publicFuel = (r) => ({
+    fuel_id: r.fuel_id, bus_no: r.bus_no, record_type: r.record_type, full_tank: r.full_tank === true || r.full_tank === 'true',
+    fuel_date: r.fuel_date, litres: Number(r.litres) || 0, odometer_km: r.odometer_km === '' || r.odometer_km === null || r.odometer_km === undefined ? '' : Number(r.odometer_km),
+    bill_no: r.bill_no || '', price_per_litre: r.price_per_litre === '' || r.price_per_litre === null || r.price_per_litre === undefined ? '' : Number(r.price_per_litre),
+    amount: r.amount === '' || r.amount === null || r.amount === undefined ? '' : Number(r.amount), station: r.station || '',
+  });
+
+  // What is saved for a fuel record, checked. Amount: the bill total if entered, else litres x the price typed, else litres x the dated price that covers the date.
+  function fuelFields(input, prices) {
+    const type = String(input.record_type || 'Refuelling').trim();
+    if (!FUEL_TYPES.includes(type)) throw new UserError('Choose Refuelling or Interval as the fuel record type.');
+    const full = type === 'Interval' || input.full_tank === true || input.full_tank === 'true' || input.full_tank === 'on' || input.full_tank === 1;
+    const dateIn = String(input.fuel_date ?? '').trim();
+    if (full && !dateIn) throw new UserError('Enter the date: a full-tank fill needs it.');
+    const fuel_date = dateIn || today(); // a blank date means today
+    if (!isDate(fuel_date) || fuel_date > today()) throw new UserError('Choose a valid date that is not in the future.');
+    const num = (v) => { const t = String(v ?? '').trim(); return t === '' ? null : Number(t); };
+    const litres = num(input.litres);
+    if (litres === null || !Number.isFinite(litres) || litres <= 0 || litres > 2000) throw new UserError('Enter the litres of diesel: more than 0 and up to 2000.');
+    let odometer = num(input.odometer_km);
+    if (odometer !== null && (!Number.isFinite(odometer) || odometer < 0 || odometer > 5000000)) throw new UserError('Enter the odometer reading in km.');
+    if (odometer === 0) odometer = null; // the form starts at 0, which means "not entered"
+    if (full && odometer === null) throw new UserError('Enter the odometer reading: a full-tank fill needs it.');
+    let price = num(input.price_per_litre);
+    let amount = num(input.amount);
+    if (price !== null && (!Number.isFinite(price) || price <= 0 || price > 1000)) throw new UserError('Enter the diesel price per litre in rupees.');
+    if (amount !== null && (!Number.isFinite(amount) || amount < 0)) throw new UserError('Enter the amount in rupees.');
+    if (amount === 0) amount = null;
+    if (amount !== null) price = r2(amount / litres); // an entered bill total wins; the price is worked back from it
+    else if (price !== null) amount = r2(litres * price);
+    else {
+      const listed = priceOn(prices, fuel_date);
+      if (listed) { price = Number(listed.price_per_litre); amount = r2(litres * price); }
+    }
+    if (type === 'Refuelling' && amount === null) throw new UserError(`No diesel price is saved for ${fuel_date}. Enter the price or the bill amount, or add the price under Diesel prices.`);
+    const text = (v, max) => String(v ?? '').trim().replace(/\s+/g, ' ').slice(0, max);
+    return { record_type: type, full_tank: full, fuel_date, litres, odometer_km: odometer ?? '', bill_no: text(input.bill_no, 40), price_per_litre: price ?? '', amount: amount ?? '', station: text(input.station, 80) };
+  }
+
+  // A refuelling is also an expense (category Diesel) so reports and charts count it; an interval record is for mileage only.
+  const fuelNote = (f) => `Fuel: ${f.litres} L${f.station ? ` · ${f.station}` : ''}${f.bill_no ? ` · bill ${f.bill_no}` : ''}`;
+  const appendFuelExpense = (tx, f, busNo, fuelId, now) => tx.append('Expense items', [{
+    expense_id: `X-${f.fuel_date}-${busNo}-${String(tx.read('Expense items').length + 1).padStart(4, '0')}`,
+    bus_no: busNo, expense_date: f.fuel_date, category: 'Diesel', amount: f.amount, note: fuelNote(f), fuel_id: fuelId, record_status: 'Active', entered_by: user, entered_at: now,
+  }]);
+
+  // Mileage between full-tank fills: km since the previous full tank / litres put in since then (partial fills included).
+  function withMileage(rows) {
+    const ordered = rows.map(publicFuel).sort((a, b) => a.fuel_date.localeCompare(b.fuel_date) || (a.odometer_km || 0) - (b.odometer_km || 0) || a.fuel_id.localeCompare(b.fuel_id));
+    let last = null;
+    let litresSince = 0;
+    for (const r of ordered) {
+      litresSince += r.litres;
+      if (!r.full_tank || r.odometer_km === '') continue;
+      if (last) {
+        const km = r.odometer_km - last.odometer_km;
+        if (km > 0 && litresSince > 0) Object.assign(r, { mileage: r2(km / litresSince), interval_km: km, interval_litres: r2(litresSince) });
+      }
+      last = r;
+      litresSince = 0;
+    }
+    return ordered;
+  }
+
+  async function getFuel(busNo) {
+    const bus = (await storage.read('Buses')).find((b) => b.bus_no === String(busNo) && b.active !== false);
+    if (!bus) throw new UserError(`Bus ${busNo} is not active or does not exist.`, 404);
+    const live = (await storage.read('Fuel records')).filter((r) => r.fuel_id && r.bus_no === bus.bus_no && r.record_status !== 'Removed');
+    const ordered = withMileage(live);
+    const intervals = ordered.filter((r) => r.mileage);
+    const purchases = ordered.filter((r) => r.record_type === 'Refuelling');
+    const km = intervals.reduce((a, r) => a + r.interval_km, 0);
+    const litres = intervals.reduce((a, r) => a + r.interval_litres, 0);
+    return {
+      bus_no: bus.bus_no,
+      records: [...ordered].reverse(), // newest first
+      summary: {
+        records: ordered.length,
+        litres: r2(purchases.reduce((a, r) => a + r.litres, 0)),
+        amount: r2(purchases.reduce((a, r) => a + (Number(r.amount) || 0), 0)),
+        average_mileage: litres ? r2(km / litres) : '',
+        last_mileage: intervals.length ? intervals.at(-1).mileage : '',
+        intervals: intervals.length,
+      },
+      prices: livePrices(await storage.read('Diesel prices')).map((p) => ({ effective_from: p.effective_from, price_per_litre: Number(p.price_per_litre) })),
+      today: today(),
+    };
+  }
+
+  async function addFuel(busNo, input) {
+    const now = localNow();
+    return storage.transact((tx) => {
+      const bus = tx.read('Buses').find((b) => b.bus_no === String(busNo) && b.active !== false);
+      if (!bus) throw new UserError(`Bus ${busNo} is not active or does not exist.`, 404);
+      const f = fuelFields(input || {}, tx.read('Diesel prices'));
+      const fuel_id = `F-${f.fuel_date}-${bus.bus_no}-${randomUUID().slice(0, 6)}`;
+      tx.append('Fuel records', [{ fuel_id, bus_no: bus.bus_no, ...f, record_status: 'Active', entered_by: user, entered_at: now }]);
+      if (f.record_type === 'Refuelling') appendFuelExpense(tx, f, bus.bus_no, fuel_id, now);
+      tx.append('Change log', [{ timestamp: now, user, action: 'Added', tab: 'Fuel records', record_id: bus.bus_no, field: f.record_type, old_value: '', new_value: `${f.litres} L${f.amount !== '' ? `, ₹${f.amount}` : ''} on ${f.fuel_date}` }]);
+      return publicFuel({ fuel_id, bus_no: bus.bus_no, ...f });
+    });
+  }
+
+  async function updateFuel(fuelId, input) {
+    const now = localNow();
+    return storage.transact((tx) => {
+      const cur = tx.read('Fuel records').find((r) => r.fuel_id === fuelId && r.record_status !== 'Removed');
+      if (!cur) throw new UserError('That fuel record was not found.', 404);
+      const f = fuelFields(input || {}, tx.read('Diesel prices'));
+      const before = publicFuel(cur);
+      const changed = Object.keys(f).filter((k) => String(before[k] ?? '') !== String(f[k] ?? ''));
+      if (changed.length) {
+        tx.update('Fuel records', (r) => r.fuel_id === fuelId, f);
+        tx.update('Expense items', (x) => x.fuel_id === fuelId && x.record_status !== 'Removed', { record_status: 'Removed' }); // re-posted below with the new figures
+        if (f.record_type === 'Refuelling') appendFuelExpense(tx, f, cur.bus_no, fuelId, now);
+      }
+      for (const k of changed) tx.append('Change log', [{ timestamp: now, user, action: 'Edited', tab: 'Fuel records', record_id: cur.bus_no, field: k, old_value: String(before[k] ?? ''), new_value: String(f[k] ?? '') }]);
+      return { ...publicFuel({ ...cur, ...f }), changed: changed.length > 0 };
+    });
+  }
+
+  async function removeFuel(fuelId) {
+    const now = localNow();
+    return storage.transact((tx) => {
+      const cur = tx.read('Fuel records').find((r) => r.fuel_id === fuelId && r.record_status !== 'Removed');
+      if (!cur) throw new UserError('That fuel record was not found.', 404);
+      tx.update('Fuel records', (r) => r.fuel_id === fuelId, { record_status: 'Removed' });
+      tx.update('Expense items', (x) => x.fuel_id === fuelId && x.record_status !== 'Removed', { record_status: 'Removed' });
+      tx.append('Change log', [{ timestamp: now, user, action: 'Removed', tab: 'Fuel records', record_id: cur.bus_no, field: cur.record_type, old_value: `${cur.litres} L${cur.amount !== '' && cur.amount !== null ? `, ₹${cur.amount}` : ''} on ${cur.fuel_date}`, new_value: '' }]);
+      return { removed: 1 };
+    });
+  }
+
+  // The diesel price list: a price applies from its date until the next one starts. Saved amounts keep the price they were worked out with.
+  async function addDieselPrice(input) {
+    const effective_from = String(input?.effective_from ?? '').trim();
+    const raw = String(input?.price_per_litre ?? '').trim();
+    const price = Number(raw);
+    if (!isDate(effective_from)) throw new UserError('Enter the date the price starts from.');
+    if (raw === '' || !Number.isFinite(price) || price <= 0 || price > 1000) throw new UserError('Enter the diesel price per litre in rupees.');
+    const now = localNow();
+    return storage.transact((tx) => {
+      const same = (p) => p.effective_from === effective_from && p.record_status !== 'Removed';
+      const before = tx.read('Diesel prices').find(same);
+      if (before) tx.update('Diesel prices', same, { record_status: 'Removed' }); // one price per date: the new one replaces it
+      tx.append('Diesel prices', [{ effective_from, price_per_litre: price, record_status: 'Active', entered_by: user, entered_at: now }]);
+      tx.append('Change log', [{ timestamp: now, user, action: before ? 'Changed' : 'Added', tab: 'Diesel prices', record_id: effective_from, field: 'price_per_litre', old_value: before ? String(before.price_per_litre) : '', new_value: String(price) }]);
+      return { effective_from, price_per_litre: price };
+    });
+  }
+
+  async function removeDieselPrice(date) {
+    const now = localNow();
+    return storage.transact((tx) => {
+      const same = (p) => p.effective_from === String(date) && p.record_status !== 'Removed';
+      const cur = tx.read('Diesel prices').find(same);
+      if (!cur) throw new UserError('That price was not found.', 404);
+      tx.update('Diesel prices', same, { record_status: 'Removed' });
+      tx.append('Change log', [{ timestamp: now, user, action: 'Removed', tab: 'Diesel prices', record_id: String(date), field: 'price_per_litre', old_value: String(cur.price_per_litre), new_value: '' }]);
+      return { removed: 1 };
+    });
+  }
+
   // ---------- Timetable: a bus's trips, each with its stops (pickup time, drop time, students) and its morning and evening km
 
   const TIME_OF_DAY = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -1669,5 +1839,5 @@ export function createService(storage, { readBill = null, today = localToday, us
     return I.buildTemplate({ kinds: lists.entry_kinds, systems: lists.systems });
   }
 
-  return { getLists, getFleet, getBus, getEntry, getRepeats, getDailyReport, getMonthlyExpenses, getExpenseDetail, getTimetable, loadTimetable, addStop, updateStop, removeStop, setTripKm, removeTrip, saveDailyReport, saveExpense, setTripTimes, updateTrip, getTyres, addTyres, moveTyres, returnRetread, updateTyreCosts, getTripPlans, checkRepeat, readBillFields, addBusDocument, removeBusDocument, saveEntry, voidEntry, addBus, updateBus, listBuses, getChangeLog, importWorkbook, importTemplate };
+  return { getLists, getFleet, getBus, getEntry, getRepeats, getDailyReport, getMonthlyExpenses, getExpenseDetail, getFuel, addFuel, updateFuel, removeFuel, addDieselPrice, removeDieselPrice, getTimetable, loadTimetable, addStop, updateStop, removeStop, setTripKm, removeTrip, saveDailyReport, saveExpense, setTripTimes, updateTrip, getTyres, addTyres, moveTyres, returnRetread, updateTyreCosts, getTripPlans, checkRepeat, readBillFields, addBusDocument, removeBusDocument, saveEntry, voidEntry, addBus, updateBus, listBuses, getChangeLog, importWorkbook, importTemplate };
 }

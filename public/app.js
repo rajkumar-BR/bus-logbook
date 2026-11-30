@@ -663,7 +663,7 @@ function busEntryPanels(lists, busNo) {
   return {
     expense: `
     <div class="panel report-panel" id="expense-entry">
-      <div class="panel-h"><h2>Add an expense</h2><span class="hint">Fuel, tolls, repairs: adds to that bus's expenses for the day. No trips or photos needed</span></div>
+      <div class="panel-h"><h2>Add an expense</h2><span class="hint">Tolls, salary, insurance and other costs: adds to that bus's expenses for the day. Fuel goes under the Fuel expense tab</span></div>
       <form class="trip-form" id="expense-form">
         <div class="error full" id="expense-error" hidden></div>
         <div class="field"><label for="exp-bus">Bus</label><select id="exp-bus" required disabled><option value="${esc(busNo)}" selected>Bus ${esc(busNo)}</option></select></div>
@@ -829,6 +829,169 @@ function wireBusEntryForms(lists) {
   refreshPlans();
 }
 
+// ---------- Fuel expense tab on a bus's page: refuelling and interval records, mileage, and the diesel price list
+
+async function renderFuelTab(busNo, slot) {
+  const data = await api(`/api/buses/${encodeURIComponent(busNo)}/fuel`);
+  const s = data.summary;
+  const mileage = (v) => (v === '' || v === undefined ? '—' : `${v} km/L`);
+  const priceFor = (date) => data.prices.find((p) => p.effective_from <= date) || null; // prices come newest first
+  slot.innerHTML = `
+    <div class="strip">
+      <div><div class="n">${inr(s.amount)}</div><div class="d">Fuel spend (all records)</div></div>
+      <div><div class="n">${Number(s.litres).toLocaleString('en-IN')} L</div><div class="d">Diesel bought</div></div>
+      <div><div class="n">${mileage(s.average_mileage)}</div><div class="d">Average mileage${s.intervals ? ` · ${s.intervals} full-tank interval${s.intervals === 1 ? '' : 's'}` : ''}</div></div>
+      <div><div class="n">${mileage(s.last_mileage)}</div><div class="d">Latest mileage</div></div>
+      <div><div class="n">${s.records}</div><div class="d">Fuel records</div></div>
+    </div>
+    <div class="panel report-panel">
+      <div class="panel-h"><h2 id="fu-title">Add a fuel record</h2><span class="hint">Each refuelling is added to this bus's expenses as Diesel</span></div>
+      <form class="trip-form" id="fuel-form" novalidate>
+        <div class="error full" id="fu-error" hidden></div>
+        <div class="field full"><label for="fu-type">Fuel record type<span class="req">*</span></label><select id="fu-type"><option value="Refuelling">Refuelling</option><option value="Interval">Interval</option></select>
+          <span class="hint">Use Refuelling for a purchase; use Interval for verified full-tank mileage.</span></div>
+        <div class="field full"><label for="fu-full">Full tank</label><input id="fu-full" type="checkbox" style="width:auto">
+          <span class="hint">Tick only when the tank was filled completely. Date and odometer are required for this fill.</span></div>
+        <div class="field"><label for="fu-date">Date (blank = today)</label><input id="fu-date" type="date" max="${esc(data.today)}" value="${esc(data.today)}"></div>
+        <div class="field"><label for="fu-litres">Diesel purchased (L)<span class="req">*</span></label><input id="fu-litres" type="number" min="0" step="0.01" inputmode="decimal"></div>
+        <div class="field"><label for="fu-odo">Odometer reading (km, optional)</label><input id="fu-odo" type="number" min="0" step="1" inputmode="numeric" value="0"></div>
+        <div class="field"><label for="fu-bill">Bill number (optional)</label><input id="fu-bill" maxlength="40" autocomplete="off"></div>
+        <div class="field"><label for="fu-price">Diesel price (₹ / L)</label><input id="fu-price" type="number" min="0" step="0.01" inputmode="decimal">
+          <span class="hint">Price used for the calculated amount, or amount ÷ litres for an entered bill.</span></div>
+        <div class="field"><label for="fu-amount">Amount (₹)</label><input id="fu-amount" type="number" min="0" step="0.01" inputmode="decimal">
+          <span class="hint" id="fu-amount-hint">Automatically calculated from dated diesel prices when covered. Enter the actual bill total to override.</span></div>
+        <div class="field"><label for="fu-station">Petrol station (optional)</label><input id="fu-station" maxlength="80" autocomplete="off"></div>
+        <div class="btns full"><button class="btn" type="submit" id="fu-save">Save fuel record</button> <button class="btn ghost" type="button" id="fu-cancel" hidden>Cancel edit</button></div>
+      </form>
+    </div>
+    <div class="panel report-panel">
+      <div class="panel-h"><h2>Fuel records · Bus ${esc(busNo)}</h2><span class="hint">Mileage = km since the previous full tank ÷ litres put in since then</span></div>
+      <div class="tbl-wrap"><table><thead><tr><th>Date</th><th>Type</th><th>Litres</th><th>Odometer</th><th>₹ / L</th><th>Amount</th><th>Station / bill</th><th>Mileage</th><th>Actions</th></tr></thead>
+      <tbody>${data.records.map((r) => `<tr>
+        <td>${fullDate(r.fuel_date)}</td><td>${esc(r.record_type)}${r.full_tank ? '<div class="hint">Full tank</div>' : ''}</td><td class="mono">${r.litres}</td><td class="mono">${r.odometer_km === '' ? '—' : Number(r.odometer_km).toLocaleString('en-IN')}</td>
+        <td class="mono">${r.price_per_litre === '' ? '—' : r.price_per_litre}</td><td class="mono">${r.amount === '' ? '—' : inr(r.amount)}${r.record_type === 'Interval' ? '<div class="hint">not an expense</div>' : ''}</td>
+        <td>${esc(r.station || '—')}${r.bill_no ? `<div class="hint">Bill ${esc(r.bill_no)}</div>` : ''}</td>
+        <td class="mono">${r.mileage ? `<b>${r.mileage} km/L</b><div class="hint">${Number(r.interval_km).toLocaleString('en-IN')} km on ${r.interval_litres} L</div>` : '—'}</td>
+        <td class="tt-acts"><button type="button" class="icon-btn" data-fedit="${esc(r.fuel_id)}" aria-label="Edit this fuel record" title="Edit">${ICON_EDIT}</button><button type="button" class="icon-btn danger" data-fdel="${esc(r.fuel_id)}" aria-label="Delete this fuel record" title="Delete">${ICON_TRASH}</button></td>
+      </tr>`).join('') || '<tr><td colspan="9" class="hint">No fuel records yet.</td></tr>'}</tbody></table></div>
+    </div>
+    <div class="panel report-panel">
+      <div class="panel-h"><h2>Diesel prices (₹ / L)</h2><span class="hint">A price applies from its date until the next one starts, for every bus. Saved fuel records keep the price they were worked out with</span></div>
+      <form class="trip-form" id="price-form" novalidate>
+        <div class="error full" id="price-error" hidden></div>
+        <div class="field"><label for="pr-date">Price starts on</label><input id="pr-date" type="date" value="${esc(data.today)}"></div>
+        <div class="field"><label for="pr-price">Price (₹ / L)</label><input id="pr-price" type="number" min="0" step="0.01" inputmode="decimal"></div>
+        <div class="btns full"><button class="btn ghost" type="submit">Save price</button></div>
+      </form>
+      <div class="tbl-wrap"><table><thead><tr><th>From</th><th>Price (₹ / L)</th><th></th></tr></thead>
+      <tbody>${data.prices.map((p) => `<tr><td>${fullDate(p.effective_from)}</td><td class="mono">${p.price_per_litre}</td><td class="tt-acts"><button type="button" class="icon-btn danger" data-pdel="${esc(p.effective_from)}" aria-label="Delete the price from ${esc(p.effective_from)}" title="Delete">${ICON_TRASH}</button></td></tr>`).join('') || '<tr><td colspan="3" class="hint">No prices yet. Add one so fuel amounts are worked out from the litres.</td></tr>'}</tbody></table></div>
+    </div>`;
+
+  let editing = null;
+  const form = $('#fuel-form', slot);
+  const q = (id) => $(`#${id}`, slot);
+  // show what the price list would give for this date and litres
+  const refreshCalc = () => {
+    const listed = priceFor(q('fu-date').value || data.today);
+    const litres = Number(q('fu-litres').value);
+    q('fu-price').placeholder = listed ? `${listed.price_per_litre} (price list)` : 'not in the price list';
+    q('fu-amount').placeholder = listed && litres > 0 ? (litres * listed.price_per_litre).toFixed(2) : '';
+    q('fu-amount-hint').textContent = !listed && q('fu-type').value === 'Refuelling'
+      ? 'No diesel price covers this date: enter the price or the actual bill total, or add the price below.'
+      : 'Automatically calculated from dated diesel prices when covered. Enter the actual bill total to override.';
+  };
+  const syncType = () => {
+    const interval = q('fu-type').value === 'Interval';
+    if (interval) q('fu-full').checked = true;
+    q('fu-full').disabled = interval;
+    q('fu-save').textContent = editing ? 'Save changes' : 'Save fuel record';
+    refreshCalc();
+  };
+  ['fu-date', 'fu-litres', 'fu-type'].forEach((id) => q(id).addEventListener('input', syncType));
+  syncType();
+  const reset = () => {
+    editing = null;
+    form.reset();
+    q('fu-date').value = data.today;
+    q('fu-title').textContent = 'Add a fuel record';
+    q('fu-cancel').hidden = true;
+    q('fu-error').hidden = true;
+    syncType();
+  };
+  q('fu-cancel').addEventListener('click', reset);
+
+  form.addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const body = {
+      record_type: q('fu-type').value, full_tank: q('fu-full').checked, fuel_date: q('fu-date').value, litres: q('fu-litres').value,
+      odometer_km: q('fu-odo').value, bill_no: q('fu-bill').value, price_per_litre: q('fu-price').value, amount: q('fu-amount').value, station: q('fu-station').value,
+    };
+    q('fu-save').disabled = true;
+    try {
+      if (editing) { const r = await putJSON(`/api/fuel/${encodeURIComponent(editing.fuel_id)}`, body); toast(r.changed ? 'Fuel record saved.' : 'Nothing was changed.'); }
+      else { const r = await postJSON(`/api/buses/${encodeURIComponent(busNo)}/fuel`, body); toast(`Saved: ${r.litres} L${r.amount !== '' ? `, ${inr(r.amount)}` : ''}.`); }
+      listsCache = null;
+      await renderFuelTab(busNo, slot);
+    } catch (err) {
+      q('fu-error').textContent = err.message;
+      q('fu-error').hidden = false;
+      q('fu-save').disabled = false;
+    }
+  });
+
+  $$('[data-fedit]', slot).forEach((b) => b.addEventListener('click', () => {
+    const r = data.records.find((x) => x.fuel_id === b.dataset.fedit);
+    editing = r;
+    q('fu-type').value = r.record_type;
+    q('fu-full').checked = r.full_tank;
+    q('fu-date').value = r.fuel_date;
+    q('fu-litres').value = r.litres;
+    q('fu-odo').value = r.odometer_km === '' ? 0 : r.odometer_km;
+    q('fu-bill').value = r.bill_no;
+    q('fu-price').value = r.price_per_litre;
+    q('fu-amount').value = r.amount;
+    q('fu-station').value = r.station;
+    q('fu-title').textContent = `Edit the fuel record of ${fullDate(r.fuel_date)}`;
+    q('fu-cancel').hidden = false;
+    syncType();
+    form.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }));
+  $$('[data-fdel]', slot).forEach((b) => b.addEventListener('click', async () => {
+    const r = data.records.find((x) => x.fuel_id === b.dataset.fdel);
+    if (!confirm(`Delete the ${r.record_type.toLowerCase()} record of ${fullDate(r.fuel_date)} (${r.litres} L)? ${r.record_type === 'Refuelling' ? 'Its Diesel expense is taken off too.' : ''}`)) return;
+    try {
+      await api(`/api/fuel/${encodeURIComponent(r.fuel_id)}`, { method: 'DELETE' });
+      toast('Fuel record deleted.');
+      listsCache = null;
+      await renderFuelTab(busNo, slot);
+    } catch (err) {
+      toast(err.message);
+    }
+  }));
+
+  $('#price-form', slot).addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    try {
+      await postJSON('/api/diesel-prices', { effective_from: $('#pr-date', slot).value, price_per_litre: $('#pr-price', slot).value });
+      toast('Diesel price saved.');
+      await renderFuelTab(busNo, slot);
+    } catch (err) {
+      $('#price-error', slot).textContent = err.message;
+      $('#price-error', slot).hidden = false;
+    }
+  });
+  $$('[data-pdel]', slot).forEach((b) => b.addEventListener('click', async () => {
+    if (!confirm(`Delete the diesel price that starts on ${fullDate(b.dataset.pdel)}? Fuel records already saved keep their amounts.`)) return;
+    try {
+      await api(`/api/diesel-prices/${encodeURIComponent(b.dataset.pdel)}`, { method: 'DELETE' });
+      toast('Price deleted.');
+      await renderFuelTab(busNo, slot);
+    } catch (err) {
+      toast(err.message);
+    }
+  }));
+}
+
 async function viewBus(busNo) {
   const [d, lists] = await Promise.all([api(`/api/buses/${encodeURIComponent(busNo)}`), getLists(true)]);
   const panels = busEntryPanels(lists, busNo);
@@ -864,9 +1027,10 @@ async function viewBus(busNo) {
         <div style="margin-top:6px">${pill(b.status)}${b.active === false ? ' <span class="hint">Retired: not shown in the fleet</span>' : ''}</div></div>
       <div class="head-actions"><a class="btn" href="#new/${encodeURIComponent(b.bus_no)}">Enter a repair bill for this bus</a> <a class="btn ghost" href="#timetable/${encodeURIComponent(b.bus_no)}">Timetable</a> <a class="btn ghost" href="#editbus/${encodeURIComponent(b.bus_no)}">Edit bus</a></div>
     </div>
-    <nav class="rtabs" id="bus-tabs" aria-label="Bus sections"><a href="#bus/${encodeURIComponent(b.bus_no)}" data-tab="history" aria-current="page">Service history</a><a href="#bus/${encodeURIComponent(b.bus_no)}" data-tab="day">Record a bus day</a><a href="#bus/${encodeURIComponent(b.bus_no)}" data-tab="expense">Add an expense</a></nav>
+    <nav class="rtabs" id="bus-tabs" aria-label="Bus sections"><a href="#bus/${encodeURIComponent(b.bus_no)}" data-tab="history" aria-current="page">Service history</a><a href="#bus/${encodeURIComponent(b.bus_no)}" data-tab="day">Record a bus day</a><a href="#bus/${encodeURIComponent(b.bus_no)}" data-tab="expense">Add an expense</a><a href="#bus/${encodeURIComponent(b.bus_no)}" data-tab="fuel">Fuel expense</a></nav>
     <div id="tab-day" hidden>${panels.day}</div>
     <div id="tab-expense" hidden>${panels.expense}</div>
+    <div id="tab-fuel" hidden><p class="loading">Loading…</p></div>
     <div id="tab-history">
     <div class="facts">${facts.map(([k, v]) => `<div><div class="label">${esc(k)}</div><div class="v">${esc(v)}</div></div>`).join('')}</div>
     ${d.tyreHistory.length ? `<div class="panel report-panel"><div class="panel-h"><h2>Tyre replacement history</h2><span class="hint">Distance from each recorded fitment to its next recorded replacement</span></div><div class="tbl-wrap"><table><thead><tr><th>Tyre / position</th><th>Changed on</th><th>Odometer at change</th><th>Km survived</th><th>Replaced on</th></tr></thead><tbody>${d.tyreHistory.map((tyre) => `<tr><td>${esc(tyre.part_name)}${tyre.position ? `<div class="hint">${esc(tyre.position)}</div>` : ''}</td><td>${fullDate(tyre.date)}</td><td class="mono">${kmText(tyre.odometer_km)}</td><td class="mono">${tyre.km_survived === null ? '<span class="hint">Awaiting next recorded change</span>' : kmText(tyre.km_survived)}</td><td>${fullDate(tyre.replaced_on)}</td></tr>`).join('')}</tbody></table></div></div>` : ''}
@@ -891,7 +1055,8 @@ async function viewBus(busNo) {
   $$('#bus-tabs a').forEach((a) => a.addEventListener('click', (ev) => {
     ev.preventDefault();
     $$('#bus-tabs a').forEach((x) => (x === a ? x.setAttribute('aria-current', 'page') : x.removeAttribute('aria-current')));
-    for (const t of ['history', 'day', 'expense']) $(`#tab-${t}`).hidden = a.dataset.tab !== t;
+    for (const t of ['history', 'day', 'expense', 'fuel']) $(`#tab-${t}`).hidden = a.dataset.tab !== t;
+    if (a.dataset.tab === 'fuel') renderFuelTab(b.bus_no, $('#tab-fuel')).catch((err) => { $('#tab-fuel').innerHTML = `<div class="error">${esc(err.message)}</div>`; }); // loaded each time it is opened, so it is always current
   }));
   const filters = $('#ev-filters');
   filters.addEventListener('click', (e) => {
@@ -1522,7 +1687,7 @@ async function viewTyreReport() {
 
 // ---------- Change log
 
-const LOG_WHAT = { Entries: 'service visit', Buses: 'bus', 'Parts changed': 'parts', 'Daily reports': 'daily report', Trips: 'trip', 'Bus documents': 'document', Workshops: 'workshop', 'Bus stops': 'timetable stop' };
+const LOG_WHAT = { Entries: 'service visit', Buses: 'bus', 'Parts changed': 'parts', 'Daily reports': 'daily report', Trips: 'trip', 'Bus documents': 'document', Workshops: 'workshop', 'Bus stops': 'timetable stop', 'Fuel records': 'fuel record', 'Diesel prices': 'diesel price' };
 const prettyField = (f) => String(f || '').replace(/_/g, ' ');
 
 function logEvent(ev) {
