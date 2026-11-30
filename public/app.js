@@ -319,12 +319,12 @@ async function viewTimetable(busNo = '') {
       <div class="panel-h"><div><h2>Trip ${t.trip_number}</h2>
         <p class="hint tt-km">Morning trip total: <b>${kmLabel(t.morning_km)}</b> · Evening trip total: <b>${kmLabel(t.evening_km)}</b> · ${t.stops.length} stop${t.stops.length === 1 ? '' : 's'} · ${t.students.toLocaleString('en-IN')} students</p></div>
         <span class="tt-trip-acts"><button type="button" class="btn ghost" data-km="${t.trip_number}">Edit km</button> <button type="button" class="btn ghost" data-add-to="${t.trip_number}">+ Add stop</button> <button type="button" class="btn ghost danger" data-del-trip="${t.trip_number}">Delete trip</button></span></div>
-      <div class="tbl-wrap"><table><thead><tr><th>Order</th><th>Stop</th><th>Pickup time</th><th>Drop time</th><th>Students</th><th>Actions</th></tr></thead>
+      <div class="tbl-wrap"><table><thead><tr><th>Order</th><th>Stop</th><th>Morning pickup time</th><th>Evening drop time</th><th>Students</th><th>Actions</th></tr></thead>
       <tbody>${t.stops.map(rowHtml).join('') || '<tr><td colspan="6" class="hint">No stops in this trip yet.</td></tr>'}</tbody></table></div>
     </div>`;
 
   main.innerHTML = `
-    <div class="topbar"><div><h1>Timetable</h1><p class="sub">The trips of each bus: their stops with pickup time, drop-off time and students, and the km of each trip</p></div></div>
+    <div class="topbar"><div><h1>Timetable</h1><p class="sub">The trips of each bus: their stops with morning pickup time, evening drop time and students, and the km of each trip</p></div></div>
     <div class="panel tt-head"><div class="fgroup"><label for="tt-bus">Bus</label><select id="tt-bus">${lists.buses.map((b) => `<option value="${esc(b.bus_no)}" ${b.bus_no === bus ? 'selected' : ''}>${esc(b.label)}</option>`).join('')}</select></div>
       <span class="hint">${[['Driver', tt.driver_name], ['Cleaner', tt.cleaner_name], ['In-charge', tt.incharge_name]].filter(([, n]) => n).map(([l, n]) => `${l}: <b>${esc(n)}</b> · `).join('')}${tt.trips.length} trip${tt.trips.length === 1 ? '' : 's'} · ${tt.stop_count} stop${tt.stop_count === 1 ? '' : 's'} · ${tt.total_students.toLocaleString('en-IN')} students</span></div>
     <div class="tt-bar"><input type="search" id="tt-search" placeholder="Search stops…" aria-label="Search stops"><button class="btn" type="button" id="tt-add">+ Add stop</button></div>
@@ -349,8 +349,8 @@ async function viewTimetable(busNo = '') {
       <div class="field"><label for="tt-trip">Trip</label><select id="tt-trip">${tripOptions(chosen)}</select></div>
       <div class="field"><label for="tt-order">Order in the trip</label><input id="tt-order" type="number" min="1" step="1" value="${x ? x.stop_order : nextOrderIn(chosen)}"></div>
       <div class="field"><label for="tt-stop">Stop<span class="req">*</span></label><input id="tt-stop" maxlength="80" value="${esc(x?.stop || '')}" required></div>
-      <div class="field"><label for="tt-pick">Pickup time</label><input id="tt-pick" type="time" value="${esc(x?.pickup_time || '')}"></div>
-      <div class="field"><label for="tt-drop">Drop time</label><input id="tt-drop" type="time" value="${esc(x?.drop_time || '')}"></div>
+      <div class="field"><label for="tt-pick">Morning pickup time</label><input id="tt-pick" type="time" value="${esc(x?.pickup_time || '')}"></div>
+      <div class="field"><label for="tt-drop">Evening drop time</label><input id="tt-drop" type="time" value="${esc(x?.drop_time || '')}"></div>
       <div class="field"><label for="tt-students">Students</label><input id="tt-students" type="number" min="0" max="500" step="1" value="${esc(x?.students ?? '')}"></div>
       <div class="btns full"><button class="btn" type="submit">${x ? 'Save stop' : 'Add stop'}</button> <button class="btn ghost" type="button" id="tt-cancel">Cancel</button></div>
     </form>`;
