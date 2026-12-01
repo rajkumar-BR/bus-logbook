@@ -442,7 +442,7 @@ dialog.dlg .btns{display:flex;gap:10px;margin-top:18px}
 
 /* Who is logged in: parts only management uses stay hidden for staff and drivers (the server refuses them as well) */
 body.booting .nav{visibility:hidden}
-body:not(.is-manager):not(.is-staff) .tt-edit,body:not(.is-manager) .mgr-only,body:not(.is-manager) .tyre-costs,body:not(.is-manager) #busform,body:not(.is-manager) .ann{display:none!important}
+body:not(.is-manager):not(.is-staff) .tt-edit,body:not(.is-manager) .mgr-only,body:not(.is-manager) .tyre-costs,body:not(.is-manager):not(.is-staff) #busform,body:not(.is-manager) .ann{display:none!important}
 
 /* Users page */
 .join-code{font-family:var(--mono);font-size:26px;font-weight:600;letter-spacing:.14em;padding:6px 14px;border:1px dashed var(--faint);border-radius:8px;background:var(--surface-2)}
