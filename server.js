@@ -5,6 +5,7 @@
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
+import compression from 'compression';
 import express from 'express';
 import multer from 'multer';
 import { createPostgresStorage } from './src/storage/postgres.js';
@@ -56,6 +57,7 @@ const tripPhotos = upload.array('photos', 6);
 
 const app = express();
 app.set('trust proxy', 1); // behind Render/Railway so req.secure and req.ip are right
+app.use(compression()); // smaller pages and data over the network
 app.use(express.json({ limit: '1mb' }));
 
 function getSessionToken(req) {

@@ -22,10 +22,10 @@ function localNow() {
 
 export function createService(storage, { readBill = null, today = localToday, user = process.env.OFFICE_USER || os.userInfo().username } = {}) {
   async function load() {
-    const t = {};
-    for (const tab of ['Buses', 'Routes', 'Route assignments', 'Daily reports', 'Trips', 'Entries', 'Parts changed', 'Workshops', 'Lists', 'Settings', 'Bus documents', 'Trip settings', 'Expense items', 'Bill lines', 'Fee collections']) {
-      t[tab] = await storage.read(tab);
-    }
+    // read the tables at the same time: one after another, each is a round trip to the database and a page waited for all of them
+    const tabs = ['Buses', 'Routes', 'Route assignments', 'Daily reports', 'Trips', 'Entries', 'Parts changed', 'Workshops', 'Lists', 'Settings', 'Bus documents', 'Trip settings', 'Expense items', 'Bill lines', 'Fee collections'];
+    const rows = await Promise.all(tabs.map((tab) => storage.read(tab)));
+    const t = Object.fromEntries(tabs.map((tab, i) => [tab, rows[i]]));
     const lists = { ...DEFAULT_LISTS, ...L.listsFrom(t.Lists) };
     const entries = t.Entries.filter((e) => e.entry_id && L.isActive(e)).map((e) => ({ ...e, system: canon(e.system) }));
     // A bill that covers several categories counts once in each for repeat checks; its money is split by line so totals stay the same.
