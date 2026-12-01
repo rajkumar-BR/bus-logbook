@@ -439,3 +439,14 @@ dialog.dlg .btns{display:flex;gap:10px;margin-top:18px}
   .slip{border:0;max-width:none;padding:0}
 }
 .route-status{margin-top:4px}
+
+/* Who is logged in: parts only management uses stay hidden for staff and drivers (the server refuses them as well) */
+body.booting .nav{visibility:hidden}
+body:not(.is-manager) .mgr-only,body:not(.is-manager) .tyre-costs,body:not(.is-manager) #busform,body:not(.is-manager) .ann{display:none!important}
+
+/* Users page */
+.join-code{font-family:var(--mono);font-size:26px;font-weight:600;letter-spacing:.14em;padding:6px 14px;border:1px dashed var(--faint);border-radius:8px;background:var(--surface-2)}
+.notice-warn{background:var(--accent-soft);border:1px solid var(--accent);border-radius:8px;padding:12px 16px;margin-bottom:16px}
+
+.nav button.has-pending span{font-weight:700}
+.nav button.has-pending{color:var(--accent-text)}

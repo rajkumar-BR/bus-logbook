@@ -1,0 +1,74 @@
+// Who may do what. Every login has a role:
+//   management  everything: all pages, edit and delete, the Users page
+//   staff       adds data (bills, bus days, expenses, fuel, fees, tyres, outpasses) and looks at buses and timetables.
+//               No edit or delete, and no Fleet page, Reports, Charts, Change log, Import or Users; a bus page shows no service history.
+//   driver      only the bus linked to the account: its timetable, adding fuel records and recording bus days. Nothing else.
+// A login made before roles existed counts as management, so nobody loses access.
+
+export const ROLES = ['management', 'staff', 'driver'];
+export const ROLE_LABELS = { management: 'Management', staff: 'Staff', driver: 'Driver' };
+// Staff can start using the app as soon as they register. Drivers and management wait for a manager to approve them.
+export const needsApproval = (role) => role !== 'staff';
+export const normaliseRole = (raw) => (!raw ? 'management' : ROLES.includes(raw) ? raw : 'driver'); // blank = an old login; anything unknown gets the least access
+export const isManagement = (role) => normaliseRole(role) === 'management';
+
+const BUS = '[^/]+';
+const STAFF_GET = [
+  /^\/api\/(lists|account|buses|trip-plans|tyres|outpasses)$/,
+  new RegExp(`^/api/buses/${BUS}$`),
+  new RegExp(`^/api/buses/${BUS}/(timetable|fuel|fees)$`),
+];
+const STAFF_POST = [
+  /^\/api\/(entries|check-repeat|bills\/read|reports\/daily|reports\/expense|tyres|tyres\/retread-return|tyres\/move|outpasses)$/,
+  new RegExp(`^/api/buses/${BUS}/(fuel|fees)$`),
+  /^\/api\/outpasses\/[^/]+\/return$/,
+];
+const DRIVER_GET = [/^\/api\/(lists|account|buses|trip-plans)$/];
+const DRIVER_BUS_GET = new RegExp(`^/api/buses/(${BUS})(/(timetable|fuel))?$`);
+const DRIVER_POST = [/^\/api\/reports\/daily$/];
+const DRIVER_BUS_POST = new RegExp(`^/api/buses/(${BUS})/fuel$`);
+
+const decode = (s) => { try { return decodeURIComponent(s); } catch { return s; } };
+
+// user: { role, bus_no }. Returns whether this login may make this call. (Choosing which rows a driver sees inside a call is done by the server.)
+export function mayCall(user, method, path) {
+  const role = normaliseRole(user?.role);
+  if (role === 'management') return true;
+  const read = method === 'GET' || method === 'HEAD';
+  const api = path.startsWith('/api/');
+  if (role === 'staff') {
+    if (!api) return true; // the pages and bill/photo files
+    return read ? STAFF_GET.some((re) => re.test(path)) : method === 'POST' && STAFF_POST.some((re) => re.test(path));
+  }
+  // driver
+  if (!api) return !path.startsWith('/files/'); // the pages, but no bills or photos
+  const own = user?.bus_no ? String(user.bus_no) : null;
+  if (read) {
+    if (DRIVER_GET.some((re) => re.test(path))) return true;
+    const m = DRIVER_BUS_GET.exec(path);
+    return Boolean(m && own && decode(m[1]) === own);
+  }
+  if (method !== 'POST') return false;
+  if (DRIVER_POST.some((re) => re.test(path))) return true; // the body's bus is checked against the account's bus by the server
+  const m = DRIVER_BUS_POST.exec(path);
+  return Boolean(m && own && decode(m[1]) === own);
+}
+
+// What each role can do, for the Users page.
+export const ACCESS = {
+  management: {
+    summary: 'Everything: all pages and buses, edit and delete, Reports, Charts, Change log, Import and the Users page.',
+    pages: ['Fleet', 'Buses', 'Timetable', 'Outpasses', 'Tyres', 'Enter a bill', 'Reports', 'Charts', 'Change log', 'Import', 'Users'],
+    can: 'Add, edit and delete everything. Approve and manage users.',
+  },
+  staff: {
+    summary: 'Adds data and looks at buses and timetables. Cannot edit or delete, and cannot see the Fleet page, Reports, Charts or Change log.',
+    pages: ['Buses', 'Timetable', 'Outpasses', 'Tyres', 'Enter a bill', 'Bus pages without the service history'],
+    can: 'Add: bills, bus days, expenses, fuel, fees collected, tyres, outpasses (and mark them returned).',
+  },
+  driver: {
+    summary: 'Sees only the bus linked to the account.',
+    pages: ['Buses (own bus only)', 'Timetable (own bus only)'],
+    can: 'Add fuel records and record bus days for the own bus.',
+  },
+};

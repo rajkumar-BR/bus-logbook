@@ -128,7 +128,8 @@ test('sessions identify the user, expire, and end on logout, password change or 
     const t3 = await accounts.createSession(again.user_id);
     await accounts.setActive('u@a.test', false);
     assert.equal(await accounts.getSession(t3), null);
-    assert.equal(await accounts.login('u@a.test', 'a brand new password'), null);
+    assert.equal((await accounts.login('u@a.test', 'a brand new password')).status, 'disabled'); // the right password, but the account is switched off
+    assert.equal(await accounts.login('u@a.test', 'wrong password again'), null);
   } finally { await storage.drop(); }
 });
 
@@ -374,5 +375,266 @@ test('outpasses work on the real database, per school', opts, async () => {
     assert.equal((await sb.addOutpass({ out_date: '2026-12-05', out_time: '10:00', return_date: '2026-12-05', reason: 'Bank' })).pass_no, 'OP-0001'); // each school numbers its own
     await sa.removeOutpass(p.outpass_id);
     assert.deepEqual(await sa.listOutpasses(), []);
+  } finally { await storage.drop(); }
+});
+
+// ---------- roles, phone login, approval, the organisation code
+
+test('phone numbers are stored in one form, so any way of typing one finds the same account', async () => {
+  const { normalisePhone, checkNewIdentity } = await import('../src/accounts.js');
+  for (const typed of ['98765 43210', '+91 98765-43210', '09876543210', '(91) 9876543210', '919876543210']) assert.equal(normalisePhone(typed), '+919876543210', typed);
+  assert.equal(normalisePhone('+44 7700 900123'), '+447700900123');
+  for (const bad of ['', 'abc', '12345', '1234567890123456']) assert.equal(normalisePhone(bad), '', bad);
+  assert.throws(() => checkNewIdentity({ password: 'long enough pw' }), /phone number or an email/);
+  assert.throws(() => checkNewIdentity({ email: 'nope', password: 'long enough pw' }), /valid email/);
+  assert.throws(() => checkNewIdentity({ phone: '123', password: 'long enough pw' }), /valid phone/);
+  assert.throws(() => checkNewIdentity({ phone: '9876543210', password: 'short' }), /at least 8/);
+  assert.doesNotThrow(() => checkNewIdentity({ phone: '9876543210', password: 'long enough pw' }));
+});
+
+test('people join an organisation with its code: staff are active at once, drivers and managers wait for approval', opts, async () => {
+  const { storage, accounts } = await setup();
+  try {
+    const a = await accounts.createSchool({ name: 'School A' });
+    const b = await accounts.createSchool({ name: 'School B' });
+    await accounts.createUser({ schoolId: a, email: 'boss@a.test', password: 'long enough pw', name: 'Boss' });
+    const code = await accounts.getJoinCode(a);
+    assert.match(code, /^[A-Z2-9]{8}$/);
+    assert.equal(await accounts.getJoinCode(a), code); // it stays the same until it is changed
+    assert.notEqual(await accounts.getJoinCode(b), code);
+    assert.equal(await accounts.schoolForJoinCode(code.toLowerCase()), a); // the case and spaces do not matter
+    assert.equal(await accounts.schoolForJoinCode(''), null);
+    await assert.rejects(accounts.register({ code: 'WRONGCODE', name: 'X Y', phone: '9876543210', password: 'long enough pw', role: 'staff' }), /code is not right/);
+
+    const staff = await accounts.register({ code, name: ' Asha  K ', phone: '98765 43210', password: 'long enough pw', role: 'staff' });
+    assert.deepEqual([staff.role, staff.approved, staff.school_id], ['staff', true, a]);
+    const driver = await accounts.register({ code, name: 'Ravi', email: 'RAVI@A.test', phone: '', password: 'long enough pw', role: 'driver' });
+    assert.deepEqual([driver.role, driver.approved], ['driver', false]);
+    const manager = await accounts.register({ code, name: 'New Manager', email: 'm@a.test', password: 'long enough pw', role: 'management' });
+    assert.equal(manager.approved, false); // nobody can make themselves a manager
+
+    // logging in by phone (typed another way) or by email
+    const s1 = await accounts.login('+91 9876543210', 'long enough pw');
+    assert.deepEqual([s1.status, s1.role, s1.name, s1.identifier], ['active', 'staff', 'Asha K', '+919876543210']);
+    assert.equal((await accounts.login('ravi@a.test', 'long enough pw')).status, 'pending'); // right password, not approved yet
+    assert.equal(await accounts.login('9876543210', 'wrong password'), null);
+    assert.equal(await accounts.login('9999999999', 'long enough pw'), null);
+    // a pending account has no session that works
+    const pendingSession = await accounts.createSession(driver.user_id);
+    assert.equal(await accounts.getSession(pendingSession), null);
+    // duplicates
+    await assert.rejects(accounts.register({ code, name: 'Again', phone: '09876543210', password: 'long enough pw', role: 'staff' }), /phone number \+919876543210 already exists/);
+    await assert.rejects(accounts.register({ code, name: 'Again', email: 'ravi@a.test', password: 'long enough pw', role: 'staff' }), /email ravi@a.test already exists/);
+    await assert.rejects(accounts.register({ code, name: 'Q', phone: '9876500000', password: 'long enough pw', role: 'staff' }), /your name/);
+    await assert.rejects(accounts.register({ code, name: 'Quinn', phone: '9876500000', password: 'long enough pw', role: 'owner' }), /Choose your role/);
+    await assert.rejects(accounts.register({ code, name: 'Quinn', password: 'long enough pw', role: 'staff' }), /phone number or an email/);
+
+    // the code can be changed: the old one stops working
+    const fresh = await accounts.regenerateJoinCode(a);
+    assert.notEqual(fresh, code);
+    assert.equal(await accounts.schoolForJoinCode(code), null);
+    assert.equal(await accounts.schoolForJoinCode(fresh), a);
+  } finally { await storage.drop(); }
+});
+
+test('management manages the users of its own organisation: approve, role, bus, disable, password, delete', opts, async () => {
+  const { storage, accounts } = await setup();
+  try {
+    const a = await accounts.createSchool({ name: 'School A' });
+    const b = await accounts.createSchool({ name: 'School B' });
+    const boss = await accounts.createUser({ schoolId: a, email: 'boss@a.test', password: 'long enough pw', name: 'Boss' });
+    const other = await accounts.createUser({ schoolId: b, email: 'boss@b.test', password: 'long enough pw', name: 'Other boss' });
+    const code = await accounts.getJoinCode(a);
+    const driver = await accounts.register({ code, name: 'Ravi', phone: '9876543210', password: 'long enough pw', role: 'driver' });
+    await accounts.register({ code, name: 'Asha', phone: '9876500001', password: 'long enough pw', role: 'staff' });
+
+    let users = await accounts.listSchoolUsers(a);
+    assert.deepEqual(users.map((u) => [u.name, u.role, u.status]), [['Ravi', 'driver', 'pending'], ['Boss', 'management', 'active'], ['Asha', 'staff', 'active']]); // waiting ones first, then by role
+    assert.equal(users[1].email, 'boss@a.test');
+    assert.equal((await accounts.listSchoolUsers(b)).length, 1); // another organisation's users are not listed
+
+    // approve the driver and link a bus
+    assert.deepEqual(await accounts.updateUser(a, driver.user_id, { approved: true, bus_no: '01', name: ' Ravi  Kumar ' }), { changed: true });
+    const approved = await accounts.login('9876543210', 'long enough pw');
+    assert.deepEqual([approved.status, approved.role, approved.bus_no, approved.name], ['active', 'driver', '01', 'Ravi Kumar']);
+    const token = await accounts.createSession(approved.user_id);
+    assert.equal((await accounts.getSession(token)).bus_no, '01');
+    assert.deepEqual(await accounts.updateUser(a, driver.user_id, {}), { changed: false });
+
+    // a role change takes effect at the next login (the old sessions end)
+    await accounts.updateUser(a, driver.user_id, { role: 'staff' });
+    assert.equal(await accounts.getSession(token), null);
+    assert.equal((await accounts.login('9876543210', 'long enough pw')).role, 'staff');
+    await assert.rejects(accounts.updateUser(a, driver.user_id, { role: 'owner' }), /role must be one of/);
+
+    // disable and enable, and a new password from management
+    await accounts.updateUser(a, driver.user_id, { active: false });
+    assert.equal((await accounts.login('9876543210', 'long enough pw')).status, 'disabled');
+    await accounts.updateUser(a, driver.user_id, { active: true });
+    await accounts.resetUserPassword(a, driver.user_id, 'a brand new password');
+    assert.equal(await accounts.login('9876543210', 'long enough pw'), null);
+    assert.equal((await accounts.login('9876543210', 'a brand new password')).status, 'active');
+    await assert.rejects(accounts.resetUserPassword(a, driver.user_id, 'short'), /at least 8/);
+
+    // the organisation always keeps one active manager
+    await assert.rejects(accounts.updateUser(a, boss, { role: 'staff' }), /at least one active manager/);
+    await assert.rejects(accounts.updateUser(a, boss, { active: false }), /at least one active manager/);
+    await assert.rejects(accounts.removeUser(a, boss), /at least one active manager/);
+    const second = await accounts.createUser({ schoolId: a, email: 'second@a.test', password: 'long enough pw', name: 'Second', role: 'management' });
+    await accounts.updateUser(a, boss, { role: 'staff' }); // now there is another one
+    await assert.rejects(accounts.updateUser(a, second, { active: false }), /at least one active manager/);
+
+    // one organisation cannot touch another's users
+    await assert.rejects(accounts.updateUser(a, other, { role: 'staff' }), /not found/);
+    await assert.rejects(accounts.resetUserPassword(a, other, 'a brand new password'), /not found/);
+    await assert.rejects(accounts.removeUser(a, other), /not found/);
+
+    // delete
+    await accounts.removeUser(a, driver.user_id);
+    assert.equal(await accounts.login('9876543210', 'a brand new password'), null);
+    assert.equal((await accounts.listSchoolUsers(a)).some((u) => u.user_id === driver.user_id), false);
+  } finally { await storage.drop(); }
+});
+
+test('logins from before roles existed are management, and setRole changes a role by email or phone', opts, async () => {
+  const { storage, accounts } = await setup();
+  try {
+    const a = await accounts.createSchool({ name: 'School A' });
+    await accounts.createUser({ schoolId: a, email: 'old@a.test', password: 'long enough pw' }); // no role given: management
+    await accounts.createUser({ schoolId: a, phone: '9876543210', password: 'long enough pw', role: 'driver' });
+    assert.equal((await accounts.login('old@a.test', 'long enough pw')).role, 'management');
+    await accounts.setRole('+91 98765 43210', 'staff');
+    assert.equal((await accounts.login('9876543210', 'long enough pw')).role, 'staff');
+    await assert.rejects(accounts.setRole('nobody@a.test', 'staff'), /No user/);
+    await assert.rejects(accounts.setRole('old@a.test', 'owner'), /role must be one of/);
+    const login = await accounts.login('old@a.test', 'long enough pw');
+    assert.ok(login.last_login_at === undefined);
+    const [row] = (await accounts.listSchoolUsers(a)).filter((u) => u.email === 'old@a.test');
+    assert.ok(row.last_login_at); // the login above was recorded
+  } finally { await storage.drop(); }
+});
+
+// ---------- forgotten passwords and the approvals page
+
+test('a forgotten password is replaced only when a manager approves the request', opts, async () => {
+  const { storage, accounts } = await setup();
+  try {
+    const a = await accounts.createSchool({ name: 'School A' });
+    const boss = await accounts.createUser({ schoolId: a, email: 'boss@a.test', password: 'long enough pw', name: 'Boss' });
+    const code = await accounts.getJoinCode(a);
+    await accounts.register({ code, name: 'Asha', phone: '98765 43210', password: 'old password 1', role: 'staff' });
+
+    // the request: by phone typed another way; the answer is the same whether or not the account exists
+    assert.deepEqual(await accounts.requestPasswordReset('+91 9876543210', 'my new password'), { requested: true });
+    assert.deepEqual(await accounts.requestPasswordReset('9000000000', 'my new password'), { requested: false }); // no such account: nothing is stored
+    await assert.rejects(accounts.requestPasswordReset('9876543210', 'short'), /at least 8/);
+
+    // until it is approved the old password still works and the new one does not
+    assert.equal((await accounts.login('9876543210', 'old password 1')).status, 'active');
+    assert.equal(await accounts.login('9876543210', 'my new password'), null);
+    assert.equal(await accounts.resetRequestStatus('9876543210', 'my new password'), 'pending'); // so the login page can say it is waiting
+    assert.equal(await accounts.resetRequestStatus('9876543210', 'some other password'), null); // only the password they asked for is recognised
+    assert.equal(await accounts.resetRequestStatus('9000000000', 'my new password'), null);
+    const session = await accounts.createSession((await accounts.login('9876543210', 'old password 1')).user_id);
+
+    let list = await accounts.listApprovals(a);
+    assert.deepEqual([list.pending, list.accounts.length, list.resets.length], [1, 0, 1]);
+    assert.deepEqual([list.resets[0].name, list.resets[0].status, list.resets[0].phone, list.resets[0].role], ['Asha', 'pending', '+919876543210', 'staff']);
+    assert.equal(await accounts.countApprovals(a), 1);
+
+    // a newer request replaces the waiting one
+    await accounts.requestPasswordReset('9876543210', 'a different new one');
+    list = await accounts.listApprovals(a);
+    assert.equal(list.resets.filter((r) => r.status === 'pending').length, 1);
+    assert.equal(await accounts.resetRequestStatus('9876543210', 'my new password'), null);
+
+    // approve: the new password works, the old one stops, and they are logged out everywhere
+    await accounts.decidePasswordReset(a, list.resets[0].request_id, true, { userId: String(boss), name: 'Boss' });
+    assert.equal(await accounts.login('9876543210', 'old password 1'), null);
+    assert.equal((await accounts.login('9876543210', 'a different new one')).status, 'active');
+    assert.equal(await accounts.getSession(session), null);
+    list = await accounts.listApprovals(a);
+    assert.deepEqual([list.pending, list.resets[0].status, list.resets[0].decided_by], [0, 'approved', 'Boss']); // decided requests stay listed for a while
+    await assert.rejects(accounts.decidePasswordReset(a, list.resets[0].request_id, true, { userId: String(boss) }), /already approved/);
+    assert.equal(await accounts.countApprovals(a), 0);
+
+    // reject: the password does not change, and the login page can say so
+    await accounts.requestPasswordReset('9876543210', 'third attempt pw');
+    const waiting = (await accounts.listApprovals(a)).resets.find((r) => r.status === 'pending');
+    await accounts.decidePasswordReset(a, waiting.request_id, false, { userId: String(boss), name: 'Boss' });
+    assert.equal(await accounts.login('9876543210', 'third attempt pw'), null);
+    assert.equal((await accounts.login('9876543210', 'a different new one')).status, 'active');
+    assert.equal(await accounts.resetRequestStatus('9876543210', 'third attempt pw'), 'rejected');
+    await assert.rejects(accounts.decidePasswordReset(a, 999999, true, {}), /not found/);
+  } finally { await storage.drop(); }
+});
+
+test('password reset requests are limited to their own organisation, cannot be self-approved, and need an active account', opts, async () => {
+  const { storage, accounts } = await setup();
+  try {
+    const a = await accounts.createSchool({ name: 'School A' });
+    const b = await accounts.createSchool({ name: 'School B' });
+    const boss = await accounts.createUser({ schoolId: a, email: 'boss@a.test', password: 'long enough pw', name: 'Boss' });
+    await accounts.createUser({ schoolId: b, email: 'boss@b.test', password: 'long enough pw', name: 'Other' });
+    const mate = await accounts.createUser({ schoolId: a, email: 'mate@a.test', password: 'long enough pw', name: 'Mate', role: 'management' });
+    const code = await accounts.getJoinCode(a);
+    const pendingDriver = await accounts.register({ code, name: 'Ravi', phone: '9876500002', password: 'long enough pw', role: 'driver' });
+
+    // an account that is not approved yet (or is disabled) cannot ask for a reset
+    assert.deepEqual(await accounts.requestPasswordReset('9876500002', 'my new password'), { requested: false });
+    await accounts.updateUser(a, mate, { active: false });
+    assert.deepEqual(await accounts.requestPasswordReset('mate@a.test', 'my new password'), { requested: false });
+    await accounts.updateUser(a, mate, { active: true });
+
+    // a manager's own request cannot be decided by themselves
+    assert.deepEqual(await accounts.requestPasswordReset('boss@a.test', 'my new password'), { requested: true });
+    const req = (await accounts.listApprovals(a)).resets[0];
+    await assert.rejects(accounts.decidePasswordReset(a, req.request_id, true, { userId: String(boss) }), /cannot decide your own request/);
+    // ...another manager can, and the other organisation cannot see or decide it
+    assert.deepEqual((await accounts.listApprovals(b)).resets, []);
+    await assert.rejects(accounts.decidePasswordReset(b, req.request_id, true, {}), /not found/);
+    await accounts.decidePasswordReset(a, req.request_id, true, { userId: String(mate), name: 'Mate' });
+    assert.equal((await accounts.login('boss@a.test', 'my new password')).status, 'active');
+    assert.equal(pendingDriver.approved, false);
+  } finally { await storage.drop(); }
+});
+
+test('new accounts are approved or rejected on the approvals page; a driver needs a bus', opts, async () => {
+  const { storage, accounts } = await setup();
+  try {
+    const a = await accounts.createSchool({ name: 'School A' });
+    const b = await accounts.createSchool({ name: 'School B' });
+    await accounts.createUser({ schoolId: a, email: 'boss@a.test', password: 'long enough pw', name: 'Boss' });
+    const code = await accounts.getJoinCode(a);
+    const driver = await accounts.register({ code, name: 'Ravi', phone: '9876500002', password: 'long enough pw', role: 'driver' });
+    const manager = await accounts.register({ code, name: 'New Manager', email: 'nm@a.test', password: 'long enough pw', role: 'management' });
+    await accounts.register({ code, name: 'Asha', phone: '9876500003', password: 'long enough pw', role: 'staff' }); // active at once: not in the list
+
+    let list = await accounts.listApprovals(a);
+    assert.deepEqual(list.accounts.map((x) => [x.name, x.role, x.status]), [['Ravi', 'driver', 'pending'], ['New Manager', 'management', 'pending']]);
+    assert.equal(list.pending, 2);
+
+    // a driver needs a bus
+    await assert.rejects(accounts.approveAccount(a, driver.user_id), /Choose the bus/);
+    await accounts.approveAccount(a, driver.user_id, { busNo: '01' });
+    const d = await accounts.login('9876500002', 'long enough pw');
+    assert.deepEqual([d.status, d.role, d.bus_no], ['active', 'driver', '01']);
+    await assert.rejects(accounts.approveAccount(a, driver.user_id), /already approved/);
+
+    // reject: they cannot log in, and are told so; it stays listed so management can change their mind
+    await accounts.rejectAccount(a, manager.user_id);
+    assert.equal((await accounts.login('nm@a.test', 'long enough pw')).status, 'rejected');
+    list = await accounts.listApprovals(a);
+    assert.deepEqual(list.accounts.map((x) => [x.name, x.status]), [['New Manager', 'rejected']]);
+    assert.equal(list.pending, 0);
+    assert.equal((await accounts.listSchoolUsers(a)).find((u) => u.name === 'New Manager').status, 'rejected');
+    await accounts.approveAccount(a, manager.user_id); // approving a rejected one clears the rejection
+    assert.equal((await accounts.login('nm@a.test', 'long enough pw')).status, 'active');
+    assert.equal((await accounts.listApprovals(a)).accounts.length, 0);
+
+    // an approved account cannot be rejected here, and other organisations' accounts cannot be touched
+    await assert.rejects(accounts.rejectAccount(a, driver.user_id), /already approved/);
+    await assert.rejects(accounts.approveAccount(b, driver.user_id), /not found/);
+    await assert.rejects(accounts.rejectAccount(b, driver.user_id), /not found/);
   } finally { await storage.drop(); }
 });

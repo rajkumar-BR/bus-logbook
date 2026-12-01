@@ -62,7 +62,23 @@ node --env-file=.env scripts/import-timetable.js school-001 --commit   # load it
 
 It reads `data/Bus documents/BUS DETAILS WITH TIMINGS (2).xlsx` (or `--file "path.xlsx"`), turns times like `7.40 AM` into `07:40`, starts a new trip after each SCHOOL stop, and takes the trip km from the km columns. A bus that already has a timetable is skipped, so it is safe to run twice.
 
-Other admin commands: `create-user`, `disable-user`, `enable-user`. Passwords are stored as scrypt hashes and sessions live in the database for 24 hours.
+**Users, roles and access.** Everyone logs in with a phone number or an email and a password. There are three roles:
+
+| Role | Can do | Cannot |
+|---|---|---|
+| **Management** | Everything: all pages, edit and delete, Reports, Charts, Change log, Import, and the **Users** page | |
+| **Staff** | Look at buses and timetables; add bills, bus days, expenses, fuel, fees, tyres and outpasses | Edit or delete; Fleet page, Reports, Charts, Change log, Import, Users; a bus page shows no service history |
+| **Driver** | Only the bus linked to the account: its timetable, adding fuel records and recording bus days | Everything else |
+
+People make their own account on the **Create your account** page (`/join.html`, linked from the login page) with the **organisation code** that management sees on the Users page. Staff can log in at once. Drivers and new managers wait until a manager approves them on the Users page; a driver also needs a bus linked there. Management can also edit a user's name, role and bus, disable or delete an account, and set a new password. The organisation always keeps at least one active manager. **Forgot password:** on the login page, "Forgot your password?" asks for the same phone number or email and a new password. That request needs a manager's approval before the new password works (until then the old one still works, and the login page says the request is waiting). Management decides every waiting request on the **Approvals** page: new driver and manager accounts (approve, with the bus for a driver, or reject) and password resets (approve or reject), with a count on its sidebar item. A manager cannot decide their own reset; another manager does, or use `scripts/admin.js set-password`. Logins made before roles existed are management. The first manager is made with the admin script:
+
+```
+node --env-file=.env scripts/admin.js create-user school-001 manager@example.com --role management
+node --env-file=.env scripts/admin.js create-user school-001 9876543210 --role staff --name "Asha"
+node --env-file=.env scripts/admin.js set-role someone@example.com staff
+```
+
+Other admin commands: `create-user`, `set-role`, `disable-user`, `enable-user`. Passwords are stored as scrypt hashes and sessions live in the database for 24 hours.
 
 ## Working with records
 

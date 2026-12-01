@@ -12,6 +12,7 @@ import { createService } from './src/service.js';
 import { createAccounts } from './src/accounts.js';
 import { contentTypeFor, isSafeLink } from './src/storage/files.js';
 import { createBillReader, UserError } from './src/ai.js';
+import { mayCall, isManagement, ACCESS, ROLES, ROLE_LABELS } from './src/permissions.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT) || 3000;
@@ -107,7 +108,34 @@ app.get('/healthz', async (req, res) => {
 
 // What the login and signup pages may show. Nothing secret.
 app.get('/api/public-config', (req, res) => {
-  res.json({ signup: SIGNUP_ENABLED, needsCode: SIGNUP_ENABLED && Boolean(SIGNUP_CODE) });
+  res.json({ signup: SIGNUP_ENABLED, needsCode: SIGNUP_ENABLED && Boolean(SIGNUP_CODE), join: true });
+});
+
+// People make their own account in an organisation by entering its code. Staff can log in at once;
+// drivers and managers wait for a manager to approve them on the Users page.
+const JOINS_PER_HOUR = 10;
+const joins = new Map(); // ip -> times of recent joins
+app.post('/api/join', async (req, res, next) => {
+  try {
+    const codeKey = `${req.ip}|join-code`;
+    if (loginBlocked(codeKey)) return res.status(429).json({ error: 'Too many wrong codes. Try again in 15 minutes.' });
+    const recent = (joins.get(req.ip) || []).filter((at) => Date.now() - at < 3600000);
+    if (recent.length >= JOINS_PER_HOUR) return res.status(429).json({ error: 'Too many accounts were created from this connection. Try again in an hour.' });
+    let user;
+    try {
+      user = await accounts.register({ code: req.body?.code, name: req.body?.name, email: req.body?.email, phone: req.body?.phone, password: req.body?.password, role: req.body?.role });
+    } catch (err) {
+      if (err instanceof UserError && err.status === 403) loginFailed(codeKey); // a wrong code counts as a failed try
+      throw err;
+    }
+    joins.set(req.ip, [...recent, Date.now()]);
+    if (!user.approved) return res.status(201).json({ ok: true, approved: false, role: user.role });
+    const token = await accounts.createSession(user.user_id);
+    res.setHeader('Set-Cookie', sessionCookie(req, token, 86400));
+    return res.status(201).json({ ok: true, approved: true, role: user.role });
+  } catch (err) {
+    return next(err);
+  }
 });
 
 app.post('/api/signup', async (req, res, next) => {
@@ -132,21 +160,47 @@ app.post('/api/signup', async (req, res, next) => {
   }
 });
 
+// Forgot the password: ask for a new one with the same phone number or email. A manager has to approve it before it works.
+// The answer is the same whether or not the account exists.
+const RESETS_PER_HOUR = 10;
+const resetAsks = new Map(); // ip -> times of recent requests
+app.post('/api/forgot-password', async (req, res, next) => {
+  try {
+    const recent = (resetAsks.get(req.ip) || []).filter((at) => Date.now() - at < 3600000);
+    if (recent.length >= RESETS_PER_HOUR) return res.status(429).json({ error: 'Too many requests from this connection. Try again in an hour.' });
+    const identifier = String(req.body?.identifier ?? '').trim();
+    if (!identifier) return res.status(400).json({ error: 'Enter your phone number or email.' });
+    resetAsks.set(req.ip, [...recent, Date.now()]);
+    await accounts.requestPasswordReset(identifier, String(req.body?.password ?? ''));
+    return res.json({ ok: true, message: 'If that phone number or email has an account, a request was sent to management. Once a manager approves it, log in with the new password.' });
+  } catch (err) {
+    return next(err);
+  }
+});
+
 app.post('/api/login', async (req, res, next) => {
   try {
-    const email = String(req.body?.email || '').trim().toLowerCase();
+    const identifier = String(req.body?.identifier ?? req.body?.email ?? '').trim(); // a phone number or an email
     const password = String(req.body?.password || '');
-    const key = `${req.ip}|${email}`;
+    const key = `${req.ip}|${identifier.toLowerCase()}`;
     if (loginBlocked(key)) return res.status(429).json({ error: 'Too many failed attempts. Try again in 15 minutes.' });
-    const user = await accounts.login(email, password);
+    const user = await accounts.login(identifier, password);
     if (!user) {
+      // the password they asked for in a "forgot password" request is recognised, so they are told where it stands
+      const reset = await accounts.resetRequestStatus(identifier, password);
+      if (reset === 'pending') return res.status(403).json({ error: 'Your new password is waiting for approval by management. Until then, log in with your old password.' });
+      if (reset === 'rejected') return res.status(403).json({ error: 'Management did not approve the password change. Log in with your old password, or ask management for help.' });
       loginFailed(key);
-      return res.status(401).json({ error: 'Wrong email or password.' });
+      return res.status(401).json({ error: 'Wrong phone number, email or password.' });
     }
     failedLogins.delete(key);
+    // the password was right, so it is fine to say why they cannot come in yet
+    if (user.status === 'rejected') return res.status(403).json({ error: 'Management did not approve this account. Please contact management.' });
+    if (user.status === 'pending') return res.status(403).json({ error: 'Your account is waiting for approval by management. You can log in after it is approved.' });
+    if (user.status === 'disabled') return res.status(403).json({ error: 'This account has been disabled. Please contact management.' });
     const token = await accounts.createSession(user.user_id);
     res.setHeader('Set-Cookie', sessionCookie(req, token, 86400));
-    return res.json({ ok: true, email: user.email });
+    return res.json({ ok: true, identifier: user.identifier, role: user.role });
   } catch (err) {
     return next(err);
   }
@@ -166,7 +220,7 @@ const WAITING_PATHS = ['/pending.html', '/pending.js', '/api/account'];
 
 app.use(async (req, res, next) => {
   try {
-    const publicPaths = ['/healthz', '/login.html', '/login.js', '/signup.html', '/signup.js', '/api/login', '/api/logout', '/api/signup', '/api/public-config'];
+    const publicPaths = ['/healthz', '/login.html', '/login.js', '/signup.html', '/signup.js', '/join.html', '/join.js', '/forgot.html', '/forgot.js', '/api/login', '/api/logout', '/api/signup', '/api/join', '/api/forgot-password', '/api/public-config'];
     if (publicPaths.includes(req.path)) return next();
     req.user = await currentUser(req);
     if (!req.user) {
@@ -185,8 +239,13 @@ app.use(async (req, res, next) => {
       return res.redirect('/pending.html');
     }
     if (req.path === '/pending.html') return res.redirect('/');
+    // what this login may do: management everything, staff add data, drivers their own bus (see src/permissions.js)
+    if (!mayCall(req.user, req.method, req.path)) {
+      if (req.path.startsWith('/api/')) return res.status(403).json({ error: 'Your login does not have access to this. Ask management if you need it.' });
+      return res.status(403).send('Not available.');
+    }
     // every request gets a service that can only see its own organisation's data
-    req.service = createService(storage.forSchool(req.user.school_id), { readBill, user: req.user.email });
+    req.service = createService(storage.forSchool(req.user.school_id), { readBill, user: req.user.identifier });
     return next();
   } catch (err) {
     return next(err);
@@ -202,7 +261,13 @@ const filesFrom = (req) => ({ bill: req.files?.bill?.[0], photos: req.files?.pho
 app.get('/api/account', wrap(async (req) => {
   const [org] = await storage.forSchool(req.user.school_id).read('Schools');
   return {
-    email: req.user.email,
+    email: req.user.email || '',
+    phone: req.user.phone || '',
+    identifier: req.user.identifier,
+    name: req.user.name || '',
+    role: req.user.role,
+    bus_no: req.user.bus_no || '',
+    pending_approvals: isManagement(req.user.role) ? await accounts.countApprovals(req.user.school_id) : 0, // for the badge on the Approvals page
     organisation: org?.school_name || '',
     status: req.user.org_status,
     paymentUrl: PAYMENT_URL,
@@ -210,11 +275,81 @@ app.get('/api/account', wrap(async (req) => {
     supportEmail: SUPPORT_EMAIL,
   };
 }));
-app.get('/api/lists', wrap((req) => req.service.getLists()));
+// ---------- Users (management only: the permission check refuses everyone else)
+const userIdOf = (req) => {
+  const id = String(req.params.id || '');
+  if (!/^\d{1,18}$/.test(id)) throw new UserError('That user was not found.', 404);
+  return id;
+};
+const notSelf = (req, what) => {
+  if (userIdOf(req) === String(req.user.user_id)) throw new UserError(`You cannot ${what} your own account. Ask another manager.`);
+};
+app.get('/api/users', wrap(async (req) => {
+  const school = req.user.school_id;
+  const buses = (await req.service.listBuses()).filter((b) => b.active !== false).map((b) => ({ bus_no: b.bus_no, route: b.route || '' }));
+  return {
+    users: await accounts.listSchoolUsers(school),
+    join_code: await accounts.getJoinCode(school),
+    roles: ROLES.map((role) => ({ role, label: ROLE_LABELS[role], ...ACCESS[role] })),
+    buses,
+    me: String(req.user.user_id),
+  };
+}));
+app.put('/api/users/:id', wrap(async (req) => {
+  const body = req.body || {};
+  const changes = {};
+  for (const k of ['name', 'role', 'bus_no', 'active', 'approved']) if (k in body) changes[k] = body[k];
+  if ('role' in changes || ('active' in changes && !changes.active)) notSelf(req, 'change the role of or disable');
+  if (changes.bus_no) {
+    const buses = await req.service.listBuses();
+    if (!buses.some((b) => b.bus_no === String(changes.bus_no) && b.active !== false)) throw new UserError('Choose an active bus.');
+  }
+  return accounts.updateUser(req.user.school_id, userIdOf(req), changes);
+}));
+app.post('/api/users/:id/approve', wrap((req) => accounts.updateUser(req.user.school_id, userIdOf(req), { approved: true })));
+app.post('/api/users/:id/reset-password', wrap(async (req) => {
+  await accounts.resetUserPassword(req.user.school_id, userIdOf(req), String(req.body?.password ?? ''));
+  return { ok: true };
+}));
+app.delete('/api/users/:id', wrap(async (req) => {
+  notSelf(req, 'delete');
+  await accounts.removeUser(req.user.school_id, userIdOf(req));
+  return { removed: 1 };
+}));
+// ---------- Approvals (management): new accounts and password resets waiting for a decision
+const idOf = (req, name = 'id') => {
+  const id = String(req.params[name] || '');
+  if (!/^\d{1,18}$/.test(id)) throw new UserError('That request was not found.', 404);
+  return id;
+};
+app.get('/api/approvals', wrap(async (req) => ({
+  ...(await accounts.listApprovals(req.user.school_id)),
+  buses: (await req.service.listBuses()).filter((b) => b.active !== false).map((b) => ({ bus_no: b.bus_no, route: b.route || '' })),
+  me: String(req.user.user_id),
+})));
+app.post('/api/approvals/accounts/:id/approve', wrap(async (req) => {
+  const bus = String(req.body?.bus_no ?? '').trim();
+  if (bus && !(await req.service.listBuses()).some((b) => b.bus_no === bus && b.active !== false)) throw new UserError('Choose an active bus.');
+  await accounts.approveAccount(req.user.school_id, idOf(req), { busNo: bus });
+  return { ok: true };
+}));
+app.post('/api/approvals/accounts/:id/reject', wrap(async (req) => { await accounts.rejectAccount(req.user.school_id, idOf(req)); return { ok: true }; }));
+app.post('/api/approvals/resets/:id/approve', wrap(async (req) => { await accounts.decidePasswordReset(req.user.school_id, idOf(req), true, { userId: req.user.user_id, name: req.user.name || req.user.identifier }); return { ok: true }; }));
+app.post('/api/approvals/resets/:id/reject', wrap(async (req) => { await accounts.decidePasswordReset(req.user.school_id, idOf(req), false, { userId: req.user.user_id, name: req.user.name || req.user.identifier }); return { ok: true }; }));
+app.post('/api/join-code/regenerate', wrap(async (req) => ({ join_code: await accounts.regenerateJoinCode(req.user.school_id) })));
+
+// A driver sees only the bus linked to their account.
+const isDriver = (req) => req.user.role === 'driver';
+const onlyOwnBus = (req, rows) => (isDriver(req) ? rows.filter((b) => b.bus_no === req.user.bus_no) : rows);
+app.get('/api/lists', wrap(async (req) => {
+  const lists = await req.service.getLists();
+  return isDriver(req) ? { ...lists, buses: onlyOwnBus(req, lists.buses) } : lists;
+}));
 app.get('/api/fleet', wrap((req) => req.service.getFleet()));
-app.get('/api/buses', wrap((req) => req.service.listBuses()));
+app.get('/api/buses', wrap(async (req) => onlyOwnBus(req, await req.service.listBuses())));
 app.post('/api/buses', wrap((req) => req.service.addBus(req.body)));
-app.get('/api/buses/:busNo', wrap((req) => req.service.getBus(req.params.busNo)));
+// Management gets the bus page with its service history; staff and drivers get the bus without it.
+app.get('/api/buses/:busNo', wrap((req) => (isManagement(req.user.role) ? req.service.getBus(req.params.busNo) : req.service.getBusBasic(req.params.busNo))));
 app.post('/api/buses/:busNo/documents', upload.single('file'), wrap((req) => req.service.addBusDocument(req.params.busNo, req.body || {}, req.file || null)));
 app.post('/api/buses/:busNo/documents/remove', wrap((req) => req.service.removeBusDocument(req.params.busNo, req.body || {})));
 app.put('/api/buses/:busNo', wrap((req) => req.service.updateBus(req.params.busNo, req.body || {})));
@@ -240,7 +375,11 @@ app.delete('/api/buses/:busNo/trips/:tripNo', wrap((req) => req.service.removeTr
 app.put('/api/stops/:stopId', wrap((req) => req.service.updateStop(req.params.stopId, req.body || {})));
 app.delete('/api/stops/:stopId', wrap((req) => req.service.removeStop(req.params.stopId)));
 app.put('/api/routes/:routeId/times', wrap((req) => req.service.setTripTimes(req.params.routeId, req.body || {})));
-app.get('/api/trip-plans', wrap((req) => req.service.getTripPlans(String(req.query.bus_no || ''), String(req.query.date || ''))));
+app.get('/api/trip-plans', wrap((req) => {
+  const bus = String(req.query.bus_no || '');
+  if (isDriver(req) && bus !== req.user.bus_no) throw new UserError('You can only see your own bus.', 403);
+  return req.service.getTripPlans(bus, String(req.query.date || ''));
+}));
 app.put('/api/trips/:tripId', wrap((req) => req.service.updateTrip(req.params.tripId, req.body || {})));
 app.get('/api/tyres', wrap((req) => req.service.getTyres()));
 app.post('/api/tyres', wrap((req) => req.service.addTyres(req.body || {})));
@@ -253,7 +392,12 @@ app.get('/api/reports/daily', wrap((req) => req.service.getDailyReport(String(re
 app.get('/api/reports/fuel', wrap((req) => req.service.getFuelReport(String(req.query.start_date || ''), String(req.query.end_date || ''), String(req.query.bus_no || ''))));
 app.get('/api/reports/monthly-expenses', wrap((req) => req.service.getMonthlyExpenses(String(req.query.year || ''))));
 app.get('/api/reports/expense-detail', wrap((req) => req.service.getExpenseDetail(String(req.query.bus_no || ''), String(req.query.start_date || ''), String(req.query.end_date || ''))));
-app.post('/api/reports/daily', tripPhotos, wrap((req) => req.service.saveDailyReport(JSON.parse(req.body.report || '{}'), req.files || [])));
+app.post('/api/reports/daily', tripPhotos, wrap((req) => {
+  let report;
+  try { report = JSON.parse(req.body.report || '{}'); } catch { throw new UserError('The form data could not be read. Reload the page and try again.'); }
+  if (isDriver(req) && String(report.bus_no || '') !== req.user.bus_no) throw new UserError('You can only record bus days for your own bus.', 403);
+  return req.service.saveDailyReport(report, req.files || []);
+}));
 app.post('/api/reports/expense', wrap((req) => req.service.saveExpense(req.body || {})));
 app.get('/api/import/template', async (req, res, next) => {
   try {

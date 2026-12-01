@@ -8,13 +8,13 @@ const showError = (msg) => {
 
 form.addEventListener('submit', async (event) => {
   event.preventDefault();
-  const email = document.getElementById('email').value.trim();
+  const identifier = document.getElementById('identifier').value.trim();
   const password = document.getElementById('password').value;
   try {
     const res = await fetch('/api/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email, password }),
+      body: JSON.stringify({ identifier, password }),
       credentials: 'same-origin',
     });
     const body = await res.json().catch(() => ({}));

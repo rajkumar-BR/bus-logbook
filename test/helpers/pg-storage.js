@@ -15,6 +15,7 @@ export async function freshStorage() {
   const storage = createPostgresStorage({ DATABASE_URL: url, DB_SCHEMA: schema, DATA_DIR: dataDir });
   await storage.init();
   storage.dataDir = dataDir;
+  storage.schemaName = schema;
   storage.drop = async () => { await storage.pool.query(`DROP SCHEMA "${schema}" CASCADE`); await storage.close(); };
   return storage;
 }

@@ -21,15 +21,17 @@
 <body>
   <div class="card">
     <h1>Bus Logbook</h1>
-    <p>Log in to your account</p>
+    <p>Log in with your phone number or email</p>
     <div id="error" class="error"></div>
     <form id="loginForm">
-      <label for="email">Email</label>
-      <input id="email" name="email" type="email" required placeholder="you@organisation.org">
+      <label for="identifier">Phone number or email</label>
+      <input id="identifier" name="identifier" type="text" required autocomplete="username" placeholder="98765 43210 or you@organisation.org">
       <label for="password">Password</label>
       <input id="password" name="password" type="password" required placeholder="Enter password">
       <button type="submit">Log in</button>
     </form>
+    <p style="margin:14px 0 0;text-align:center;font-size:.95rem;"><a href="/forgot.html">Forgot your password?</a></p>
+    <p style="margin:12px 0 0;text-align:center;font-size:.95rem;">Work here? <a href="/join.html">Create your own account</a></p>
     <p id="signupLine" hidden style="margin:16px 0 0;text-align:center;font-size:.95rem;">New organisation? <a href="/signup.html">Create your account</a></p>
   </div>
   <script src="/login.js"></script>

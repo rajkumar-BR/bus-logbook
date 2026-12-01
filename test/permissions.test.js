@@ -1,0 +1,82 @@
+// Who may call what: management, staff and drivers.
+
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mayCall, normaliseRole, isManagement, needsApproval, ROLES } from '../src/permissions.js';
+
+const manager = { role: 'management' };
+const staff = { role: 'staff' };
+const driver = { role: 'driver', bus_no: '01' };
+const unlinkedDriver = { role: 'driver', bus_no: '' };
+
+test('roles: a login without a role is management, an unknown one gets the least access', () => {
+  assert.deepEqual(ROLES, ['management', 'staff', 'driver']);
+  assert.equal(normaliseRole(undefined), 'management');
+  assert.equal(normaliseRole(''), 'management');
+  assert.equal(normaliseRole('staff'), 'staff');
+  assert.equal(normaliseRole('driver'), 'driver');
+  assert.equal(normaliseRole('owner'), 'driver');
+  assert.equal(isManagement(null), true);
+  assert.equal(isManagement('staff'), false);
+});
+
+test('staff are active at once; drivers and managers need approval', () => {
+  assert.deepEqual(ROLES.map((r) => [r, needsApproval(r)]), [['management', true], ['staff', false], ['driver', true]]);
+});
+
+test('management may do everything', () => {
+  for (const [m, p] of [['GET', '/api/fleet'], ['GET', '/api/reports/daily'], ['PUT', '/api/buses/01'], ['POST', '/api/entries/E1/void'], ['POST', '/api/import'], ['GET', '/api/changelog'], ['GET', '/api/users'], ['DELETE', '/api/users/3'], ['GET', '/api/approvals'], ['POST', '/api/approvals/resets/3/approve'], ['GET', '/']]) {
+    assert.equal(mayCall(manager, m, p), true, `${m} ${p}`);
+  }
+});
+
+test('staff add data and look at buses and timetables', () => {
+  for (const [m, p] of [
+    ['GET', '/api/lists'], ['GET', '/api/account'], ['GET', '/api/buses'], ['GET', '/api/buses/01'], ['GET', '/api/buses/02/timetable'], ['GET', '/api/buses/02/fuel'], ['GET', '/api/buses/02/fees'],
+    ['GET', '/api/trip-plans'], ['GET', '/api/tyres'], ['GET', '/api/outpasses'], ['GET', '/'], ['GET', '/files/schools/s/bill.pdf'],
+    ['POST', '/api/entries'], ['POST', '/api/check-repeat'], ['POST', '/api/bills/read'], ['POST', '/api/reports/daily'], ['POST', '/api/reports/expense'],
+    ['POST', '/api/tyres'], ['POST', '/api/tyres/move'], ['POST', '/api/tyres/retread-return'], ['POST', '/api/buses/02/fuel'], ['POST', '/api/buses/02/fees'],
+    ['POST', '/api/outpasses'], ['POST', '/api/outpasses/O-1/return'],
+  ]) assert.equal(mayCall(staff, m, p), true, `${m} ${p}`);
+});
+
+test('staff cannot see the fleet, reports, charts, change log, import or users, and cannot edit or delete', () => {
+  for (const [m, p] of [
+    ['GET', '/api/fleet'], ['GET', '/api/reports/daily'], ['GET', '/api/reports/monthly-expenses'], ['GET', '/api/reports/fuel'], ['GET', '/api/reports/expense-detail'],
+    ['GET', '/api/repeats'], ['GET', '/api/changelog'], ['GET', '/api/import/template'], ['GET', '/api/users'], ['GET', '/api/entries/E1'],
+    ['PUT', '/api/buses/01'], ['PUT', '/api/trips/T1'], ['PUT', '/api/routes/R1/times'], ['PUT', '/api/tyres/T1/costs'], ['PUT', '/api/stops/S1'], ['PUT', '/api/fuel/F1'], ['PUT', '/api/fees/E1'], ['PUT', '/api/outpasses/O1'],
+    ['POST', '/api/entries/E1/void'], ['POST', '/api/entries/E1/correct'], ['POST', '/api/buses'], ['POST', '/api/buses/01/documents'], ['POST', '/api/buses/01/documents/remove'], ['POST', '/api/import'],
+    ['POST', '/api/buses/01/stops'], ['POST', '/api/diesel-prices'], ['POST', '/api/users/3/approve'], ['POST', '/api/join-code/regenerate'], ['GET', '/api/approvals'], ['POST', '/api/approvals/accounts/3/approve'], ['POST', '/api/approvals/accounts/3/reject'], ['POST', '/api/approvals/resets/3/approve'], ['POST', '/api/approvals/resets/3/reject'],
+    ['DELETE', '/api/stops/S1'], ['DELETE', '/api/fuel/F1'], ['DELETE', '/api/fees/E1'], ['DELETE', '/api/outpasses/O1'], ['DELETE', '/api/users/3'], ['DELETE', '/api/buses/01/trips/1'],
+  ]) assert.equal(mayCall(staff, m, p), false, `${m} ${p}`);
+});
+
+test('a driver reaches only their own bus: its timetable and fuel, adding fuel and recording bus days', () => {
+  for (const [m, p] of [
+    ['GET', '/api/lists'], ['GET', '/api/account'], ['GET', '/api/buses'], ['GET', '/api/trip-plans'], ['GET', '/api/buses/01'], ['GET', '/api/buses/01/timetable'], ['GET', '/api/buses/01/fuel'],
+    ['POST', '/api/buses/01/fuel'], ['POST', '/api/reports/daily'], ['GET', '/'], ['GET', '/app.js'],
+  ]) assert.equal(mayCall(driver, m, p), true, `${m} ${p}`);
+  for (const [m, p] of [
+    ['GET', '/api/buses/02'], ['GET', '/api/buses/02/timetable'], ['GET', '/api/buses/02/fuel'], ['POST', '/api/buses/02/fuel'], // another bus
+    ['GET', '/api/buses/01/fees'], ['POST', '/api/buses/01/fees'], // fees are not for drivers
+    ['GET', '/api/fleet'], ['GET', '/api/tyres'], ['GET', '/api/outpasses'], ['GET', '/api/reports/daily'], ['GET', '/api/changelog'], ['GET', '/api/users'], ['GET', '/api/approvals'], ['POST', '/api/approvals/resets/3/approve'],
+    ['POST', '/api/entries'], ['POST', '/api/reports/expense'], ['POST', '/api/tyres'], ['POST', '/api/outpasses'], ['POST', '/api/buses/01/stops'],
+    ['PUT', '/api/buses/01'], ['PUT', '/api/fuel/F1'], ['DELETE', '/api/fuel/F1'], ['GET', '/files/schools/s/bill.pdf'],
+  ]) assert.equal(mayCall(driver, m, p), false, `${m} ${p}`);
+});
+
+test('a driver with no bus linked reaches no bus at all', () => {
+  assert.equal(mayCall(unlinkedDriver, 'GET', '/api/buses/01'), false);
+  assert.equal(mayCall(unlinkedDriver, 'POST', '/api/buses/01/fuel'), false);
+  assert.equal(mayCall(unlinkedDriver, 'GET', '/api/lists'), true); // the page can still load and explain
+  assert.equal(mayCall({ role: 'driver' }, 'GET', '/api/buses/01/timetable'), false);
+});
+
+test('bus numbers in a path are compared exactly, even when written with escapes', () => {
+  assert.equal(mayCall({ role: 'driver', bus_no: '11A' }, 'GET', '/api/buses/11A/fuel'), true);
+  assert.equal(mayCall({ role: 'driver', bus_no: '11A' }, 'GET', '/api/buses/11/fuel'), false);
+  assert.equal(mayCall({ role: 'driver', bus_no: '1' }, 'GET', '/api/buses/01'), false);
+  assert.equal(mayCall({ role: 'driver', bus_no: 'A B' }, 'GET', '/api/buses/A%20B'), true);
+  assert.equal(mayCall(driver, 'GET', '/api/buses/01/../02'), false);
+  assert.equal(mayCall(driver, 'GET', '/api/buses/01/fuel/extra'), false);
+});

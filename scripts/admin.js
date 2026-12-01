@@ -2,7 +2,9 @@
 //   node --env-file=.env scripts/admin.js <command> [options]
 //
 //   create-org "Little Flower School" [--short LFS] [--region Kerala] [--id school-001]   (create-school also works)
-//   create-user <org-id> <email> [--name "Office"]       asks for the password
+//   create-user <org-id> <email-or-phone> [--name "Office"] [--role management|staff|driver] [--bus 01]   asks for the password
+//                                                         (default role: management; created users are approved and can log in at once)
+//   set-role <email-or-phone> management|staff|driver
 //   approve <org-id>                                      switch on an organisation that signed up and paid
 //   suspend <org-id>                                      block an organisation (its users can still log in to see why)
 //   set-password <email>                                  asks for the new password; signs the user out everywhere
@@ -22,7 +24,7 @@ for (let i = 0; i < rest.length; i++) {
 }
 
 const usage = () => {
-  console.error('Commands: create-org, create-user, approve, suspend, set-password, disable-user, enable-user, list.\nSee the top of scripts/admin.js.');
+  console.error('Commands: create-org, create-user, set-role, approve, suspend, set-password, disable-user, enable-user, list.\nSee the top of scripts/admin.js.');
   process.exit(1);
 };
 
@@ -63,10 +65,17 @@ try {
     const id = await accounts.createSchool({ name: positional[0], shortName: flags.short, region: flags.region, id: flags.id });
     console.log(`Created ${id}. Next: node --env-file=.env scripts/admin.js create-user ${id} <email>`);
   } else if (command === 'create-user') {
-    const [schoolId, email] = positional;
-    if (!schoolId || !email) usage();
-    await accounts.createUser({ schoolId, email, name: flags.name, password: await newPassword() });
-    console.log(`User ${email.toLowerCase()} can now sign in and see ${schoolId}.`);
+    const [schoolId, who] = positional; // an email address, or a phone number
+    if (!schoolId || !who) usage();
+    const role = flags.role || 'management';
+    const isEmail = who.includes('@');
+    await accounts.createUser({ schoolId, email: isEmail ? who : '', phone: isEmail ? '' : who, name: flags.name, role, busNo: flags.bus, password: await newPassword() });
+    console.log(`${isEmail ? who.toLowerCase() : who} (${role}) can now sign in and see ${schoolId}.`);
+  } else if (command === 'set-role') {
+    const [who, role] = positional;
+    if (!who || !role) usage();
+    await accounts.setRole(who, role);
+    console.log(`${who} is now ${role}.`);
   } else if (command === 'set-password') {
     if (!positional[0]) usage();
     await accounts.setPassword(positional[0], await newPassword());
@@ -87,7 +96,7 @@ try {
       const status = orgStatus(s.status);
       const tag = status === 'pending' ? '   <-- WAITING FOR APPROVAL' : status === 'suspended' ? '   (suspended)' : '';
       console.log(`${s.school_id}  ${s.school_name}${s.created_at ? `  [signed up ${s.created_at}]` : ''}${tag}`);
-      for (const u of users.filter((x) => x.school_id === s.school_id)) console.log(`    ${u.email}${u.active ? '' : '  (disabled)'}`);
+      for (const u of users.filter((x) => x.school_id === s.school_id)) console.log(`    ${[u.email, u.phone].filter(Boolean).join(' / ')}  [${u.role || 'management'}${u.bus_no ? `, bus ${u.bus_no}` : ''}]${u.approved === false ? '  (waiting for approval)' : ''}${u.active ? '' : '  (disabled)'}${u.name ? `  ${u.name}` : ''}`);
     }
   } else {
     usage();

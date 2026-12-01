@@ -69,13 +69,25 @@ const reportTabs = (active) => `<nav class="rtabs" aria-label="Reports">${[['mon
 
 // ---------- router
 
-const views = { fleet: viewFleet, outpasses: viewOutpasses, outpassprint: viewOutpassPrint, timetable: viewTimetable, charts: viewCharts, monthlyyearlyreport: viewMonthlyYearlyReport, fuelreport: viewFuelReport, expensedetail: viewExpenseDetail, incomereport: viewMonthlyYearlyReport, latereport: viewLateReport, bus: viewBus, repeats: viewRepeats, new: viewNew, correct: viewCorrect, buses: viewBuses, import: viewImport, editbus: viewEditBus, changelog: viewChangeLog, tyres: viewTyres, tyrereport: viewTyreReport, tyrebill: viewTyreBill };
-const NAV_FOR = { fleet: '#fleet', outpasses: '#outpasses', outpassprint: '#outpasses', timetable: '#timetable', charts: '#charts', monthlyyearlyreport: '#monthlyyearlyreport', fuelreport: '#monthlyyearlyreport', expensedetail: '#monthlyyearlyreport', incomereport: '#monthlyyearlyreport', latereport: '#monthlyyearlyreport', bus: '#fleet', repeats: '#monthlyyearlyreport', new: '#new', correct: '#new', buses: '#buses', import: '#import', editbus: '#fleet', changelog: '#changelog', tyres: '#tyres', tyrereport: '#monthlyyearlyreport', tyrebill: '#new' };
+const views = { approvals: viewApprovals, users: viewUsers, fleet: viewFleet, outpasses: viewOutpasses, outpassprint: viewOutpassPrint, timetable: viewTimetable, charts: viewCharts, monthlyyearlyreport: viewMonthlyYearlyReport, fuelreport: viewFuelReport, expensedetail: viewExpenseDetail, incomereport: viewMonthlyYearlyReport, latereport: viewLateReport, bus: viewBus, repeats: viewRepeats, new: viewNew, correct: viewCorrect, buses: viewBuses, import: viewImport, editbus: viewEditBus, changelog: viewChangeLog, tyres: viewTyres, tyrereport: viewTyreReport, tyrebill: viewTyreBill };
+const NAV_FOR = { approvals: '#approvals', users: '#users', fleet: '#fleet', outpasses: '#outpasses', outpassprint: '#outpasses', timetable: '#timetable', charts: '#charts', monthlyyearlyreport: '#monthlyyearlyreport', fuelreport: '#monthlyyearlyreport', expensedetail: '#monthlyyearlyreport', incomereport: '#monthlyyearlyreport', latereport: '#monthlyyearlyreport', bus: '#fleet', repeats: '#monthlyyearlyreport', new: '#new', correct: '#new', buses: '#buses', import: '#import', editbus: '#fleet', changelog: '#changelog', tyres: '#tyres', tyrereport: '#monthlyyearlyreport', tyrebill: '#new' };
+
+// Who is logged in. Management sees and edits everything; staff add data; a driver sees only their own bus (see src/permissions.js).
+// Until the account is known, assume the least access.
+let isManager = false;
+let userRole = 'driver';
+let userBus = '';
+const MANAGER_ONLY = new Set(['fleet', 'charts', 'monthlyyearlyreport', 'fuelreport', 'expensedetail', 'incomereport', 'latereport', 'repeats', 'tyrereport', 'changelog', 'import', 'correct', 'editbus', 'users', 'approvals']);
+const DRIVER_BLOCKED = new Set(['outpasses', 'outpassprint', 'tyres', 'tyrebill', 'new']);
+const pageAllowed = (name) => Boolean(views[name]) && (isManager || (!MANAGER_ONLY.has(name) && !(userRole === 'driver' && DRIVER_BLOCKED.has(name))));
 
 async function router() {
   const [name, arg] = location.hash.slice(1).split('/');
-  const view = views[name] ? name : 'fleet';
-  $$('.nav button').forEach((b) => b.toggleAttribute('aria-current', b.dataset.go === NAV_FOR[view]));
+  const home = isManager ? 'fleet' : 'buses';
+  const view = pageAllowed(name) ? name : home;
+  if (view !== name && name) history.replaceState(null, '', `#${home}`); // a page this login may not open sends it to its own home
+  const navTarget = view === 'bus' && !isManager ? '#buses' : NAV_FOR[view];
+  $$('.nav button').forEach((b) => b.toggleAttribute('aria-current', b.dataset.go === navTarget));
   $$('.nav button[aria-current]').forEach((b) => b.setAttribute('aria-current', 'page'));
   const thisNav = ++navId;
   $('#tip').hidden = true; // the page under the pointer is replaced, so its mouseleave never fires
@@ -97,12 +109,25 @@ async function showAccount() {
     const res = await fetch('/api/account', { credentials: 'same-origin' });
     if (!res.ok) return;
     const account = await res.json();
+    userRole = account.role || 'driver';
+    isManager = userRole === 'management';
+    userBus = account.bus_no || '';
+    document.body.classList.toggle('is-manager', isManager);
+    // the sidebar shows only the pages this login may open
+    $$('.nav button').forEach((b) => {
+      const name = (b.dataset.go || '').slice(1);
+      b.style.display = (name === 'users' || name === 'approvals' ? isManager : pageAllowed(name)) ? '' : 'none';
+    });
+    if (isManager) setApprovalBadge(account.pending_approvals || 0);
     $('.brand span').textContent = account.organisation || 'Transport office';
     if (account.organisation) document.title = `${account.organisation} · Bus Logbook`;
     const foot = $('#foot');
     foot.textContent = '';
     const who = document.createElement('div');
-    who.textContent = account.email;
+    who.textContent = account.name || account.identifier || account.email;
+    const roleLine = document.createElement('div');
+    roleLine.className = 'hint';
+    roleLine.textContent = { management: 'Management', staff: 'Staff', driver: 'Driver' }[userRole] || '';
     const out = document.createElement('a');
     out.href = '#';
     out.textContent = 'Log out';
@@ -111,12 +136,14 @@ async function showAccount() {
       await fetch('/api/logout', { method: 'POST', credentials: 'same-origin' }).catch(() => {});
       window.location.href = '/login.html';
     });
-    foot.append(who, out);
+    foot.append(who, roleLine, out);
   } catch {
     $('.brand span').textContent = 'Transport office';
+  } finally {
+    document.body.classList.toggle('booting', false); // the sidebar can show now that it is known what to show
   }
 }
-showAccount();
+const accountReady = showAccount();
 document.addEventListener('click', (e) => {
   const go = e.target.closest('[data-go]');
   if (go) { location.hash = go.dataset.go; }
@@ -194,7 +221,7 @@ async function viewOutpasses() {
       <td class="op-reason">${esc(p.reason)}</td>
       <td><span class="pill ${cls}"><i></i>${label}</span>${p.status === 'Returned' && p.returned_at ? `<div class="hint">back ${esc(p.returned_at.slice(0, 10) === p.out_date ? p.returned_at.slice(11) : `${fullDate(p.returned_at.slice(0, 10))} ${p.returned_at.slice(11)}`)}</div>` : ''}</td>
       <td class="tt-acts"><button type="button" class="btn ghost" data-print="${esc(p.outpass_id)}">Print</button>${p.status === 'Out' ? ` <button type="button" class="btn ghost" data-return="${esc(p.outpass_id)}">Mark returned</button>` : ''}
-        <button type="button" class="icon-btn" data-edit="${esc(p.outpass_id)}" aria-label="Edit ${esc(p.pass_no)}" title="Edit">${ICON_EDIT}</button><button type="button" class="icon-btn danger" data-del="${esc(p.outpass_id)}" aria-label="Delete ${esc(p.pass_no)}" title="Delete">${ICON_TRASH}</button></td>
+        <button type="button" class="icon-btn mgr-only" data-edit="${esc(p.outpass_id)}" aria-label="Edit ${esc(p.pass_no)}" title="Edit">${ICON_EDIT}</button><button type="button" class="icon-btn danger mgr-only" data-del="${esc(p.outpass_id)}" aria-label="Delete ${esc(p.pass_no)}" title="Delete">${ICON_TRASH}</button></td>
     </tr>`;
   };
   const stillOut = passes.filter((p) => p.status === 'Out').length;
@@ -307,19 +334,19 @@ const ICON_TRASH = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" 
 
 async function viewTimetable(busNo = '') {
   const lists = await getLists(true);
-  if (!lists.buses.length) { main.innerHTML = '<div class="topbar"><h1>Timetable</h1></div><p class="hint">Add a bus first.</p>'; return; }
+  if (!lists.buses.length) { main.innerHTML = userRole === 'driver' ? noBusHtml() : '<div class="topbar"><h1>Timetable</h1></div><p class="hint">Add a bus first.</p>'; return; }
   const bus = lists.buses.some((b) => b.bus_no === busNo) ? busNo : lists.buses[0].bus_no;
   const tt = await api(`/api/buses/${encodeURIComponent(bus)}/timetable`);
   const kmLabel = (v) => (v === '' ? '—' : `${Number(v).toLocaleString('en-IN')} km`);
   const rowHtml = (x) => `<tr data-stop="${esc(x.stop_id)}" data-text="${esc(x.stop.toLowerCase())}">
         <td>${x.stop_order}</td><td>${esc(x.stop)}</td><td class="mono"><b>${esc(x.pickup_time || '—')}</b></td><td class="mono"><b>${esc(x.drop_time || '—')}</b></td><td class="mono">${x.students === '' ? '—' : x.students}</td>
-        <td class="tt-acts"><button type="button" class="icon-btn" data-edit="${esc(x.stop_id)}" aria-label="Edit ${esc(x.stop)}" title="Edit">${ICON_EDIT}</button><button type="button" class="icon-btn danger" data-del="${esc(x.stop_id)}" aria-label="Delete ${esc(x.stop)}" title="Delete">${ICON_TRASH}</button></td>
+        <td class="tt-acts mgr-only"><button type="button" class="icon-btn" data-edit="${esc(x.stop_id)}" aria-label="Edit ${esc(x.stop)}" title="Edit">${ICON_EDIT}</button><button type="button" class="icon-btn danger" data-del="${esc(x.stop_id)}" aria-label="Delete ${esc(x.stop)}" title="Delete">${ICON_TRASH}</button></td>
       </tr>`;
   const tripHtml = (t) => `<div class="panel report-panel tt-trip" data-trip="${t.trip_number}">
       <div class="panel-h"><div><h2>Trip ${t.trip_number}</h2>
         <p class="hint tt-km">Morning trip total: <b>${kmLabel(t.morning_km)}</b> · Evening trip total: <b>${kmLabel(t.evening_km)}</b> · ${t.stops.length} stop${t.stops.length === 1 ? '' : 's'} · ${t.students.toLocaleString('en-IN')} students</p></div>
-        <span class="tt-trip-acts"><button type="button" class="btn ghost" data-km="${t.trip_number}">Edit km</button> <button type="button" class="btn ghost" data-add-to="${t.trip_number}">+ Add stop</button> <button type="button" class="btn ghost danger" data-del-trip="${t.trip_number}">Delete trip</button></span></div>
-      <div class="tbl-wrap"><table><thead><tr><th>Order</th><th>Stop</th><th>Morning pickup time</th><th>Evening drop time</th><th>Students</th><th>Actions</th></tr></thead>
+        <span class="tt-trip-acts mgr-only"><button type="button" class="btn ghost" data-km="${t.trip_number}">Edit km</button> <button type="button" class="btn ghost" data-add-to="${t.trip_number}">+ Add stop</button> <button type="button" class="btn ghost danger" data-del-trip="${t.trip_number}">Delete trip</button></span></div>
+      <div class="tbl-wrap"><table><thead><tr><th>Order</th><th>Stop</th><th>Morning pickup time</th><th>Evening drop time</th><th>Students</th><th class="mgr-only">Actions</th></tr></thead>
       <tbody>${t.stops.map(rowHtml).join('') || '<tr><td colspan="6" class="hint">No stops in this trip yet.</td></tr>'}</tbody></table></div>
     </div>`;
 
@@ -327,7 +354,7 @@ async function viewTimetable(busNo = '') {
     <div class="topbar"><div><h1>Timetable</h1><p class="sub">The trips of each bus: their stops with morning pickup time, evening drop time and students, and the km of each trip</p></div></div>
     <div class="panel tt-head"><div class="fgroup"><label for="tt-bus">Bus</label><select id="tt-bus">${lists.buses.map((b) => `<option value="${esc(b.bus_no)}" ${b.bus_no === bus ? 'selected' : ''}>${esc(b.label)}</option>`).join('')}</select></div>
       <span class="hint">${[['Driver', tt.driver_name], ['Cleaner', tt.cleaner_name], ['In-charge', tt.incharge_name]].filter(([, n]) => n).map(([l, n]) => `${l}: <b>${esc(n)}</b> · `).join('')}${tt.trips.length} trip${tt.trips.length === 1 ? '' : 's'} · ${tt.stop_count} stop${tt.stop_count === 1 ? '' : 's'} · ${tt.total_students.toLocaleString('en-IN')} students</span></div>
-    <div class="tt-bar"><input type="search" id="tt-search" placeholder="Search stops…" aria-label="Search stops"><button class="btn" type="button" id="tt-add">+ Add stop</button></div>
+    <div class="tt-bar"><input type="search" id="tt-search" placeholder="Search stops…" aria-label="Search stops"><button class="btn mgr-only" type="button" id="tt-add">+ Add stop</button></div>
     <div id="tt-form-slot"></div>
     ${tt.trips.map(tripHtml).join('') || '<div class="panel report-panel"><p class="hint" style="padding:14px">No stops yet. Press “+ Add stop” to start this bus\'s timetable.</p></div>'}`;
 
@@ -1006,7 +1033,7 @@ function wireBusEntryForms(lists) {
     try {
       const saved = await postJSON('/api/reports/expense', { bus_no: $('#exp-bus').value, report_date: date, category: $('#exp-category').value, valid_until: $('#exp-valid').value, doc_number: $('#exp-docno').value, amount: $('#exp-amount').value, mode: 'add' });
       toast(`Bus ${saved.bus_no}: ${saved.category && saved.category !== 'Daily running' ? saved.category : 'daily running expenses'} for ${date} are now ${inr(saved.expenses)}.${saved.valid_until ? ` ${saved.doc_type} is now valid until ${fullDate(saved.valid_until)}.` : ''}`);
-      const target = `#monthlyyearlyreport/${encodeURIComponent(`monthly!${date.slice(0, 4)}!${Number(date.slice(5, 7))}!${$('#exp-bus').value}`)}`;
+      const target = isManager ? `#monthlyyearlyreport/${encodeURIComponent(`monthly!${date.slice(0, 4)}!${Number(date.slice(5, 7))}!${$('#exp-bus').value}`)}` : `#bus/${encodeURIComponent($('#exp-bus').value)}`;
       if (location.hash === target) router(); else location.hash = target;
     } catch (err) {
       error.textContent = err.message;
@@ -1097,7 +1124,7 @@ function wireBusEntryForms(lists) {
     try {
       const saved = await api('/api/reports/daily', { method: 'POST', body: data });
       toast(`Saved daily report for Bus ${saved.bus_no}.`);
-      location.hash = `#latereport/${encodeURIComponent(`${report.report_date}~${report.report_date}!${report.bus_no}`)}`;
+      location.hash = isManager ? `#latereport/${encodeURIComponent(`${report.report_date}~${report.report_date}!${report.bus_no}`)}` : `#bus/${encodeURIComponent(report.bus_no)}`;
     } catch (err) {
       error.textContent = err.message;
       error.hidden = false;
@@ -1145,16 +1172,16 @@ async function renderFuelTab(busNo, slot) {
     </div>
     <div class="panel report-panel">
       <div class="panel-h"><h2>Fuel records · Bus ${esc(busNo)}</h2><span class="hint">Mileage = km since the previous odometer reading ÷ litres put in since then · exact between two full tanks, ≈ an estimate otherwise</span></div>
-      <div class="tbl-wrap"><table><thead><tr><th>Date</th><th>Type</th><th>Litres</th><th>Odometer</th><th>₹ / L</th><th>Amount</th><th>Station / bill</th><th>Mileage</th><th>Actions</th></tr></thead>
+      <div class="tbl-wrap"><table><thead><tr><th>Date</th><th>Type</th><th>Litres</th><th>Odometer</th><th>₹ / L</th><th>Amount</th><th>Station / bill</th><th>Mileage</th><th class="mgr-only">Actions</th></tr></thead>
       <tbody>${data.records.map((r) => `<tr>
         <td>${fullDate(r.fuel_date)}</td><td>${esc(r.record_type)}${r.full_tank ? '<div class="hint">Full tank</div>' : ''}</td><td class="mono">${r.litres}</td><td class="mono">${r.odometer_km === '' ? '—' : Number(r.odometer_km).toLocaleString('en-IN')}</td>
         <td class="mono">${r.price_per_litre === '' ? '—' : r.price_per_litre}</td><td class="mono">${r.amount === '' ? '—' : inr(r.amount)}${r.record_type === 'Interval' ? '<div class="hint">not an expense</div>' : ''}</td>
         <td>${esc(r.station || '—')}${r.bill_no ? `<div class="hint">Bill ${esc(r.bill_no)}</div>` : ''}</td>
         <td class="mono">${r.mileage ? `<b>${r.mileage} km/L</b><div class="hint">${Number(r.interval_km).toLocaleString('en-IN')} km on ${r.interval_litres} L</div>` : r.est_mileage ? `≈ ${r.est_mileage} km/L<div class="hint">estimate: ${Number(r.est_km).toLocaleString('en-IN')} km on ${r.est_litres} L, tank not full</div>` : '—'}</td>
-        <td class="tt-acts"><button type="button" class="icon-btn" data-fedit="${esc(r.fuel_id)}" aria-label="Edit this fuel record" title="Edit">${ICON_EDIT}</button><button type="button" class="icon-btn danger" data-fdel="${esc(r.fuel_id)}" aria-label="Delete this fuel record" title="Delete">${ICON_TRASH}</button></td>
+        <td class="tt-acts mgr-only"><button type="button" class="icon-btn" data-fedit="${esc(r.fuel_id)}" aria-label="Edit this fuel record" title="Edit">${ICON_EDIT}</button><button type="button" class="icon-btn danger" data-fdel="${esc(r.fuel_id)}" aria-label="Delete this fuel record" title="Delete">${ICON_TRASH}</button></td>
       </tr>`).join('') || '<tr><td colspan="9" class="hint">No fuel records yet.</td></tr>'}</tbody></table></div>
     </div>
-    <div class="panel report-panel">
+    <div class="panel report-panel mgr-only">
       <div class="panel-h"><h2>Diesel prices (₹ / L)</h2><span class="hint">A price applies from its date until the next one starts, for every bus. Saved fuel records keep the price they were worked out with</span></div>
       <form class="trip-form" id="price-form" novalidate>
         <div class="error full" id="price-error" hidden></div>
@@ -1305,10 +1332,10 @@ async function renderFeesTab(busNo, slot) {
     </div>
     <div class="panel report-panel">
       <div class="panel-h"><h2>Fees collected · Bus ${esc(busNo)}</h2><span class="hint">Newest first</span></div>
-      <div class="tbl-wrap"><table><thead><tr><th>Date collected</th><th>Term</th><th>Amount</th><th>Note</th><th>Actions</th></tr></thead>
+      <div class="tbl-wrap"><table><thead><tr><th>Date collected</th><th>Term</th><th>Amount</th><th>Note</th><th class="mgr-only">Actions</th></tr></thead>
       <tbody>${data.records.map((r) => `<tr>
         <td>${fullDate(r.collected_date)}</td><td>${esc(r.term || '—')}</td><td class="mono"><b>${inr(r.amount)}</b></td><td>${esc(r.note || '—')}</td>
-        <td class="tt-acts"><button type="button" class="icon-btn" data-feedit="${esc(r.fee_id)}" aria-label="Edit this entry" title="Edit">${ICON_EDIT}</button><button type="button" class="icon-btn danger" data-feedel="${esc(r.fee_id)}" aria-label="Delete this entry" title="Delete">${ICON_TRASH}</button></td>
+        <td class="tt-acts mgr-only"><button type="button" class="icon-btn" data-feedit="${esc(r.fee_id)}" aria-label="Edit this entry" title="Edit">${ICON_EDIT}</button><button type="button" class="icon-btn danger" data-feedel="${esc(r.fee_id)}" aria-label="Delete this entry" title="Delete">${ICON_TRASH}</button></td>
       </tr>`).join('') || '<tr><td colspan="5" class="hint">No fees recorded yet.</td></tr>'}</tbody></table></div>
     </div>`;
 
@@ -1362,7 +1389,259 @@ async function renderFeesTab(busNo, slot) {
   }));
 }
 
+// ---------- The bus page for staff and drivers: the bus and the forms they may use, with no service history
+
+const noBusHtml = () => '<div class="topbar"><h1>No bus linked yet</h1></div><div class="panel empty"><b>Your account is not linked to a bus</b><span>Ask management to link your account to your bus on the Users page.</span></div>';
+
+async function viewBusLimited(busNo) {
+  if (!busNo || (userRole === 'driver' && busNo !== userBus)) { main.innerHTML = noBusHtml(); return; }
+  const [d, lists] = await Promise.all([api(`/api/buses/${encodeURIComponent(busNo)}`), getLists(true)]);
+  const b = d.bus;
+  const panels = busEntryPanels(lists, busNo);
+  // a driver records bus days and fuel; staff also add expenses and fees
+  const tabs = userRole === 'driver'
+    ? [['day', 'Record a bus day'], ['fuel', 'Fuel expense']]
+    : [['day', 'Record a bus day'], ['expense', 'Add an expense'], ['fuel', 'Fuel expense'], ['fees', 'Fees collected']];
+  main.innerHTML = `
+    <div class="topbar">${userRole === 'driver' ? '' : '<button class="back" data-go="#buses">← All buses</button>'}</div>
+    <div class="bus-head">
+      <div class="bus-plate">${esc(b.bus_no)}</div>
+      <div><h1>Bus ${esc(b.bus_no)}${b.route ? ` · ${esc(b.route)}` : ''}</h1>
+        <p class="sub">${esc([b.make_model, b.year, b.seats ? `${b.seats} seats` : '', b.reg_no, b.driver_name ? `Driver ${b.driver_name}` : '', b.cleaner_name ? `Cleaner ${b.cleaner_name}` : '', b.incharge_name ? `In-charge ${b.incharge_name}` : ''].filter(Boolean).join(' · '))}</p>
+        <div style="margin-top:6px">${pill(b.status)}</div></div>
+      <div class="head-actions"><a class="btn ghost" href="#timetable/${encodeURIComponent(b.bus_no)}">Timetable</a></div>
+    </div>
+    <nav class="rtabs" id="bus-tabs" aria-label="Bus sections">${tabs.map(([k, l], i) => `<a href="#bus/${encodeURIComponent(b.bus_no)}" data-tab="${k}" ${i === 0 ? 'aria-current="page"' : ''}>${l}</a>`).join('')}</nav>
+    <div id="tab-day">${panels.day}</div>
+    <div id="tab-expense" hidden>${panels.expense}</div>
+    <div id="tab-fuel" hidden><p class="loading">Loading…</p></div>
+    <div id="tab-fees" hidden><p class="loading">Loading…</p></div>`;
+  wireBusEntryForms(lists);
+  $$('#bus-tabs a').forEach((a) => a.addEventListener('click', (ev) => {
+    ev.preventDefault();
+    $$('#bus-tabs a').forEach((x) => (x === a ? x.setAttribute('aria-current', 'page') : x.removeAttribute('aria-current')));
+    for (const t of ['day', 'expense', 'fuel', 'fees']) $(`#tab-${t}`).hidden = a.dataset.tab !== t;
+    const render = { fuel: renderFuelTab, fees: renderFeesTab }[a.dataset.tab];
+    if (render) render(b.bus_no, $(`#tab-${a.dataset.tab}`)).catch((err) => { $(`#tab-${a.dataset.tab}`).innerHTML = `<div class="error">${esc(err.message)}</div>`; });
+  }));
+}
+
+// ---------- Approvals (management): new accounts and forgotten-password requests waiting for a decision
+
+// The number on the Approvals item in the sidebar: how many requests are waiting.
+function setApprovalBadge(n) {
+  const button = $$('.nav button').find((b) => b.dataset.go === '#approvals');
+  const span = button && button.querySelector('span');
+  if (!span) return;
+  span.textContent = n > 0 ? `Approvals (${n})` : 'Approvals';
+  button.classList.toggle('has-pending', n > 0);
+}
+
+async function viewApprovals() {
+  const data = await api('/api/approvals');
+  setApprovalBadge(data.pending);
+  const when = (iso) => (iso ? `${fullDate(new Date(iso).toLocaleDateString('en-CA'))} ${new Date(iso).toTimeString().slice(0, 5)}` : '—');
+  const contact = (u) => `${u.phone ? `<div class="mono">${esc(u.phone)}</div>` : ''}${u.email ? `<div>${esc(u.email)}</div>` : ''}`;
+  const roleName = { management: 'Management', staff: 'Staff', driver: 'Driver' };
+  const waitingResets = data.resets.filter((r) => r.status === 'pending');
+  const decided = data.resets.filter((r) => r.status !== 'pending');
+
+  const accountRow = (a) => `<tr>
+    <td><b>${esc(a.name || '—')}</b></td><td>${contact(a)}</td>
+    <td>${rolePill(a.role, roleName[a.role] || a.role)}</td>
+    <td>${when(a.created_at)}</td>
+    <td>${a.role === 'driver' ? `<select data-bus-for="${esc(a.user_id)}" aria-label="Bus for ${esc(a.name || 'this driver')}"><option value="">Choose the bus…</option>${data.buses.map((b) => `<option value="${esc(b.bus_no)}" ${b.bus_no === a.bus_no ? 'selected' : ''}>Bus ${esc(b.bus_no)}${b.route ? ` · ${esc(b.route)}` : ''}</option>`).join('')}</select>` : '<span class="hint">all buses</span>'}</td>
+    <td class="tt-acts">${a.status === 'rejected' ? '<span class="pill crit"><i></i>Rejected</span> ' : ''}<button type="button" class="btn" data-acc-approve="${esc(a.user_id)}">${a.status === 'rejected' ? 'Approve anyway' : 'Approve'}</button>${a.status === 'rejected' ? '' : ` <button type="button" class="btn ghost danger" data-acc-reject="${esc(a.user_id)}">Reject</button>`}</td>
+  </tr>`;
+  const resetRow = (r) => `<tr>
+    <td><b>${esc(r.name || '—')}</b>${r.user_id === data.me ? ' <span class="hint">(you)</span>' : ''}</td><td>${contact(r)}</td>
+    <td>${rolePill(r.role, roleName[r.role] || r.role)}</td>
+    <td>${when(r.requested_at)}</td>
+    <td class="tt-acts">${r.user_id === data.me ? '<span class="hint">Another manager must decide this</span>' : `<button type="button" class="btn" data-reset-approve="${esc(r.request_id)}">Approve</button> <button type="button" class="btn ghost danger" data-reset-reject="${esc(r.request_id)}">Reject</button>`}</td>
+  </tr>`;
+
+  main.innerHTML = `
+    <div class="topbar"><div><h1>Approvals</h1><p class="sub">Requests waiting for a manager's decision: new accounts and forgotten passwords</p></div></div>
+    <div class="panel report-panel">
+      <div class="panel-h"><h2>New accounts · ${data.accounts.filter((a) => a.status === 'pending').length} waiting</h2><span class="hint">Drivers and new managers need approval. A driver needs a bus: they see only that bus</span></div>
+      <div class="tbl-wrap"><table><thead><tr><th>Name</th><th>Phone / email</th><th>Role asked for</th><th>Registered</th><th>Bus (drivers)</th><th>Decision</th></tr></thead>
+      <tbody>${data.accounts.map(accountRow).join('') || '<tr><td colspan="6" class="hint">No accounts are waiting.</td></tr>'}</tbody></table></div>
+    </div>
+    <div class="panel report-panel">
+      <div class="panel-h"><h2>Password reset requests · ${waitingResets.length} waiting</h2><span class="hint">Approving lets whoever made the request log in with the new password they chose. Check with the person first, for example by phone</span></div>
+      <div class="tbl-wrap"><table><thead><tr><th>Name</th><th>Phone / email</th><th>Role</th><th>Requested</th><th>Decision</th></tr></thead>
+      <tbody>${waitingResets.map(resetRow).join('') || '<tr><td colspan="5" class="hint">No password resets are waiting.</td></tr>'}</tbody></table></div>
+    </div>
+    ${decided.length ? `<div class="panel report-panel">
+      <div class="panel-h"><h2>Decided in the last 30 days</h2><span class="hint">Password reset requests</span></div>
+      <div class="tbl-wrap"><table><thead><tr><th>Name</th><th>Phone / email</th><th>Requested</th><th>Decision</th><th>By</th></tr></thead>
+      <tbody>${decided.map((r) => `<tr><td>${esc(r.name || '—')}</td><td>${contact(r)}</td><td>${when(r.requested_at)}</td><td><span class="pill ${r.status === 'approved' ? 'ok' : 'crit'}"><i></i>${r.status === 'approved' ? 'Approved' : 'Rejected'}</span><div class="hint">${when(r.decided_at)}</div></td><td>${esc(r.decided_by || '—')}</td></tr>`).join('')}</tbody></table></div>
+    </div>` : ''}`;
+
+  const act = async (fn, done) => {
+    try { await fn(); toast(done); router(); } catch (err) { toast(err.message); }
+  };
+  const account = (id) => data.accounts.find((a) => a.user_id === id);
+  $$('[data-acc-approve]').forEach((b) => b.addEventListener('click', () => {
+    const a = account(b.dataset.accApprove);
+    const bus = a.role === 'driver' ? ($(`[data-bus-for="${a.user_id}"]`).value || a.bus_no || '') : '';
+    if (a.role === 'driver' && !bus) { toast('Choose the bus for this driver first.'); return; }
+    act(() => postJSON(`/api/approvals/accounts/${encodeURIComponent(a.user_id)}/approve`, { bus_no: bus }), `${a.name || 'The account'} approved.`);
+  }));
+  $$('[data-acc-reject]').forEach((b) => b.addEventListener('click', () => {
+    const a = account(b.dataset.accReject);
+    if (confirm(`Reject the account request of ${a.name || 'this person'}? They will be told at login that it was not approved.`)) act(() => postJSON(`/api/approvals/accounts/${encodeURIComponent(a.user_id)}/reject`, {}), 'Account rejected.');
+  }));
+  const reset = (id) => data.resets.find((r) => r.request_id === id);
+  $$('[data-reset-approve]').forEach((b) => b.addEventListener('click', () => {
+    const r = reset(b.dataset.resetApprove);
+    if (confirm(`Approve the new password for ${r.name || 'this person'}? Did they really ask for it? They are logged out everywhere and must use the new password.`)) act(() => postJSON(`/api/approvals/resets/${encodeURIComponent(r.request_id)}/approve`, {}), `New password approved for ${r.name || 'the user'}.`);
+  }));
+  $$('[data-reset-reject]').forEach((b) => b.addEventListener('click', () => {
+    const r = reset(b.dataset.resetReject);
+    if (confirm(`Reject the password reset request of ${r.name || 'this person'}? Their password stays as it is.`)) act(() => postJSON(`/api/approvals/resets/${encodeURIComponent(r.request_id)}/reject`, {}), 'Request rejected.');
+  }));
+}
+
+// ---------- Users (management): who can log in, their roles and access, and approving new accounts
+
+const ROLE_PILL = { management: 'ok', staff: 'warn', driver: 'crit' };
+const rolePill = (role, label) => `<span class="pill ${ROLE_PILL[role] || 'warn'}"><i></i>${esc(label)}</span>`;
+
+async function viewUsers() {
+  const data = await api('/api/users');
+  const label = Object.fromEntries(data.roles.map((r) => [r.role, r.label]));
+  const pending = data.users.filter((u) => u.status === 'pending');
+  const when = (iso) => (iso ? fullDate(String(iso).slice(0, 10)) : '—');
+  const lastLogin = (iso) => (iso ? `${fullDate(new Date(iso).toLocaleDateString('en-CA'))} ${new Date(iso).toTimeString().slice(0, 5)}` : 'never');
+  const statusPill = (u) => (u.status === 'active' ? '<span class="pill ok"><i></i>Active</span>' : u.status === 'rejected' ? '<span class="pill crit"><i></i>Rejected</span>' : u.status === 'pending' ? '<span class="pill warn"><i></i>Waiting for approval</span>' : '<span class="pill crit"><i></i>Disabled</span>');
+  const row = (u) => {
+    const me = u.user_id === data.me;
+    return `<tr>
+      <td><b>${esc(u.name || '—')}</b>${me ? ' <span class="hint">(you)</span>' : ''}</td>
+      <td>${u.phone ? `<div class="mono">${esc(u.phone)}</div>` : ''}${u.email ? `<div>${esc(u.email)}</div>` : ''}</td>
+      <td>${rolePill(u.role, label[u.role] || u.role)}</td>
+      <td>${u.role === 'driver' ? (u.bus_no ? `Bus ${esc(u.bus_no)}` : '<span class="hint">no bus linked</span>') : '<span class="hint">all buses</span>'}</td>
+      <td>${statusPill(u)}</td>
+      <td>${when(u.created_at)}<div class="hint">last login ${esc(lastLogin(u.last_login_at))}</div></td>
+      <td class="tt-acts">${u.status === 'pending' || u.status === 'rejected' ? `<button type="button" class="btn" data-approve="${esc(u.user_id)}">Approve</button> ` : ''}<button type="button" class="btn ghost" data-uedit="${esc(u.user_id)}">Edit</button>
+        <button type="button" class="btn ghost" data-upass="${esc(u.user_id)}">Reset password</button>${me ? '' : ` ${u.status === 'disabled' ? `<button type="button" class="btn ghost" data-uenable="${esc(u.user_id)}">Enable</button>` : u.status === 'active' ? `<button type="button" class="btn ghost" data-udisable="${esc(u.user_id)}">Disable</button>` : ''}
+        <button type="button" class="icon-btn danger" data-udel="${esc(u.user_id)}" aria-label="Delete ${esc(u.name || 'this user')}" title="Delete">${ICON_TRASH}</button>`}</td>
+    </tr>`;
+  };
+  main.innerHTML = `
+    <div class="topbar"><div><h1>Users</h1><p class="sub">Everyone who can log in, their roles and what they can access</p></div></div>
+    ${pending.length ? `<div class="notice-warn"><b>${pending.length} account${pending.length === 1 ? ' is' : 's are'} waiting for your approval.</b> Review and decide on the <a href="#approvals">Approvals page</a>, where password reset requests are too.</div>` : ''}
+    <div class="panel report-panel">
+      <div class="panel-h"><h2>Organisation code</h2><span class="hint">People enter this code on the “Create your account” page (${esc(location.origin)}/join.html)</span></div>
+      <div class="op-bar"><span class="join-code" id="join-code">${esc(data.join_code)}</span><button class="btn ghost" type="button" id="code-copy">Copy</button><button class="btn ghost" type="button" id="code-new">Make a new code</button>
+        <span class="hint">Staff can log in as soon as they create their account. Drivers and new managers wait here for approval. A new code stops the old one working; people who already have an account are not affected.</span></div>
+    </div>
+    <div class="panel report-panel">
+      <div class="panel-h"><h2>All users · ${data.users.length}</h2><span class="hint">Waiting accounts are listed first</span></div>
+      <div class="tbl-wrap"><table><thead><tr><th>Name</th><th>Phone / email</th><th>Role</th><th>Bus</th><th>Status</th><th>Registered</th><th>Actions</th></tr></thead>
+      <tbody>${data.users.map(row).join('')}</tbody></table></div>
+    </div>
+    <div class="panel report-panel">
+      <div class="panel-h"><h2>Access by role</h2><span class="hint">What each role can open and do</span></div>
+      <div class="tbl-wrap"><table><thead><tr><th>Role</th><th>Pages</th><th>Can do</th><th>Can create an account</th></tr></thead>
+      <tbody>${data.roles.map((r) => `<tr><td>${rolePill(r.role, r.label)}</td><td>${r.pages.map(esc).join(' · ')}</td><td><div>${esc(r.summary)}</div><div class="hint">${esc(r.can)}</div></td><td>${r.role === 'staff' ? 'Yes, active at once' : 'Yes, after a manager approves'}</td></tr>`).join('')}</tbody></table></div>
+    </div>`;
+
+  const find = (id) => data.users.find((u) => u.user_id === id);
+  const act = async (fn, done) => {
+    try { await fn(); toast(done); router(); } catch (err) { toast(err.message); }
+  };
+  $('#code-copy').addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText(data.join_code); toast('Code copied.'); } catch { toast(`The code is ${data.join_code}`); }
+  });
+  $('#code-new').addEventListener('click', () => {
+    if (!confirm('Make a new organisation code? The old code stops working for new accounts.')) return;
+    act(() => postJSON('/api/join-code/regenerate', {}), 'New code made.');
+  });
+  $$('[data-approve]').forEach((b) => b.addEventListener('click', () => {
+    const u = find(b.dataset.approve);
+    if (u.role === 'driver' && !u.bus_no) { toast('Link a bus first: press Edit, choose the bus, then approve.'); return; }
+    act(() => postJSON(`/api/users/${encodeURIComponent(u.user_id)}/approve`, {}), `${u.name || 'The account'} approved.`);
+  }));
+  $$('[data-udisable]').forEach((b) => b.addEventListener('click', () => {
+    const u = find(b.dataset.udisable);
+    if (confirm(`Disable ${u.name || 'this account'}? They are logged out and cannot log in until you enable it again.`)) act(() => putJSON(`/api/users/${encodeURIComponent(u.user_id)}`, { active: false }), 'Account disabled.');
+  }));
+  $$('[data-uenable]').forEach((b) => b.addEventListener('click', () => act(() => putJSON(`/api/users/${encodeURIComponent(b.dataset.uenable)}`, { active: true }), 'Account enabled.')));
+  $$('[data-udel]').forEach((b) => b.addEventListener('click', () => {
+    const u = find(b.dataset.udel);
+    if (confirm(`Delete the account of ${u.name || 'this user'}? They cannot log in any more. This cannot be undone.`)) act(() => api(`/api/users/${encodeURIComponent(u.user_id)}`, { method: 'DELETE' }), 'Account deleted.');
+  }));
+  $$('[data-upass]').forEach((b) => b.addEventListener('click', () => askNewPassword(find(b.dataset.upass), act)));
+  $$('[data-uedit]').forEach((b) => b.addEventListener('click', () => editUserDialog(find(b.dataset.uedit), data, act)));
+}
+
+function editUserDialog(u, data, act) {
+  const dlg = document.createElement('dialog');
+  dlg.className = 'dlg';
+  const me = u.user_id === data.me;
+  dlg.innerHTML = `<form id="ue-form" novalidate><h2>Edit ${esc(u.name || 'user')}</h2>
+    <div class="error" id="ue-error" hidden></div>
+    <div class="dlg-grid">
+      <div class="field full"><label for="ue-name">Name</label><input id="ue-name" maxlength="80" value="${esc(u.name || '')}"></div>
+      <div class="field"><label for="ue-role">Role</label><select id="ue-role" ${me ? 'disabled title="You cannot change your own role"' : ''}>${data.roles.map((r) => `<option value="${esc(r.role)}" ${r.role === u.role ? 'selected' : ''}>${esc(r.label)}</option>`).join('')}</select></div>
+      <div class="field" id="ue-bus-field"><label for="ue-bus">Linked bus (drivers)</label><select id="ue-bus"><option value="">No bus</option>${data.buses.map((b) => `<option value="${esc(b.bus_no)}" ${b.bus_no === u.bus_no ? 'selected' : ''}>Bus ${esc(b.bus_no)}${b.route ? ` · ${esc(b.route)}` : ''}</option>`).join('')}</select></div>
+    </div>
+    <p class="hint" id="ue-note">A driver sees only the linked bus. A role change takes effect the next time they log in.</p>
+    <div class="btns"><button class="btn ghost" type="button" id="ue-close">Close</button><button class="btn" type="submit" id="ue-save">Save</button></div></form>`;
+  document.body.append(dlg);
+  dlg.addEventListener('close', () => dlg.remove());
+  const q = (id) => $(`#${id}`, dlg);
+  const sync = () => { q('ue-bus-field').style.display = q('ue-role').value === 'driver' ? '' : 'none'; };
+  q('ue-role').addEventListener('change', sync);
+  sync();
+  q('ue-close').addEventListener('click', () => dlg.close());
+  q('ue-form').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const body = { name: q('ue-name').value, bus_no: q('ue-role').value === 'driver' ? q('ue-bus').value : '' };
+    if (!me) body.role = q('ue-role').value;
+    try {
+      await putJSON(`/api/users/${encodeURIComponent(u.user_id)}`, body);
+      dlg.close();
+      toast('Saved.');
+      router();
+    } catch (err) {
+      q('ue-error').textContent = err.message;
+      q('ue-error').hidden = false;
+    }
+  });
+  dlg.showModal();
+}
+
+function askNewPassword(u, act) {
+  const dlg = document.createElement('dialog');
+  dlg.className = 'dlg';
+  dlg.innerHTML = `<form id="np-form" novalidate><h2>New password for ${esc(u.name || 'this user')}</h2>
+    <div class="error" id="np-error" hidden></div>
+    <div class="field"><label for="np-pass">New password (at least 8 characters)</label><input id="np-pass" type="text" autocomplete="off" minlength="8"></div>
+    <p class="hint">They are logged out everywhere. Tell them the new password and ask them to keep it private.</p>
+    <div class="btns"><button class="btn ghost" type="button" id="np-close">Close</button><button class="btn" type="submit">Set password</button></div></form>`;
+  document.body.append(dlg);
+  dlg.addEventListener('close', () => dlg.remove());
+  $('#np-close', dlg).addEventListener('click', () => dlg.close());
+  $('#np-form', dlg).addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    try {
+      await postJSON(`/api/users/${encodeURIComponent(u.user_id)}/reset-password`, { password: $('#np-pass', dlg).value });
+      dlg.close();
+      toast('Password changed.');
+    } catch (err) {
+      $('#np-error', dlg).textContent = err.message;
+      $('#np-error', dlg).hidden = false;
+    }
+  });
+  dlg.showModal();
+  $('#np-pass', dlg).focus();
+}
+
 async function viewBus(busNo) {
+  if (!isManager) return viewBusLimited(busNo); // staff and drivers get the bus page without the service history
   const [d, lists] = await Promise.all([api(`/api/buses/${encodeURIComponent(busNo)}`), getLists(true)]);
   const panels = busEntryPanels(lists, busNo);
   const b = d.bus, f = d.facts;
@@ -1803,6 +2082,7 @@ async function entryForm(e, correctsId = null) {
 
 async function viewBuses() {
   const buses = await api('/api/buses');
+  if (userRole === 'driver' && !buses.length) { main.innerHTML = noBusHtml(); return; }
   main.innerHTML = `
     <div class="topbar"><div><h1>Buses</h1><p class="sub">The fleet the office tracks · service is due every 10,000 km or 90 days unless set per bus</p></div></div>
     ${buses.length ? `<div class="panel" style="margin-bottom:18px"><div class="tbl-wrap"><table>
@@ -2400,4 +2680,4 @@ function viewImport() {
   drop.addEventListener('drop', (e) => pick(e.dataTransfer.files[0]));
 }
 
-router();
+accountReady.then(router); // the pages depend on the signed-in role
