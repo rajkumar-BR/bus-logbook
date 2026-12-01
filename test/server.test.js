@@ -137,6 +137,11 @@ test('each role reaches only what it should, on the real server', opts, async ()
     assert.equal((await call(mgr, 'PUT', `/api/users/${meId}`, { role: 'staff' })).status, 400);
     assert.equal((await call(mgr, 'PUT', `/api/users/${driverId}`, { role: 'staff', bus_no: '' })).status, 200); // a role change ends that user's sessions
     assert.equal((await call(drv, 'GET', '/api/account')).status, 401);
+    // management adds an account directly: active at once, a driver needs an existing bus
+    assert.equal((await call(mgr, 'POST', '/api/users', { name: 'Kumar', role: 'driver', phone: '9000000005', password: 'long enough pw' })).status, 400);
+    assert.equal((await call(mgr, 'POST', '/api/users', { name: 'Kumar', role: 'driver', bus_no: '01', phone: '9000000005', password: 'long enough pw' })).status, 200);
+    assert.equal((await login('9000000005', 'long enough pw')).status, 200);
+    assert.equal((await call(stf, 'POST', '/api/users', { name: 'X', role: 'staff', phone: '9000000006', password: 'long enough pw' })).status, 403);
     const regenerated = (await call(mgr, 'POST', '/api/join-code/regenerate')).json.join_code;
     assert.notEqual(regenerated, code);
     assert.equal((await call('', 'POST', '/api/join', { code, name: 'Late One', phone: '9000000001', password: 'long enough pw', role: 'staff' })).status, 403); // the old code no longer works

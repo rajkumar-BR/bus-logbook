@@ -297,6 +297,21 @@ app.get('/api/users', wrap(async (req) => {
     me: String(req.user.user_id),
   };
 }));
+app.post('/api/users', wrap(async (req) => {
+  const body = req.body || {};
+  const role = String(body.role || '');
+  if (!ROLES.includes(role)) throw new UserError('Choose a role.');
+  if (!String(body.name || '').trim()) throw new UserError('Enter the name.');
+  let busNo = '';
+  if (role === 'driver') {
+    busNo = String(body.bus_no || '');
+    const buses = await req.service.listBuses();
+    if (!buses.some((b) => b.bus_no === busNo && b.active !== false)) throw new UserError('Choose the bus this driver drives.');
+  }
+  // made by a manager, so the account works at once: no approval step
+  const id = await accounts.createUser({ schoolId: req.user.school_id, email: body.email || '', phone: body.phone || '', password: String(body.password || ''), name: body.name, role, busNo, approved: true });
+  return { user_id: String(id) };
+}));
 app.put('/api/users/:id', wrap(async (req) => {
   const body = req.body || {};
   const changes = {};

@@ -1530,7 +1530,7 @@ async function viewUsers() {
     </tr>`;
   };
   main.innerHTML = `
-    <div class="topbar"><div><h1>Users</h1><p class="sub">Everyone who can log in, their roles and what they can access</p></div></div>
+    <div class="topbar"><div><h1>Users</h1><p class="sub">Everyone who can log in, their roles and what they can access</p></div><button class="btn" type="button" id="user-add">Add user</button></div>
     ${pending.length ? `<div class="notice-warn"><b>${pending.length} account${pending.length === 1 ? ' is' : 's are'} waiting for your approval.</b> Review and decide on the <a href="#approvals">Approvals page</a>, where password reset requests are too.</div>` : ''}
     <div class="panel report-panel">
       <div class="panel-h"><h2>Organisation code</h2><span class="hint">People enter this code on the “Create your account” page (${esc(location.origin)}/join.html)</span></div>
@@ -1552,6 +1552,7 @@ async function viewUsers() {
   const act = async (fn, done) => {
     try { await fn(); toast(done); router(); } catch (err) { toast(err.message); }
   };
+  $('#user-add').addEventListener('click', () => addUserDialog(data));
   $('#code-copy').addEventListener('click', async () => {
     try { await navigator.clipboard.writeText(data.join_code); toast('Code copied.'); } catch { toast(`The code is ${data.join_code}`); }
   });
@@ -1609,6 +1610,44 @@ function editUserDialog(u, data, act) {
     } catch (err) {
       q('ue-error').textContent = err.message;
       q('ue-error').hidden = false;
+    }
+  });
+  dlg.showModal();
+}
+
+function addUserDialog(data) {
+  const dlg = document.createElement('dialog');
+  dlg.className = 'dlg';
+  dlg.innerHTML = `<form id="au-form" novalidate><h2>Add a user</h2>
+    <div class="error" id="au-error" hidden></div>
+    <div class="dlg-grid">
+      <div class="field full"><label for="au-name">Name</label><input id="au-name" maxlength="80"></div>
+      <div class="field"><label for="au-role">Role</label><select id="au-role">${data.roles.map((r) => `<option value="${esc(r.role)}" ${r.role === 'staff' ? 'selected' : ''}>${esc(r.label)}</option>`).join('')}</select></div>
+      <div class="field" id="au-bus-field"><label for="au-bus">Bus (drivers)</label><select id="au-bus"><option value="">Choose the bus…</option>${data.buses.map((b) => `<option value="${esc(b.bus_no)}">Bus ${esc(b.bus_no)}${b.route ? ` · ${esc(b.route)}` : ''}</option>`).join('')}</select></div>
+      <div class="field"><label for="au-phone">Phone number</label><input id="au-phone" inputmode="tel" autocomplete="off"></div>
+      <div class="field"><label for="au-email">Email</label><input id="au-email" type="email" autocomplete="off"></div>
+      <div class="field full"><label for="au-pass">Starting password (at least 8 characters)</label><input id="au-pass" type="text" autocomplete="off" minlength="8"></div>
+    </div>
+    <p class="hint">Give a phone number or an email (either one is enough). The account works at once. Tell the person the password and ask them to keep it private.</p>
+    <div class="btns"><button class="btn ghost" type="button" id="au-close">Close</button><button class="btn" type="submit">Add user</button></div></form>`;
+  document.body.append(dlg);
+  dlg.addEventListener('close', () => dlg.remove());
+  const q = (id) => $(`#${id}`, dlg);
+  const sync = () => { q('au-bus-field').style.display = q('au-role').value === 'driver' ? '' : 'none'; };
+  q('au-role').addEventListener('change', sync);
+  sync();
+  q('au-close').addEventListener('click', () => dlg.close());
+  q('au-form').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const body = { name: q('au-name').value, role: q('au-role').value, phone: q('au-phone').value, email: q('au-email').value, password: q('au-pass').value, bus_no: q('au-bus').value };
+    try {
+      await postJSON('/api/users', body);
+      dlg.close();
+      toast(`${body.name.trim()} can now log in.`);
+      router();
+    } catch (err) {
+      q('au-error').textContent = err.message;
+      q('au-error').hidden = false;
     }
   });
   dlg.showModal();
