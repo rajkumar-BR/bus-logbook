@@ -23,6 +23,8 @@ const STAFF_POST = [
   new RegExp(`^/api/buses/${BUS}/(fuel|fees)$`),
   /^\/api\/outpasses\/[^/]+\/return$/,
 ];
+// staff may add and change timetable stops and trip km (deleting stays with management)
+const STAFF_TIMETABLE = [new RegExp(`^/api/buses/${BUS}/stops$`), new RegExp(`^/api/buses/${BUS}/trips/[^/]+/km$`), /^\/api\/stops\/[^/]+$/];
 const DRIVER_GET = [/^\/api\/(lists|account|buses|trip-plans)$/];
 const DRIVER_BUS_GET = new RegExp(`^/api/buses/(${BUS})(/(timetable|fuel))?$`);
 const DRIVER_POST = [/^\/api\/reports\/daily$/];
@@ -38,7 +40,9 @@ export function mayCall(user, method, path) {
   const api = path.startsWith('/api/');
   if (role === 'staff') {
     if (!api) return true; // the pages and bill/photo files
-    return read ? STAFF_GET.some((re) => re.test(path)) : method === 'POST' && STAFF_POST.some((re) => re.test(path));
+    if (read) return STAFF_GET.some((re) => re.test(path));
+    if (method === 'POST') return STAFF_POST.some((re) => re.test(path)) || STAFF_TIMETABLE[0].test(path);
+    return method === 'PUT' && STAFF_TIMETABLE.slice(1).some((re) => re.test(path));
   }
   // driver
   if (!api) return !path.startsWith('/files/'); // the pages, but no bills or photos
@@ -62,9 +66,9 @@ export const ACCESS = {
     can: 'Add, edit and delete everything. Approve and manage users.',
   },
   staff: {
-    summary: 'Adds data and looks at buses and timetables. Cannot edit or delete, and cannot see the Fleet page, Reports, Charts or Change log.',
+    summary: 'Adds data, looks at buses and edits timetables (add and change stops and km). Cannot delete, edit anything else, and cannot see the Fleet page, Reports, Charts or Change log.',
     pages: ['Buses', 'Timetable', 'Outpasses', 'Tyres', 'Enter a bill', 'Bus pages without the service history'],
-    can: 'Add: bills, bus days, expenses, fuel, fees collected, tyres, outpasses (and mark them returned).',
+    can: 'Edit timetables: add and change stops and trip km. Add: bills, bus days, expenses, fuel, fees collected, tyres, outpasses (and mark them returned).',
   },
   driver: {
     summary: 'Sees only the bus linked to the account.',

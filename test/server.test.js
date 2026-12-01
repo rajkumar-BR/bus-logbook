@@ -108,7 +108,7 @@ test('each role reaches only what it should, on the real server', opts, async ()
     const fuelId = (await call(mgr, 'GET', '/api/buses/01/fuel')).json.records[0].fuel_id;
     const passId = (await call(mgr, 'GET', '/api/outpasses')).json[0].outpass_id;
     for (const [m, p, b] of [['PUT', `/api/fuel/${fuelId}`, { litres: 1, amount: 1 }], ['DELETE', `/api/fuel/${fuelId}`], ['PUT', `/api/outpasses/${passId}`, {}], ['DELETE', `/api/outpasses/${passId}`],
-      ['POST', '/api/buses/01/stops', { stop: 'X' }], ['PUT', '/api/buses/01', { driver_name: 'X' }], ['POST', '/api/diesel-prices', { effective_from: '2026-12-01', price_per_litre: 90 }], ['POST', `/api/users/${driverId}/approve`], ['DELETE', `/api/users/${driverId}`], ['POST', '/api/join-code/regenerate']]) {
+      ['PUT', '/api/buses/01', { driver_name: 'X' }], ['POST', '/api/diesel-prices', { effective_from: '2026-12-01', price_per_litre: 90 }], ['POST', `/api/users/${driverId}/approve`], ['DELETE', `/api/users/${driverId}`], ['POST', '/api/join-code/regenerate']]) {
       assert.equal((await call(stf, m, p, b)).status, 403, `${m} ${p}`);
     }
     assert.equal((await call(stf, 'POST', `/api/outpasses/${passId}/return`, {})).status, 200); // staff may mark an outpass returned

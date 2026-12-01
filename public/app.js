@@ -113,6 +113,7 @@ async function showAccount() {
     isManager = userRole === 'management';
     userBus = account.bus_no || '';
     document.body.classList.toggle('is-manager', isManager);
+    document.body.classList.toggle('is-staff', userRole === 'staff');
     // the sidebar shows only the pages this login may open
     $$('.nav button').forEach((b) => {
       const name = (b.dataset.go || '').slice(1);
@@ -340,13 +341,13 @@ async function viewTimetable(busNo = '') {
   const kmLabel = (v) => (v === '' ? '—' : `${Number(v).toLocaleString('en-IN')} km`);
   const rowHtml = (x) => `<tr data-stop="${esc(x.stop_id)}" data-text="${esc(x.stop.toLowerCase())}">
         <td>${x.stop_order}</td><td>${esc(x.stop)}</td><td class="mono"><b>${esc(x.pickup_time || '—')}</b></td><td class="mono"><b>${esc(x.drop_time || '—')}</b></td><td class="mono">${x.students === '' ? '—' : x.students}</td>
-        <td class="tt-acts mgr-only"><button type="button" class="icon-btn" data-edit="${esc(x.stop_id)}" aria-label="Edit ${esc(x.stop)}" title="Edit">${ICON_EDIT}</button><button type="button" class="icon-btn danger" data-del="${esc(x.stop_id)}" aria-label="Delete ${esc(x.stop)}" title="Delete">${ICON_TRASH}</button></td>
+        <td class="tt-acts tt-edit"><button type="button" class="icon-btn" data-edit="${esc(x.stop_id)}" aria-label="Edit ${esc(x.stop)}" title="Edit">${ICON_EDIT}</button><button type="button" class="icon-btn danger mgr-only" data-del="${esc(x.stop_id)}" aria-label="Delete ${esc(x.stop)}" title="Delete">${ICON_TRASH}</button></td>
       </tr>`;
   const tripHtml = (t) => `<div class="panel report-panel tt-trip" data-trip="${t.trip_number}">
       <div class="panel-h"><div><h2>Trip ${t.trip_number}</h2>
         <p class="hint tt-km">Morning trip total: <b>${kmLabel(t.morning_km)}</b> · Evening trip total: <b>${kmLabel(t.evening_km)}</b> · ${t.stops.length} stop${t.stops.length === 1 ? '' : 's'} · ${t.students.toLocaleString('en-IN')} students</p></div>
-        <span class="tt-trip-acts mgr-only"><button type="button" class="btn ghost" data-km="${t.trip_number}">Edit km</button> <button type="button" class="btn ghost" data-add-to="${t.trip_number}">+ Add stop</button> <button type="button" class="btn ghost danger" data-del-trip="${t.trip_number}">Delete trip</button></span></div>
-      <div class="tbl-wrap"><table><thead><tr><th>Order</th><th>Stop</th><th>Morning pickup time</th><th>Evening drop time</th><th>Students</th><th class="mgr-only">Actions</th></tr></thead>
+        <span class="tt-trip-acts tt-edit"><button type="button" class="btn ghost" data-km="${t.trip_number}">Edit km</button> <button type="button" class="btn ghost" data-add-to="${t.trip_number}">+ Add stop</button> <button type="button" class="btn ghost danger mgr-only" data-del-trip="${t.trip_number}">Delete trip</button></span></div>
+      <div class="tbl-wrap"><table><thead><tr><th>Order</th><th>Stop</th><th>Morning pickup time</th><th>Evening drop time</th><th>Students</th><th class="tt-edit">Actions</th></tr></thead>
       <tbody>${t.stops.map(rowHtml).join('') || '<tr><td colspan="6" class="hint">No stops in this trip yet.</td></tr>'}</tbody></table></div>
     </div>`;
 
@@ -354,7 +355,7 @@ async function viewTimetable(busNo = '') {
     <div class="topbar"><div><h1>Timetable</h1><p class="sub">The trips of each bus: their stops with morning pickup time, evening drop time and students, and the km of each trip</p></div></div>
     <div class="panel tt-head"><div class="fgroup"><label for="tt-bus">Bus</label><select id="tt-bus">${lists.buses.map((b) => `<option value="${esc(b.bus_no)}" ${b.bus_no === bus ? 'selected' : ''}>${esc(b.label)}</option>`).join('')}</select></div>
       <span class="hint">${[['Driver', tt.driver_name], ['Cleaner', tt.cleaner_name], ['In-charge', tt.incharge_name]].filter(([, n]) => n).map(([l, n]) => `${l}: <b>${esc(n)}</b> · `).join('')}${tt.trips.length} trip${tt.trips.length === 1 ? '' : 's'} · ${tt.stop_count} stop${tt.stop_count === 1 ? '' : 's'} · ${tt.total_students.toLocaleString('en-IN')} students</span></div>
-    <div class="tt-bar"><input type="search" id="tt-search" placeholder="Search stops…" aria-label="Search stops"><button class="btn mgr-only" type="button" id="tt-add">+ Add stop</button></div>
+    <div class="tt-bar"><input type="search" id="tt-search" placeholder="Search stops…" aria-label="Search stops"><button class="btn tt-edit" type="button" id="tt-add">+ Add stop</button></div>
     <div id="tt-form-slot"></div>
     ${tt.trips.map(tripHtml).join('') || '<div class="panel report-panel"><p class="hint" style="padding:14px">No stops yet. Press “+ Add stop” to start this bus\'s timetable.</p></div>'}`;
 
