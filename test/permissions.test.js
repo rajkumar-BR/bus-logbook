@@ -25,7 +25,7 @@ test('staff are active at once; drivers and managers need approval', () => {
 });
 
 test('management may do everything', () => {
-  for (const [m, p] of [['GET', '/api/fleet'], ['GET', '/api/reports/daily'], ['PUT', '/api/buses/01'], ['POST', '/api/entries/E1/void'], ['POST', '/api/import'], ['GET', '/api/changelog'], ['GET', '/api/users'], ['DELETE', '/api/users/3'], ['GET', '/api/approvals'], ['POST', '/api/approvals/resets/3/approve'], ['GET', '/']]) {
+  for (const [m, p] of [['GET', '/api/fleet'], ['GET', '/api/reports/daily'], ['PUT', '/api/buses/01'], ['POST', '/api/entries/E1/void'], ['POST', '/api/import'], ['GET', '/api/changelog'], ['GET', '/api/users'], ['DELETE', '/api/users/3'], ['PUT', '/api/users/3'], ['POST', '/api/users/3/reset-password'], ['GET', '/api/approvals'], ['POST', '/api/approvals/resets/3/approve'], ['GET', '/']]) {
     assert.equal(mayCall(manager, m, p), true, `${m} ${p}`);
   }
 });
@@ -37,6 +37,7 @@ test('staff add data and look at buses and timetables', () => {
     ['POST', '/api/entries'], ['POST', '/api/check-repeat'], ['POST', '/api/bills/read'], ['POST', '/api/reports/daily'], ['POST', '/api/reports/expense'],
     ['POST', '/api/tyres'], ['POST', '/api/tyres/move'], ['POST', '/api/tyres/retread-return'], ['POST', '/api/buses/02/fuel'], ['POST', '/api/buses/02/fees'],
     ['POST', '/api/outpasses'], ['POST', '/api/outpasses/O-1/return'], ['POST', '/api/buses'],
+    ['GET', '/api/users'], ['POST', '/api/users'], // staff see and add users
     ['POST', '/api/buses/02/stops'], ['PUT', '/api/stops/S1'], ['PUT', '/api/buses/02/trips/1/km'], // staff edit the timetable
   ]) assert.equal(mayCall(staff, m, p), true, `${m} ${p}`);
 });
@@ -45,7 +46,7 @@ test('staff cannot see the fleet, reports, charts, change log, import or users, 
   for (const [m, p] of [
     ['GET', '/api/fleet'], ['GET', '/api/reports/daily'], ['GET', '/api/reports/monthly-expenses'], ['GET', '/api/reports/fuel'], ['GET', '/api/reports/expense-detail'],
     ['GET', '/api/live'], ['GET', '/api/runs'], ['GET', '/api/buses/01/run'], ['POST', '/api/buses/01/runs'], ['POST', '/api/runs/R-1/events'], // the phone app is for drivers; management watches
-    ['GET', '/api/repeats'], ['GET', '/api/changelog'], ['GET', '/api/import/template'], ['GET', '/api/users'], ['GET', '/api/entries/E1'],
+    ['GET', '/api/repeats'], ['GET', '/api/changelog'], ['GET', '/api/import/template'], ['GET', '/api/entries/E1'],
     ['PUT', '/api/buses/01'], ['PUT', '/api/trips/T1'], ['PUT', '/api/routes/R1/times'], ['PUT', '/api/tyres/T1/costs'], ['PUT', '/api/fuel/F1'], ['PUT', '/api/fees/E1'], ['PUT', '/api/outpasses/O1'],
     ['POST', '/api/entries/E1/void'], ['POST', '/api/entries/E1/correct'], ['POST', '/api/buses/01/documents'], ['POST', '/api/buses/01/documents/remove'], ['POST', '/api/import'],
     ['POST', '/api/diesel-prices'], ['POST', '/api/users/3/approve'], ['POST', '/api/join-code/regenerate'], ['GET', '/api/approvals'], ['POST', '/api/approvals/accounts/3/approve'], ['POST', '/api/approvals/accounts/3/reject'], ['POST', '/api/approvals/resets/3/approve'], ['POST', '/api/approvals/resets/3/reject'],

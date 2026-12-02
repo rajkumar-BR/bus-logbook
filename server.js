@@ -14,7 +14,7 @@ import { createLive } from './src/live.js';
 import { createAccounts } from './src/accounts.js';
 import { contentTypeFor, isSafeLink } from './src/storage/files.js';
 import { createBillReader, UserError } from './src/ai.js';
-import { mayCall, isManagement, ACCESS, ROLES, ROLE_LABELS } from './src/permissions.js';
+import { mayCall, isManagement, needsApproval, ACCESS, ROLES, ROLE_LABELS } from './src/permissions.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT) || 3000;
@@ -293,7 +293,7 @@ app.get('/api/users', wrap(async (req) => {
   const buses = (await req.service.listBuses()).filter((b) => b.active !== false).map((b) => ({ bus_no: b.bus_no, route: b.route || '' }));
   return {
     users: await accounts.listSchoolUsers(school),
-    join_code: await accounts.getJoinCode(school),
+    ...(isManagement(req.user.role) ? { join_code: await accounts.getJoinCode(school) } : {}), // only management gives out the organisation code
     roles: ROLES.map((role) => ({ role, label: ROLE_LABELS[role], ...ACCESS[role] })),
     buses,
     me: String(req.user.user_id),
@@ -303,6 +303,10 @@ app.post('/api/users', wrap(async (req) => {
   const body = req.body || {};
   const role = String(body.role || '');
   if (!ROLES.includes(role)) throw new UserError('Choose a role.');
+  // Staff may add staff and drivers, never a manager. What they add follows the rules of creating your own account:
+  // staff work at once, a driver waits for management's approval. Management's accounts work at once.
+  const byManager = isManagement(req.user.role);
+  if (!byManager && role === 'management') throw new UserError('Only management can add a management account.', 403);
   if (!String(body.name || '').trim()) throw new UserError('Enter the name.');
   let busNo = '';
   if (role === 'driver') {
@@ -310,9 +314,8 @@ app.post('/api/users', wrap(async (req) => {
     const buses = await req.service.listBuses();
     if (!buses.some((b) => b.bus_no === busNo && b.active !== false)) throw new UserError('Choose the bus this driver drives.');
   }
-  // made by a manager, so the account works at once: no approval step
-  const id = await accounts.createUser({ schoolId: req.user.school_id, email: body.email || '', phone: body.phone || '', password: String(body.password || ''), name: body.name, role, busNo, approved: true });
-  return { user_id: String(id) };
+    const id = await accounts.createUser({ schoolId: req.user.school_id, email: body.email || '', phone: body.phone || '', password: String(body.password || ''), name: body.name, role, busNo, approved: byManager || !needsApproval(role) });
+  return { user_id: String(id), approved: byManager || !needsApproval(role) };
 }));
 app.put('/api/users/:id', wrap(async (req) => {
   const body = req.body || {};

@@ -95,7 +95,7 @@ test('each role reaches only what it should, on the real server', opts, async ()
     assert.ok('entries' in (await call(mgr, 'GET', '/api/buses/01')).json); // the service history is there for management
 
     // STAFF: no fleet, reports, charts data, change log, users; the bus page has no service history
-    for (const p of ['/api/fleet', '/api/reports/daily?start_date=2026-12-01', '/api/reports/monthly-expenses', '/api/reports/fuel?start_date=2026-12-01&end_date=2026-12-02', '/api/changelog', '/api/repeats', '/api/users', '/api/entries/E1']) assert.equal((await call(stf, 'GET', p)).status, 403, p);
+    for (const p of ['/api/fleet', '/api/reports/daily?start_date=2026-12-01', '/api/reports/monthly-expenses', '/api/reports/fuel?start_date=2026-12-01&end_date=2026-12-02', '/api/changelog', '/api/repeats', '/api/approvals', '/api/entries/E1']) assert.equal((await call(stf, 'GET', p)).status, 403, p);
     for (const p of ['/api/lists', '/api/buses', '/api/tyres', '/api/outpasses', '/api/buses/01/timetable', '/api/buses/02/fuel', '/api/buses/02/fees']) assert.equal((await call(stf, 'GET', p)).status, 200, p);
     const staffBus = (await call(stf, 'GET', '/api/buses/01')).json;
     assert.deepEqual([staffBus.limited, staffBus.bus.bus_no, 'entries' in staffBus, 'facts' in staffBus, 'spending' in staffBus, 'findings' in staffBus], [true, '01', false, false, false, false]);
@@ -120,6 +120,8 @@ test('each role reaches only what it should, on the real server', opts, async ()
     assert.equal((await call(drv, 'GET', '/api/buses/01/fuel')).status, 200);
     for (const p of ['/api/buses/02', '/api/buses/02/timetable', '/api/buses/02/fuel', '/api/buses/01/fees', '/api/fleet', '/api/tyres', '/api/outpasses', '/api/reports/daily?start_date=2026-12-01', '/api/changelog', '/api/users']) assert.equal((await call(drv, 'GET', p)).status, 403, p);
     assert.equal((await call(drv, 'GET', '/api/trip-plans?bus_no=02')).status, 403);
+    assert.equal((await call(drv, 'GET', '/api/users')).status, 403);
+    assert.equal((await call(drv, 'POST', '/api/users', { name: 'X', role: 'staff', phone: '9000000009', password: 'long enough pw' })).status, 403);
     assert.equal((await call(drv, 'GET', '/api/trip-plans?bus_no=01&date=2026-12-01')).status, 200);
     assert.equal((await call(drv, 'POST', '/api/buses/01/fuel', { fuel_date: '2026-11-29', litres: 30, amount: 2700 })).status, 200);
     assert.equal((await call(drv, 'POST', '/api/buses/02/fuel', { fuel_date: '2026-11-29', litres: 30, amount: 2700 })).status, 403);
@@ -163,7 +165,20 @@ test('each role reaches only what it should, on the real server', opts, async ()
     assert.equal((await call(mgr, 'POST', '/api/users', { name: 'Kumar', role: 'driver', phone: '9000000005', password: 'long enough pw' })).status, 400);
     assert.equal((await call(mgr, 'POST', '/api/users', { name: 'Kumar', role: 'driver', bus_no: '01', phone: '9000000005', password: 'long enough pw' })).status, 200);
     assert.equal((await login('9000000005', 'long enough pw')).status, 200);
-    assert.equal((await call(stf, 'POST', '/api/users', { name: 'X', role: 'staff', phone: '9000000006', password: 'long enough pw' })).status, 403);
+    // staff see the users (without the organisation code) and add staff and drivers; a manager cannot be added by them, and a driver waits for approval
+    const seen = (await call(stf, 'GET', '/api/users')).json;
+    assert.equal(seen.join_code, undefined);
+    assert.ok(seen.users.length >= 3);
+    assert.equal((await call(stf, 'POST', '/api/users', { name: 'Boss', role: 'management', phone: '9000000007', password: 'long enough pw' })).status, 403);
+    const addedStaff = await call(stf, 'POST', '/api/users', { name: 'New Staff', role: 'staff', phone: '9000000006', password: 'long enough pw' });
+    assert.deepEqual([addedStaff.status, addedStaff.json.approved], [200, true]);
+    assert.equal((await login('9000000006', 'long enough pw')).status, 200);
+    const addedDriver = await call(stf, 'POST', '/api/users', { name: 'New Driver', role: 'driver', bus_no: '01', phone: '9000000008', password: 'long enough pw' });
+    assert.deepEqual([addedDriver.status, addedDriver.json.approved], [200, false]);
+    assert.equal((await login('9000000008', 'long enough pw')).status, 403); // waits for management
+    assert.equal((await call(stf, 'PUT', `/api/users/${addedDriver.json.user_id}`, { approved: true })).status, 403);
+    assert.equal((await call(stf, 'DELETE', `/api/users/${addedDriver.json.user_id}`)).status, 403);
+    assert.equal((await call(stf, 'POST', '/api/join-code/regenerate')).status, 403);
     const regenerated = (await call(mgr, 'POST', '/api/join-code/regenerate')).json.join_code;
     assert.notEqual(regenerated, code);
     assert.equal((await call('', 'POST', '/api/join', { code, name: 'Late One', phone: '9000000001', password: 'long enough pw', role: 'staff' })).status, 403); // the old code no longer works

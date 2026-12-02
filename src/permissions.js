@@ -14,12 +14,12 @@ export const isManagement = (role) => normaliseRole(role) === 'management';
 
 const BUS = '[^/]+';
 const STAFF_GET = [
-  /^\/api\/(lists|account|buses|trip-plans|tyres|outpasses)$/,
+  /^\/api\/(lists|account|buses|trip-plans|tyres|outpasses|users)$/, // staff see the list of users
   new RegExp(`^/api/buses/${BUS}$`),
   new RegExp(`^/api/buses/${BUS}/(timetable|fuel|fees)$`),
 ];
 const STAFF_POST = [
-  /^\/api\/(entries|check-repeat|bills\/read|reports\/daily|reports\/expense|tyres|tyres\/retread-return|tyres\/move|outpasses|buses)$/,
+  /^\/api\/(entries|check-repeat|bills\/read|reports\/daily|reports\/expense|tyres|tyres\/retread-return|tyres\/move|outpasses|buses|users)$/, // staff add users (the server limits which roles)
   new RegExp(`^/api/buses/${BUS}/(fuel|fees)$`),
   /^\/api\/outpasses\/[^/]+\/return$/,
 ];
@@ -67,9 +67,9 @@ export const ACCESS = {
     can: 'Add, edit and delete everything. Approve and manage users.',
   },
   staff: {
-    summary: 'Adds data and buses, looks at buses and edits timetables (add and change stops and km). Cannot delete, edit anything else, and cannot see the Fleet page, Reports, Charts or Change log.',
+    summary: 'Adds data, buses and users (staff and drivers), looks at buses and edits timetables (add and change stops and km). Cannot delete, edit or approve users or anything else, and cannot see the Fleet page, Reports, Charts or Change log.',
     pages: ['Buses', 'Timetable', 'Outpasses', 'Tyres', 'Enter a bill', 'Bus pages without the service history'],
-    can: 'Edit timetables: add and change stops and trip km. Add: buses, bills, bus days, expenses, fuel, fees collected, tyres, outpasses (and mark them returned).',
+    can: 'Edit timetables: add and change stops and trip km. Add: users (staff and drivers, a driver then waits for the approval of management), buses, bills, bus days, expenses, fuel, fees collected, tyres, outpasses (and mark them returned).',
   },
   driver: {
     summary: 'Sees only the bus linked to the account.',

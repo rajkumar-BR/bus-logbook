@@ -79,8 +79,8 @@ const NAV_FOR = { drive: '#drive', approvals: '#approvals', users: '#users', fle
 let isManager = false;
 let userRole = 'driver';
 let userBus = '';
-const MANAGER_ONLY = new Set(['fleet', 'charts', 'monthlyyearlyreport', 'fuelreport', 'expensedetail', 'incomereport', 'latereport', 'repeats', 'tyrereport', 'changelog', 'import', 'correct', 'editbus', 'users', 'approvals']);
-const DRIVER_BLOCKED = new Set(['outpasses', 'outpassprint', 'tyres', 'tyrebill', 'new']);
+const MANAGER_ONLY = new Set(['fleet', 'charts', 'monthlyyearlyreport', 'fuelreport', 'expensedetail', 'incomereport', 'latereport', 'repeats', 'tyrereport', 'changelog', 'import', 'correct', 'editbus', 'approvals']); // staff may open Users (see and add), drivers may not
+const DRIVER_BLOCKED = new Set(['outpasses', 'outpassprint', 'tyres', 'tyrebill', 'new', 'users']);
 const pageAllowed = (name) => Boolean(views[name]) && (isManager || (!MANAGER_ONLY.has(name) && !(userRole === 'driver' && DRIVER_BLOCKED.has(name)) && !(userRole === 'staff' && name === 'drive')));
 
 async function router() {
@@ -119,7 +119,7 @@ async function showAccount() {
     // the sidebar shows only the pages this login may open
     $$('.nav button').forEach((b) => {
       const name = (b.dataset.go || '').slice(1);
-      b.style.display = (name === 'users' || name === 'approvals' ? isManager : pageAllowed(name)) ? '' : 'none';
+      b.style.display = (name === 'approvals' ? isManager : pageAllowed(name)) ? '' : 'none';
     });
     if (isManager) setApprovalBadge(account.pending_approvals || 0);
     $('.brand span').textContent = account.organisation || 'Transport office';
@@ -1546,22 +1546,22 @@ async function viewUsers() {
       <td>${u.role === 'driver' ? (u.bus_no ? `Bus ${esc(u.bus_no)}` : '<span class="hint">no bus linked</span>') : '<span class="hint">all buses</span>'}</td>
       <td>${statusPill(u)}</td>
       <td>${when(u.created_at)}<div class="hint">last login ${esc(lastLogin(u.last_login_at))}</div></td>
-      <td class="tt-acts">${u.status === 'pending' || u.status === 'rejected' ? `<button type="button" class="btn" data-approve="${esc(u.user_id)}">Approve</button> ` : ''}<button type="button" class="btn ghost" data-uedit="${esc(u.user_id)}">Edit</button>
+      <td class="tt-acts mgr-only">${u.status === 'pending' || u.status === 'rejected' ? `<button type="button" class="btn" data-approve="${esc(u.user_id)}">Approve</button> ` : ''}<button type="button" class="btn ghost" data-uedit="${esc(u.user_id)}">Edit</button>
         <button type="button" class="btn ghost" data-upass="${esc(u.user_id)}">Reset password</button>${me ? '' : ` ${u.status === 'disabled' ? `<button type="button" class="btn ghost" data-uenable="${esc(u.user_id)}">Enable</button>` : u.status === 'active' ? `<button type="button" class="btn ghost" data-udisable="${esc(u.user_id)}">Disable</button>` : ''}
         <button type="button" class="icon-btn danger" data-udel="${esc(u.user_id)}" aria-label="Delete ${esc(u.name || 'this user')}" title="Delete">${ICON_TRASH}</button>`}</td>
     </tr>`;
   };
   main.innerHTML = `
     <div class="topbar"><div><h1>Users</h1><p class="sub">Everyone who can log in, their roles and what they can access</p></div><button class="btn" type="button" id="user-add">Add user</button></div>
-    ${pending.length ? `<div class="notice-warn"><b>${pending.length} account${pending.length === 1 ? ' is' : 's are'} waiting for your approval.</b> Review and decide on the <a href="#approvals">Approvals page</a>, where password reset requests are too.</div>` : ''}
-    <div class="panel report-panel">
+    ${pending.length && isManager ? `<div class="notice-warn"><b>${pending.length} account${pending.length === 1 ? ' is' : 's are'} waiting for your approval.</b> Review and decide on the <a href="#approvals">Approvals page</a>, where password reset requests are too.</div>` : ''}
+    ${data.join_code ? `<div class="panel report-panel">
       <div class="panel-h"><h2>Organisation code</h2><span class="hint">People enter this code on the “Create your account” page (${esc(location.origin)}/join.html)</span></div>
       <div class="op-bar"><span class="join-code" id="join-code">${esc(data.join_code)}</span><button class="btn ghost" type="button" id="code-copy">Copy</button><button class="btn ghost" type="button" id="code-new">Make a new code</button>
         <span class="hint">Staff can log in as soon as they create their account. Drivers and new managers wait here for approval. A new code stops the old one working; people who already have an account are not affected.</span></div>
-    </div>
+    </div>` : ''}
     <div class="panel report-panel">
       <div class="panel-h"><h2>All users · ${data.users.length}</h2><span class="hint">Waiting accounts are listed first</span></div>
-      <div class="tbl-wrap"><table><thead><tr><th>Name</th><th>Phone / email</th><th>Role</th><th>Bus</th><th>Status</th><th>Registered</th><th>Actions</th></tr></thead>
+      <div class="tbl-wrap"><table><thead><tr><th>Name</th><th>Phone / email</th><th>Role</th><th>Bus</th><th>Status</th><th>Registered</th><th class="mgr-only">Actions</th></tr></thead>
       <tbody>${data.users.map(row).join('')}</tbody></table></div>
     </div>
     <div class="panel report-panel">
@@ -1575,10 +1575,10 @@ async function viewUsers() {
     try { await fn(); toast(done); router(); } catch (err) { toast(err.message); }
   };
   $('#user-add').addEventListener('click', () => addUserDialog(data));
-  $('#code-copy').addEventListener('click', async () => {
+  $('#code-copy')?.addEventListener('click', async () => {
     try { await navigator.clipboard.writeText(data.join_code); toast('Code copied.'); } catch { toast(`The code is ${data.join_code}`); }
   });
-  $('#code-new').addEventListener('click', () => {
+  $('#code-new')?.addEventListener('click', () => {
     if (!confirm('Make a new organisation code? The old code stops working for new accounts.')) return;
     act(() => postJSON('/api/join-code/regenerate', {}), 'New code made.');
   });
@@ -1644,13 +1644,13 @@ function addUserDialog(data) {
     <div class="error" id="au-error" hidden></div>
     <div class="dlg-grid">
       <div class="field full"><label for="au-name">Name</label><input id="au-name" maxlength="80"></div>
-      <div class="field"><label for="au-role">Role</label><select id="au-role">${data.roles.map((r) => `<option value="${esc(r.role)}" ${r.role === 'staff' ? 'selected' : ''}>${esc(r.label)}</option>`).join('')}</select></div>
+      <div class="field"><label for="au-role">Role</label><select id="au-role">${data.roles.filter((r) => isManager || r.role !== 'management').map((r) => `<option value="${esc(r.role)}" ${r.role === 'staff' ? 'selected' : ''}>${esc(r.label)}</option>`).join('')}</select></div>
       <div class="field" id="au-bus-field"><label for="au-bus">Bus (drivers)</label><select id="au-bus"><option value="">Choose the bus…</option>${data.buses.map((b) => `<option value="${esc(b.bus_no)}">Bus ${esc(b.bus_no)}${b.route ? ` · ${esc(b.route)}` : ''}</option>`).join('')}</select></div>
       <div class="field"><label for="au-phone">Phone number</label><input id="au-phone" inputmode="tel" autocomplete="off"></div>
       <div class="field"><label for="au-email">Email</label><input id="au-email" type="email" autocomplete="off"></div>
       <div class="field full"><label for="au-pass">Starting password (at least 8 characters)</label><input id="au-pass" type="text" autocomplete="off" minlength="8"></div>
     </div>
-    <p class="hint">Give a phone number or an email (either one is enough). The account works at once. Tell the person the password and ask them to keep it private.</p>
+    <p class="hint">Give a phone number or an email (either one is enough). ${isManager ? 'The account works at once.' : 'A staff account works at once. A driver account waits for management to approve it.'} Tell the person the password and ask them to keep it private.</p>
     <div class="btns"><button class="btn ghost" type="button" id="au-close">Close</button><button class="btn" type="submit">Add user</button></div></form>`;
   document.body.append(dlg);
   dlg.addEventListener('close', () => dlg.remove());
@@ -1663,9 +1663,9 @@ function addUserDialog(data) {
     ev.preventDefault();
     const body = { name: q('au-name').value, role: q('au-role').value, phone: q('au-phone').value, email: q('au-email').value, password: q('au-pass').value, bus_no: q('au-bus').value };
     try {
-      await postJSON('/api/users', body);
+      const created = await postJSON('/api/users', body);
       dlg.close();
-      toast(`${body.name.trim()} can now log in.`);
+      toast(created.approved === false ? `${body.name.trim()} was added. Management must approve the account before they can log in.` : `${body.name.trim()} can now log in.`);
       router();
     } catch (err) {
       q('au-error').textContent = err.message;
