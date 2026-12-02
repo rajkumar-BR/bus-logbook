@@ -1,0 +1,13 @@
+// Used by the GitHub build (--init-script). Maven Central answers "429 Too Many Requests" to GitHub's shared computers, so every project
+// first looks in Google's copy of Maven Central. What that copy does not have is still found in the usual places after it.
+
+def mirror = 'https://maven-central.storage-download.googleapis.com/maven2/'
+
+gradle.allprojects { project ->
+    project.buildscript.repositories { maven { url mirror } }
+    project.repositories { maven { url mirror } }
+}
+
+gradle.beforeSettings { settings ->
+    settings.pluginManagement.repositories { maven { url mirror } }
+}

@@ -76,12 +76,12 @@ jobs:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-        run: ./gradlew assembleRelease -PappVersionCode=${{ github.run_number }} -PappVersionName=1.0.${{ github.run_number }} --no-daemon
+        run: ./gradlew assembleRelease --init-script ../gradle-mirror.init.gradle -PappVersionCode=${{ github.run_number }} -PappVersionName=1.0.${{ github.run_number }} --no-daemon
 
       - name: Build the debug app
         if: steps.key.outputs.signed != 'true'
         working-directory: android-app/android
-        run: ./gradlew assembleDebug -PappVersionCode=${{ github.run_number }} -PappVersionName=1.0.${{ github.run_number }} --no-daemon
+        run: ./gradlew assembleDebug --init-script ../gradle-mirror.init.gradle -PappVersionCode=${{ github.run_number }} -PappVersionName=1.0.${{ github.run_number }} --no-daemon
 
       - name: Name the file
         run: |
