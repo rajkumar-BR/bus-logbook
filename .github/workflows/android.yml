@@ -38,12 +38,16 @@ jobs:
           cache: npm
           cache-dependency-path: android-app/package-lock.json
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: 21
 
+      # The runner already has the Android tools. Installing the helper's default extra packages fails (the old "tools" package is gone),
+      # so none are asked for; the build downloads the platform it needs once the licences are accepted.
       - uses: android-actions/setup-android@v3
+        with:
+          packages: ''
 
       - name: Install the app's packages
         run: npm ci
