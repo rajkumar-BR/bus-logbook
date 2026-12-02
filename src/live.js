@@ -7,8 +7,10 @@
 import { randomUUID } from 'node:crypto';
 import { POSITION_DAYS } from './schema.js';
 import { UserError } from './ai.js';
+import { detect } from './geofence.js';
 
 const MAX_POINTS_PER_CALL = 200;
+const DETECT_WINDOW_MS = 15 * 60 * 1000; // arrival and leaving are looked for in the last 15 minutes of positions
 const MAX_RUN_HOURS = 18; // a run still open after this long is treated as forgotten
 const PRUNE_EVERY_MS = 60 * 60 * 1000;
 const lastPrune = new Map(); // per organisation, so old positions are cleared about once an hour
@@ -143,7 +145,30 @@ export function createLive(storage, { user = '', now = () => new Date(), today =
     }
     await live.append('Bus positions', rows);
     await pruneOldPositions();
-    return { saved: rows.length, skipped: Math.min(points.length, MAX_POINTS_PER_CALL) - rows.length };
+    const events = run.status === 'Running' && rows.length ? await detectEvents(run) : [];
+    return { saved: rows.length, skipped: Math.min(points.length, MAX_POINTS_PER_CALL) - rows.length, events };
+  }
+
+  // Looks at the latest positions of a running trip and records the stops the bus has arrived at or left (see geofence.js).
+  async function detectEvents(run) {
+    const stops = await stopsOf(run);
+    if (!stops.some((s) => s.latitude !== '' && s.longitude !== '')) return []; // no stop has a place yet
+    const since = iso(new Date(Math.max(new Date(run.started_at).getTime(), now().getTime() - DETECT_WINDOW_MS)));
+    const [rows, known] = await Promise.all([
+      live.find('Bus positions', { equals: { run_id: run.run_id }, after: ['recorded_at', since], orderBy: 'recorded_at' }),
+      live.find('Stop events', { equals: { run_id: run.run_id } }),
+    ]);
+    const ms = (t) => (t ? new Date(t).getTime() : null);
+    const found = detect({
+      stops,
+      positions: rows.map((p) => ({ at: ms(p.recorded_at), latitude: Number(p.latitude), longitude: Number(p.longitude), accuracy_m: num(p.accuracy_m), speed_kmh: num(p.speed_kmh) })),
+      events: known.map((e) => ({ stop_id: e.stop_id, stop_order: Number(e.stop_order), arrived_at: ms(e.arrived_at), left_at: ms(e.left_at) })),
+    });
+    const saved = [];
+    for (const f of found) {
+      saved.push(await recordEvent(run.run_id, { kind: f.kind, stop_id: f.stop_id, at: iso(new Date(f.at)), source: 'auto', latitude: f.latitude, longitude: f.longitude, accuracy_m: f.accuracy_m }));
+    }
+    return saved;
   }
 
   // Positions older than POSITION_DAYS days are removed, checked about once an hour.

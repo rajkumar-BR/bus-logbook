@@ -92,6 +92,8 @@ Other admin commands: `create-user`, `set-role`, `disable-user`, `enable-user`. 
 
 Each timetable stop has a place (latitude, longitude and a radius, set on the Timetable page). The driver's phone app starts a **run** (one trip, morning or evening), sends the bus position every few seconds, and records when the bus **arrived at** and **left** each stop (automatically, or by the driver's button). The calls, all under `/api`: `GET /buses/:bus/run` (the trip running now), `POST /buses/:bus/runs` (start), `POST /runs/:id/events` (`kind` arrived or left), `POST /runs/:id/positions` (a batch), `POST /runs/:id/end`. A driver can only use their own bus. Management reads `GET /live` (buses on a trip now with their last position), `GET /runs?date=&bus_no=` (planned against actual times) and `GET /runs/:id/trail`.
 
+The server notices arriving and leaving from the positions (`src/geofence.js`; two slow fixes inside a stop's radius = arrived), so the phone only has to send positions. The driver's screen is the **Drive** page (`public/drive.js`), which works in any browser. The Android app that keeps recording with the screen off is in `android-app/` and is built on GitHub (see `android-app/README.md`).
+
 The arrived and left times and the trips are kept for good (tables Trip runs and Stop events). Bus positions are removed after 7 days (`POSITION_DAYS` in `src/schema.js`; cleared about once an hour). These three tables are read and written one query at a time (`storage.live`), so positions arriving every few seconds do not slow the rest of the app.
 
 ## Importing from Excel

@@ -14,8 +14,8 @@ function memoryStorage(initial = {}) {
     tables,
     async read(tab) { return tables[tab].map((r) => ({ ...r })); },
     live: {
-      async find(tab, { equals = {}, newestFirst = false, orderBy = '_id', limit = 0 } = {}) {
-        let rows = tables[tab].map((r, i) => ({ ...r, _id: i })).filter((r) => matches(r, equals));
+      async find(tab, { equals = {}, after = null, newestFirst = false, orderBy = '_id', limit = 0 } = {}) {
+        let rows = tables[tab].map((r, i) => ({ ...r, _id: i })).filter((r) => matches(r, equals) && (!after || String(r[after[0]]) > after[1]));
         rows.sort((a, b) => (String(a[orderBy]) < String(b[orderBy]) ? -1 : String(a[orderBy]) > String(b[orderBy]) ? 1 : 0));
         if (newestFirst) rows.reverse();
         if (limit) rows = rows.slice(0, limit);
@@ -105,7 +105,7 @@ test('positions are saved in batches, bad points are skipped, and the last one s
     { at: '2026-12-02T02:04:30Z', latitude: 12.9716, longitude: 80.2209, accuracy_m: 8 },
     { latitude: 999, longitude: 80 }, { latitude: 'x', longitude: 1 }, { at: 'not a time', latitude: 12, longitude: 80 },
   ]);
-  assert.deepEqual(saved, { saved: 2, skipped: 3 });
+  assert.deepEqual(saved, { saved: 2, skipped: 3, events: [] });
   await live.recordEvent(run.run_id, { kind: 'arrived', stop_id: 'S1', at: '2026-12-02T02:04:40Z' });
   const [bus] = await live.getLive();
   assert.deepEqual([bus.bus_no, bus.driver_name, bus.direction], ['01', 'Ravi', 'morning']);
@@ -113,6 +113,25 @@ test('positions are saved in batches, bad points are skipped, and the last one s
   assert.deepEqual([bus.last_stop.stop, bus.next_stop], ['Valaiyur', 'School']);
   assert.equal((await live.getTrail(run.run_id)).points.length, 2);
   await assert.rejects(live.addPositions(run.run_id, 'nope'), /list of positions/);
+});
+
+test('sending positions records the stops the bus arrived at and left, by itself', async () => {
+  const { live, clock } = setup();
+  const { run } = await live.startRun('01', { trip_number: 1, direction: 'morning' });
+  const at = (sec) => new Date(Date.UTC(2026, 11, 2, 3, 0, sec)).toISOString();
+  const near = (m) => ({ latitude: 12.9716 + m / 111320, longitude: 80.2209, accuracy_m: 8, speed_kmh: 4 });
+  clock.t = new Date('2026-12-02T03:02:00Z');
+  const first = await live.addPositions(run.run_id, [{ at: at(10), ...near(-300) }, { at: at(40), ...near(-20) }, { at: at(55), ...near(0) }]);
+  assert.deepEqual(first.events.map((e) => [e.stop, e.arrived_at, e.arrived_source, e.left_at]), [['Valaiyur', '2026-12-02T03:00:40Z', 'auto', '']]);
+  const again = await live.addPositions(run.run_id, [{ at: at(70), ...near(3) }]); // still there: nothing new
+  assert.deepEqual(again.events, []);
+  const left = await live.addPositions(run.run_id, [{ at: at(90), ...near(160) }, { at: at(105), ...near(200) }]);
+  assert.deepEqual(left.events.map((e) => [e.stop, e.left_at, e.left_source]), [['Valaiyur', '2026-12-02T03:01:30Z', 'auto']]);
+  assert.equal((await live.getRuns({ date: '2026-12-02' }))[0].events.length, 1);
+  await live.recordEvent(run.run_id, { kind: 'arrived', stop_id: 'S2', at: '2026-12-02T03:01:50Z', source: 'manual' }); // the driver taps by hand
+  assert.equal((await live.getRuns({ date: '2026-12-02' }))[0].events.find((e) => e.stop_id === 'S2').arrived_source, 'manual');
+  await live.endRun(run.run_id);
+  assert.deepEqual((await live.addPositions(run.run_id, [{ at: at(110), ...near(0) }])).events, []); // a finished trip records nothing more
 });
 
 test('positions older than 7 days are removed; the arrived and left times are not', async () => {

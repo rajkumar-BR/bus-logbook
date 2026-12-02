@@ -1,0 +1,17 @@
+{
+  "name": "bus-logbook-driver-app",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Android app for drivers: wraps the Bus Logbook site and records the trip in the background",
+  "scripts": {
+    "sync": "cap sync android"
+  },
+  "dependencies": {
+    "@capacitor/android": "^9.0.0",
+    "@capacitor/core": "^9.0.0",
+    "background-geolocation-local": "file:plugins/background-geolocation"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^9.0.0"
+  }
+}

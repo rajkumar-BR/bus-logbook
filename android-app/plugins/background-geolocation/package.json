@@ -1,0 +1,12 @@
+{
+    "name": "background-geolocation-local",
+    "version": "1.3.2",
+    "description": "A copy of @capacitor-community/background-geolocation 1.3.2 (MIT) with its Android build file brought up to date for the Android Gradle plugin and Java used by Capacitor 9. See README.md.",
+    "license": "MIT",
+    "private": true,
+    "capacitor": {
+        "android": {
+            "src": "android"
+        }
+    }
+}

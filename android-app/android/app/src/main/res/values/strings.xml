@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Bus Logbook</string>
+    <string name="title_activity_main">Bus Logbook</string>
+    <string name="package_name">com.buslogbook.driver</string>
+    <string name="custom_url_scheme">com.buslogbook.driver</string>
+</resources>

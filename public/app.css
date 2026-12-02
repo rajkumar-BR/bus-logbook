@@ -452,3 +452,15 @@ body:not(.is-manager):not(.is-staff) .tt-edit,body:not(.is-manager) .mgr-only,bo
 .nav button.has-pending{color:var(--accent-text)}
 
 .tt-loc{border-top:1px solid var(--line,#ddd);padding-top:10px}.tt-loc-row{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;align-items:end;margin-top:8px}@media (max-width:700px){.tt-loc-row{grid-template-columns:1fr 1fr}}
+
+/* the driver's trip screen: big buttons for a phone */
+.drive-start,.drive-bar{padding:16px;display:grid;gap:12px;max-width:560px}
+.drive-big{font-size:1.15rem;padding:16px}
+.drive-dir{display:grid;gap:8px}.drive-dir label{display:flex;gap:8px;align-items:center;font-size:1.05rem}
+.drive-stops{list-style:none;margin:14px 0 0;padding:0;display:grid;gap:8px;max-width:560px}
+.drive-stop{border:1px solid var(--line,#ddd);border-radius:10px;padding:10px 12px;display:grid;gap:6px;background:var(--panel,#fff)}
+.drive-stop.next{border-color:var(--accent,#2b6cb0);box-shadow:0 0 0 2px color-mix(in srgb,var(--accent,#2b6cb0) 25%,transparent)}
+.drive-stop.here{background:color-mix(in srgb,var(--ok,#2f855a) 12%,var(--panel,#fff))}
+.drive-stop-h{display:flex;gap:8px;align-items:baseline}.drive-n{font-family:var(--mono,monospace);opacity:.6}
+.drive-times{display:flex;gap:14px;flex-wrap:wrap}
+.drive-acts .btn{min-width:110px;padding:12px}
