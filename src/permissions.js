@@ -1,6 +1,6 @@
 // Who may do what. Every login has a role:
 //   management  everything: all pages, edit and delete, the Users page
-//   staff       adds data (bills, bus days, expenses, fuel, fees, tyres, outpasses) and looks at buses and timetables.
+//   staff       (shown as "Admin staff") adds data (bills, bus days, expenses, fuel, fees, tyres, outpasses) and looks at buses and timetables.
 //               No edit or delete, and no Fleet page, Reports, Charts, Change log, Import or Users; a bus page shows no service history.
 //   driver      only the bus linked to the account: its timetable, adding fuel records and recording bus days. Nothing else.
 //   security    only the Outpasses page: looks at the outpasses and adds new ones.
@@ -8,7 +8,7 @@
 // A login made before roles existed counts as management, so nobody loses access.
 
 export const ROLES = ['management', 'staff', 'security', 'staff_in_charge', 'driver'];
-export const ROLE_LABELS = { management: 'Management', staff: 'Staff', security: 'Security', staff_in_charge: 'Staff in charge', driver: 'Driver' };
+export const ROLE_LABELS = { management: 'Management', staff: 'Admin staff', security: 'Security', staff_in_charge: 'Staff in charge', driver: 'Driver' };
 // Staff can start using the app as soon as they register. Every other role waits for a manager to approve it.
 export const needsApproval = (role) => role !== 'staff';
 export const normaliseRole = (raw) => (!raw ? 'management' : ROLES.includes(raw) ? raw : 'driver'); // blank = an old login; anything unknown gets the least access
@@ -82,9 +82,9 @@ export const ACCESS = {
     can: 'Add, edit and delete everything. Approve and manage users.',
   },
   staff: {
-    summary: 'Adds data, buses and users (staff and drivers), looks at buses and edits timetables (add and change stops and km). Cannot delete, edit or approve users or anything else, and cannot see the Fleet page, Reports, Charts or Change log.',
+    summary: 'Adds data, buses and users (admin staff and drivers), looks at buses and edits timetables (add and change stops and km). Cannot delete, edit or approve users or anything else, and cannot see the Fleet page, Reports, Charts or Change log.',
     pages: ['Buses', 'Timetable', 'Outpasses', 'Tyres', 'Enter a bill', 'Bus pages without the service history'],
-    can: 'Edit timetables: add and change stops and trip km. Add: users (staff and drivers, a driver then waits for the approval of management), buses, bills, bus days, expenses, fuel, fees collected, tyres, outpasses (and mark them returned).',
+    can: 'Edit timetables: add and change stops and trip km. Add: users (admin staff and drivers, a driver then waits for the approval of management), buses, bills, bus days, expenses, fuel, fees collected, tyres, outpasses (and mark them returned).',
   },
   security: {
     summary: 'Sees only the Outpasses page and adds new outpasses. Cannot mark them returned, edit or delete.',

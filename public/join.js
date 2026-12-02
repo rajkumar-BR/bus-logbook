@@ -6,7 +6,7 @@ const role = document.getElementById('role');
 const roleNote = document.getElementById('roleNote');
 
 const NOTES = {
-  staff: 'Staff can log in as soon as the account is made.',
+  staff: 'Admin staff can log in as soon as the account is made.',
   driver: 'A manager must approve a driver account, and link it to your bus, before you can log in.',
   security: 'A manager must approve a security account before you can log in.',
   staff_in_charge: 'A manager must approve a staff in charge account before you can log in.',

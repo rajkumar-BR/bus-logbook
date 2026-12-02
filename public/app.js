@@ -134,7 +134,7 @@ async function showAccount() {
     who.textContent = account.name || account.identifier || account.email;
     const roleLine = document.createElement('div');
     roleLine.className = 'hint';
-    roleLine.textContent = { management: 'Management', staff: 'Staff', security: 'Security', staff_in_charge: 'Staff in charge', driver: 'Driver' }[userRole] || '';
+    roleLine.textContent = { management: 'Management', staff: 'Admin staff', security: 'Security', staff_in_charge: 'Staff in charge', driver: 'Driver' }[userRole] || '';
     const out = document.createElement('a');
     out.href = '#';
     out.textContent = 'Log out';
@@ -1474,7 +1474,7 @@ async function viewApprovals() {
   setApprovalBadge(data.pending);
   const when = (iso) => (iso ? `${fullDate(new Date(iso).toLocaleDateString('en-CA'))} ${new Date(iso).toTimeString().slice(0, 5)}` : '—');
   const contact = (u) => `${u.phone ? `<div class="mono">${esc(u.phone)}</div>` : ''}${u.email ? `<div>${esc(u.email)}</div>` : ''}`;
-  const roleName = { management: 'Management', staff: 'Staff', driver: 'Driver' };
+  const roleName = { management: 'Management', staff: 'Admin staff', security: 'Security', staff_in_charge: 'Staff in charge', driver: 'Driver' };
   const waitingResets = data.resets.filter((r) => r.status === 'pending');
   const decided = data.resets.filter((r) => r.status !== 'pending');
 
@@ -1567,7 +1567,7 @@ async function viewUsers() {
     ${data.join_code ? `<div class="panel report-panel">
       <div class="panel-h"><h2>Organisation code</h2><span class="hint">People enter this code on the “Create your account” page (${esc(location.origin)}/join.html)</span></div>
       <div class="op-bar"><span class="join-code" id="join-code">${esc(data.join_code)}</span><button class="btn ghost" type="button" id="code-copy">Copy</button><button class="btn ghost" type="button" id="code-new">Make a new code</button>
-        <span class="hint">Staff can log in as soon as they create their account. Drivers and new managers wait here for approval. A new code stops the old one working; people who already have an account are not affected.</span></div>
+        <span class="hint">Admin staff can log in as soon as they create their account. Drivers and new managers wait here for approval. A new code stops the old one working; people who already have an account are not affected.</span></div>
     </div>` : ''}
     <div class="panel report-panel">
       <div class="panel-h"><h2>All users · ${data.users.length}</h2><span class="hint">Waiting accounts are listed first</span></div>
@@ -1660,7 +1660,7 @@ function addUserDialog(data) {
       <div class="field"><label for="au-email">Email</label><input id="au-email" type="email" autocomplete="off"></div>
       <div class="field full"><label for="au-pass">Starting password (at least 8 characters)</label><input id="au-pass" type="text" autocomplete="off" minlength="8"></div>
     </div>
-    <p class="hint">Give a phone number or an email (either one is enough). ${isManager ? 'The account works at once.' : 'A staff account works at once. A driver account waits for management to approve it.'} Tell the person the password and ask them to keep it private.</p>
+    <p class="hint">Give a phone number or an email (either one is enough). ${isManager ? 'The account works at once.' : 'An admin staff account works at once. Any other account waits for management to approve it.'} Tell the person the password and ask them to keep it private.</p>
     <div class="btns"><button class="btn ghost" type="button" id="au-close">Close</button><button class="btn" type="submit">Add user</button></div></form>`;
   document.body.append(dlg);
   dlg.addEventListener('close', () => dlg.remove());

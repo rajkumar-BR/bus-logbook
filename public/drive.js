@@ -111,7 +111,7 @@ export async function viewDrive(ctx) {
         <div class="error" id="dr-error" hidden></div>
         <button class="btn drive-big" type="button" id="dr-start">Start trip</button>
         <p class="hint">${inApp() ? 'Keep location on. The phone records the trip even with the screen off.' : 'In a browser the trip is recorded only while this page stays open and the screen is on. The Android app records with the screen off.'}</p>`
-    : '<p class="hint">This bus has no timetable yet. Ask staff to add its stops on the Timetable page.</p>'}
+    : '<p class="hint">This bus has no timetable yet. Ask the office to add its stops on the Timetable page.</p>'}
       </div>`;
     $('#dr-bus')?.addEventListener('change', (e) => { state.busNo = e.target.value; paintStart(e.target.value); });
     $('#dr-start')?.addEventListener('click', async () => {
@@ -154,7 +154,7 @@ export async function viewDrive(ctx) {
     main.innerHTML = `<div class="topbar"><div><h1>Trip in progress</h1><p class="sub">Bus ${esc(run.bus_no)} · Trip ${run.trip_number} · ${run.direction === 'morning' ? 'Morning' : 'Evening'} · started ${hhmm(run.started_at)}</p></div></div>
       <div class="panel drive-bar" id="drive-root">
         <div>${gps} <span class="hint" id="drive-status">${state.queue.length ? `${state.queue.length} positions waiting to send` : state.sentAt ? `Sent ${hhmm(state.sentAt)}` : ''}</span></div>
-        ${placed ? '' : '<div class="notice-warn">The stops of this trip have no location yet, so arrivals are not noticed. Use the Arrived and Left buttons, and ask staff to set the stop locations on the Timetable page.</div>'}
+        ${placed ? '' : '<div class="notice-warn">The stops of this trip have no location yet, so arrivals are not noticed. Use the Arrived and Left buttons, and ask the office to set the stop locations on the Timetable page.</div>'}
         <button class="btn ghost danger" type="button" id="dr-end">End trip</button>
       </div>
       <ol class="drive-stops">${rows}</ol>`;
