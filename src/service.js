@@ -1827,6 +1827,13 @@ export function createService(storage, { readBill = null, today = localToday, us
     });
   }
 
+  // The location of a stop and nothing else (what a staff in charge may change): the name, times and students stay as they are.
+  async function updateStopLocation(stopId, input = {}) {
+    const current = (await storage.read('Bus stops')).find((r) => r.stop_id === stopId && r.record_status !== 'Removed');
+    if (!current) throw new UserError('That stop was not found.', 404);
+    return updateStop(stopId, { stop: current.stop, pickup_time: current.pickup_time, drop_time: current.drop_time, students: current.students, latitude: input.latitude ?? '', longitude: input.longitude ?? '', radius_m: input.radius_m ?? '' });
+  }
+
   async function updateStop(stopId, input) {
     const fields = stopFields(input || {});
     const now = localNow();
@@ -2115,5 +2122,5 @@ export function createService(storage, { readBill = null, today = localToday, us
     return I.buildTemplate({ kinds: lists.entry_kinds, systems: lists.systems });
   }
 
-  return { getLists, getFleet, getBus, getBusBasic, getEntry, getRepeats, getDailyReport, getMonthlyExpenses, getExpenseDetail, getFees, addFee, updateFee, removeFee, listOutpasses, addOutpass, updateOutpass, returnOutpass, removeOutpass, getFuel, getFuelReport, addFuel, updateFuel, removeFuel, addDieselPrice, removeDieselPrice, getTimetable, loadTimetable, addStop, updateStop, removeStop, setTripKm, removeTrip, saveDailyReport, saveExpense, setTripTimes, updateTrip, getTyres, addTyres, moveTyres, returnRetread, updateTyreCosts, getTripPlans, checkRepeat, readBillFields, addBusDocument, removeBusDocument, saveEntry, voidEntry, addBus, updateBus, listBuses, getChangeLog, importWorkbook, importTemplate };
+  return { getLists, getFleet, getBus, getBusBasic, getEntry, getRepeats, getDailyReport, getMonthlyExpenses, getExpenseDetail, getFees, addFee, updateFee, removeFee, listOutpasses, addOutpass, updateOutpass, returnOutpass, removeOutpass, getFuel, getFuelReport, addFuel, updateFuel, removeFuel, addDieselPrice, removeDieselPrice, getTimetable, loadTimetable, addStop, updateStop, updateStopLocation, removeStop, setTripKm, removeTrip, saveDailyReport, saveExpense, setTripTimes, updateTrip, getTyres, addTyres, moveTyres, returnRetread, updateTyreCosts, getTripPlans, checkRepeat, readBillFields, addBusDocument, removeBusDocument, saveEntry, voidEntry, addBus, updateBus, listBuses, getChangeLog, importWorkbook, importTemplate };
 }

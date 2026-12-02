@@ -464,3 +464,7 @@ body:not(.is-manager):not(.is-staff) .tt-edit,body:not(.is-manager) .mgr-only,bo
 .drive-stop-h{display:flex;gap:8px;align-items:baseline}.drive-n{font-family:var(--mono,monospace);opacity:.6}
 .drive-times{display:flex;gap:14px;flex-wrap:wrap}
 .drive-acts .btn{min-width:110px;padding:12px}
+
+/* security: no 'Mark returned'; staff in charge: only the pencil of a stop */
+body.is-security .op-return{display:none!important}
+body:not(.is-manager):not(.is-staff):not(.is-incharge) .tt-loc{display:none!important}

@@ -81,11 +81,13 @@ let userRole = 'driver';
 let userBus = '';
 const MANAGER_ONLY = new Set(['fleet', 'charts', 'monthlyyearlyreport', 'fuelreport', 'expensedetail', 'incomereport', 'latereport', 'repeats', 'tyrereport', 'changelog', 'import', 'correct', 'editbus', 'approvals']); // staff may open Users (see and add), drivers may not
 const DRIVER_BLOCKED = new Set(['outpasses', 'outpassprint', 'tyres', 'tyrebill', 'new', 'users']);
-const pageAllowed = (name) => Boolean(views[name]) && (isManager || (!MANAGER_ONLY.has(name) && !(userRole === 'driver' && DRIVER_BLOCKED.has(name)) && !(userRole === 'staff' && name === 'drive')));
+// security and staff in charge each have only their own page(s)
+const ROLE_PAGES = { security: ['outpasses', 'outpassprint'], staff_in_charge: ['timetable'] };
+const pageAllowed = (name) => Boolean(views[name]) && (ROLE_PAGES[userRole] ? ROLE_PAGES[userRole].includes(name) : isManager || (!MANAGER_ONLY.has(name) && !(userRole === 'driver' && DRIVER_BLOCKED.has(name)) && !(userRole === 'staff' && name === 'drive')));
 
 async function router() {
   const [name, arg] = location.hash.slice(1).split('/');
-  const home = isManager ? 'fleet' : userRole === 'driver' ? 'drive' : 'buses'; // a driver starts on the trip screen
+  const home = isManager ? 'fleet' : ROLE_PAGES[userRole] ? ROLE_PAGES[userRole][0] : userRole === 'driver' ? 'drive' : 'buses'; // a driver starts on the trip screen
   const view = pageAllowed(name) ? name : home;
   if (view !== name && name) history.replaceState(null, '', `#${home}`); // a page this login may not open sends it to its own home
   const navTarget = view === 'bus' && !isManager ? '#buses' : NAV_FOR[view];
@@ -116,6 +118,8 @@ async function showAccount() {
     userBus = account.bus_no || '';
     document.body.classList.toggle('is-manager', isManager);
     document.body.classList.toggle('is-staff', userRole === 'staff');
+    document.body.classList.toggle('is-security', userRole === 'security');
+    document.body.classList.toggle('is-incharge', userRole === 'staff_in_charge');
     // the sidebar shows only the pages this login may open
     $$('.nav button').forEach((b) => {
       const name = (b.dataset.go || '').slice(1);
@@ -130,7 +134,7 @@ async function showAccount() {
     who.textContent = account.name || account.identifier || account.email;
     const roleLine = document.createElement('div');
     roleLine.className = 'hint';
-    roleLine.textContent = { management: 'Management', staff: 'Staff', driver: 'Driver' }[userRole] || '';
+    roleLine.textContent = { management: 'Management', staff: 'Staff', security: 'Security', staff_in_charge: 'Staff in charge', driver: 'Driver' }[userRole] || '';
     const out = document.createElement('a');
     out.href = '#';
     out.textContent = 'Log out';
@@ -223,7 +227,7 @@ async function viewOutpasses() {
       <td>${fullDate(p.return_date)}<div class="hint">${p.return_time ? esc(p.return_time) : 'time not set'}</div></td>
       <td class="op-reason">${esc(p.reason)}</td>
       <td><span class="pill ${cls}"><i></i>${label}</span>${p.status === 'Returned' && p.returned_at ? `<div class="hint">back ${esc(p.returned_at.slice(0, 10) === p.out_date ? p.returned_at.slice(11) : `${fullDate(p.returned_at.slice(0, 10))} ${p.returned_at.slice(11)}`)}</div>` : ''}</td>
-      <td class="tt-acts"><button type="button" class="btn ghost" data-print="${esc(p.outpass_id)}">Print</button>${p.status === 'Out' ? ` <button type="button" class="btn ghost" data-return="${esc(p.outpass_id)}">Mark returned</button>` : ''}
+      <td class="tt-acts"><button type="button" class="btn ghost" data-print="${esc(p.outpass_id)}">Print</button>${p.status === 'Out' ? ` <button type="button" class="btn ghost op-return" data-return="${esc(p.outpass_id)}">Mark returned</button>` : ''}
         <button type="button" class="icon-btn mgr-only" data-edit="${esc(p.outpass_id)}" aria-label="Edit ${esc(p.pass_no)}" title="Edit">${ICON_EDIT}</button><button type="button" class="icon-btn danger mgr-only" data-del="${esc(p.outpass_id)}" aria-label="Delete ${esc(p.pass_no)}" title="Delete">${ICON_TRASH}</button></td>
     </tr>`;
   };
@@ -344,13 +348,13 @@ async function viewTimetable(busNo = '') {
   const rowHtml = (x) => `<tr data-stop="${esc(x.stop_id)}" data-text="${esc(x.stop.toLowerCase())}">
         <td>${x.stop_order}</td><td>${esc(x.stop)}</td><td class="mono"><b>${esc(x.pickup_time || '—')}</b></td><td class="mono"><b>${esc(x.drop_time || '—')}</b></td><td class="mono">${x.students === '' ? '—' : x.students}</td>
         <td>${x.latitude === '' ? '<span class="hint">not set</span>' : `<a href="https://www.google.com/maps?q=${x.latitude},${x.longitude}" target="_blank" rel="noopener" title="${x.latitude}, ${x.longitude} · ${x.radius_m} m">On map</a>`}</td>
-        <td class="tt-acts tt-edit"><button type="button" class="icon-btn" data-edit="${esc(x.stop_id)}" aria-label="Edit ${esc(x.stop)}" title="Edit">${ICON_EDIT}</button><button type="button" class="icon-btn danger mgr-only" data-del="${esc(x.stop_id)}" aria-label="Delete ${esc(x.stop)}" title="Delete">${ICON_TRASH}</button></td>
+        <td class="tt-acts tt-loc"><button type="button" class="icon-btn" data-edit="${esc(x.stop_id)}" aria-label="Edit ${esc(x.stop)}" title="Edit">${ICON_EDIT}</button><button type="button" class="icon-btn danger mgr-only" data-del="${esc(x.stop_id)}" aria-label="Delete ${esc(x.stop)}" title="Delete">${ICON_TRASH}</button></td>
       </tr>`;
   const tripHtml = (t) => `<div class="panel report-panel tt-trip" data-trip="${t.trip_number}">
       <div class="panel-h"><div><h2>Trip ${t.trip_number}</h2>
         <p class="hint tt-km">Morning trip total: <b>${kmLabel(t.morning_km)}</b> · Evening trip total: <b>${kmLabel(t.evening_km)}</b> · ${t.stops.length} stop${t.stops.length === 1 ? '' : 's'} · ${t.students.toLocaleString('en-IN')} students</p></div>
         <span class="tt-trip-acts tt-edit"><button type="button" class="btn ghost" data-km="${t.trip_number}">Edit km</button> <button type="button" class="btn ghost" data-add-to="${t.trip_number}">+ Add stop</button> <button type="button" class="btn ghost danger mgr-only" data-del-trip="${t.trip_number}">Delete trip</button></span></div>
-      <div class="tbl-wrap"><table><thead><tr><th>Order</th><th>Stop</th><th>Morning pickup time</th><th>Evening drop time</th><th>Students</th><th>Location</th><th class="tt-edit">Actions</th></tr></thead>
+      <div class="tbl-wrap"><table><thead><tr><th>Order</th><th>Stop</th><th>Morning pickup time</th><th>Evening drop time</th><th>Students</th><th>Location</th><th class="tt-loc">Actions</th></tr></thead>
       <tbody>${t.stops.map(rowHtml).join('') || '<tr><td colspan="7" class="hint">No stops in this trip yet.</td></tr>'}</tbody></table></div>
     </div>`;
 
@@ -393,7 +397,13 @@ async function viewTimetable(busNo = '') {
         <p class="hint" id="tt-loc-note" aria-live="polite"></p></div>
       <div class="btns full"><button class="btn" type="submit">${x ? 'Save stop' : 'Add stop'}</button> <button class="btn ghost" type="button" id="tt-cancel">Cancel</button></div>
     </form>`;
-    $('#tt-stop').focus();
+    // a staff in charge changes only the location: the other boxes are shown but locked
+    const onlyLocation = userRole === 'staff_in_charge';
+    if (onlyLocation) {
+      $$('#tt-form input, #tt-form select').forEach((el) => { if (!['tt-lat', 'tt-lng', 'tt-rad'].includes(el.id)) el.disabled = true; });
+      $('#tt-error').insertAdjacentHTML('beforebegin', '<div class="hint full">You can change only the location of the stop.</div>');
+      $('#tt-lat').focus();
+    } else $('#tt-stop').focus();
     if (!x) $('#tt-trip').addEventListener('change', (e) => { $('#tt-order').value = nextOrderIn(e.target.value); });
     $('#tt-cancel').addEventListener('click', () => { slot.innerHTML = ''; });
     $('#tt-here').addEventListener('click', () => {
@@ -410,7 +420,7 @@ async function viewTimetable(busNo = '') {
       ev.preventDefault();
       const body = { trip_number: $('#tt-trip').value, stop: $('#tt-stop').value, stop_order: $('#tt-order').value, pickup_time: $('#tt-pick').value, drop_time: $('#tt-drop').value, students: $('#tt-students').value, latitude: $('#tt-lat').value, longitude: $('#tt-lng').value, radius_m: $('#tt-rad').value };
       try {
-        if (x) { const r = await putJSON(`/api/stops/${encodeURIComponent(x.stop_id)}`, body); toast(r.changed ? 'Stop saved.' : 'Nothing was changed.'); }
+        if (x) { const r = onlyLocation ? await putJSON(`/api/stops/${encodeURIComponent(x.stop_id)}/location`, { latitude: body.latitude, longitude: body.longitude, radius_m: body.radius_m }) : await putJSON(`/api/stops/${encodeURIComponent(x.stop_id)}`, body); toast(r.changed ? 'Stop saved.' : 'Nothing was changed.'); }
         else { await postJSON(`/api/buses/${encodeURIComponent(tt.bus_no)}/stops`, body); toast('Stop added.'); }
         router();
       } catch (err) {
@@ -1527,7 +1537,7 @@ async function viewApprovals() {
 
 // ---------- Users (management): who can log in, their roles and access, and approving new accounts
 
-const ROLE_PILL = { management: 'ok', staff: 'warn', driver: 'crit' };
+const ROLE_PILL = { management: 'ok', staff: 'warn', security: 'warn', staff_in_charge: 'warn', driver: 'crit' };
 const rolePill = (role, label) => `<span class="pill ${ROLE_PILL[role] || 'warn'}"><i></i>${esc(label)}</span>`;
 
 async function viewUsers() {

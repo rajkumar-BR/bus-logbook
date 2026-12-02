@@ -79,7 +79,7 @@ test('each role reaches only what it should, on the real server', opts, async ()
     const users = (await call(mgr, 'GET', '/api/users')).json;
     assert.equal(users.join_code, code);
     assert.deepEqual(users.users.map((u) => [u.name, u.role, u.status]), [['Ravi', 'driver', 'pending'], ['Boss', 'management', 'active'], ['Asha K', 'staff', 'active']]);
-    assert.equal(users.roles.length, 3);
+    assert.deepEqual(users.roles.map((r) => r.role), ['management', 'staff', 'security', 'staff_in_charge', 'driver']);
     const driverId = users.users.find((u) => u.name === 'Ravi').user_id;
     assert.equal((await call(mgr, 'PUT', `/api/users/${driverId}`, { approved: true, bus_no: '99' })).status, 400); // a bus that does not exist
     assert.equal((await call(mgr, 'PUT', `/api/users/${driverId}`, { approved: true, bus_no: '01' })).status, 200);
@@ -165,6 +165,22 @@ test('each role reaches only what it should, on the real server', opts, async ()
     assert.equal((await call(mgr, 'POST', '/api/users', { name: 'Kumar', role: 'driver', phone: '9000000005', password: 'long enough pw' })).status, 400);
     assert.equal((await call(mgr, 'POST', '/api/users', { name: 'Kumar', role: 'driver', bus_no: '01', phone: '9000000005', password: 'long enough pw' })).status, 200);
     assert.equal((await login('9000000005', 'long enough pw')).status, 200);
+    // security: outpasses only; staff in charge: the timetable's stop locations only (both are added by management here, so they work at once)
+    const addedSecurity = await call(mgr, 'POST', '/api/users', { name: 'Gate', role: 'security', phone: '9000000011', password: 'long enough pw' });
+    const addedCharge = await call(mgr, 'POST', '/api/users', { name: 'In Charge', role: 'staff_in_charge', phone: '9000000012', password: 'long enough pw' });
+    assert.deepEqual([addedSecurity.status, addedCharge.status], [200, 200]);
+    const sec = (await login('9000000011', 'long enough pw')).cookie;
+    const chg = (await login('9000000012', 'long enough pw')).cookie;
+    assert.equal((await call(sec, 'GET', '/api/account')).json.role, 'security');
+    assert.equal((await call(sec, 'GET', '/api/outpasses')).status, 200);
+    assert.equal((await call(sec, 'POST', '/api/outpasses', { out_date: '2026-12-02', out_time: '10:00', reason: 'Service', return_date: '2026-12-02', other_vehicle: 'TN 01 AB 1234' })).status, 200);
+    for (const [m, p, b] of [['GET', '/api/buses'], ['GET', '/api/users'], ['GET', '/api/fleet'], ['POST', '/api/users', { name: 'X', role: 'staff', phone: '9000000013', password: 'long enough pw' }], ['GET', '/api/buses/01/timetable'], ['POST', `/api/outpasses/${passId}/return`, {}], ['DELETE', `/api/outpasses/${passId}`]]) assert.equal((await call(sec, m, p, b)).status, 403, `security ${m} ${p}`);
+    const stopOne = (await call(chg, 'GET', '/api/buses/01/timetable')).json.trips[0].stops[0];
+    const placed2 = await call(chg, 'PUT', `/api/stops/${stopOne.stop_id}/location`, { latitude: '12.5', longitude: '80.5', radius_m: '90', stop: 'Hacked', pickup_time: '01:00', students: 999 });
+    assert.equal(placed2.status, 200);
+    const after = (await call(chg, 'GET', '/api/buses/01/timetable')).json.trips[0].stops[0];
+    assert.deepEqual([after.latitude, after.longitude, after.radius_m, after.stop, after.pickup_time, after.students], [12.5, 80.5, 90, stopOne.stop, stopOne.pickup_time, stopOne.students]); // only the location changed
+    for (const [m, p, b] of [['PUT', `/api/stops/${stopOne.stop_id}`, { stop: 'X' }], ['POST', '/api/buses/01/stops', { stop: 'X' }], ['DELETE', `/api/stops/${stopOne.stop_id}`], ['GET', '/api/outpasses'], ['GET', '/api/users']]) assert.equal((await call(chg, m, p, b)).status, 403, `in charge ${m} ${p}`);
     // staff see the users (without the organisation code) and add staff and drivers; a manager cannot be added by them, and a driver waits for approval
     const seen = (await call(stf, 'GET', '/api/users')).json;
     assert.equal(seen.join_code, undefined);

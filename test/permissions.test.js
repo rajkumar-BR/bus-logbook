@@ -10,18 +10,20 @@ const driver = { role: 'driver', bus_no: '01' };
 const unlinkedDriver = { role: 'driver', bus_no: '' };
 
 test('roles: a login without a role is management, an unknown one gets the least access', () => {
-  assert.deepEqual(ROLES, ['management', 'staff', 'driver']);
+  assert.deepEqual(ROLES, ['management', 'staff', 'security', 'staff_in_charge', 'driver']);
   assert.equal(normaliseRole(undefined), 'management');
   assert.equal(normaliseRole(''), 'management');
   assert.equal(normaliseRole('staff'), 'staff');
   assert.equal(normaliseRole('driver'), 'driver');
+  assert.equal(normaliseRole('security'), 'security');
+  assert.equal(normaliseRole('staff_in_charge'), 'staff_in_charge');
   assert.equal(normaliseRole('owner'), 'driver');
   assert.equal(isManagement(null), true);
   assert.equal(isManagement('staff'), false);
 });
 
-test('staff are active at once; drivers and managers need approval', () => {
-  assert.deepEqual(ROLES.map((r) => [r, needsApproval(r)]), [['management', true], ['staff', false], ['driver', true]]);
+test('staff are active at once; every other role needs approval', () => {
+  assert.deepEqual(ROLES.map((r) => [r, needsApproval(r)]), [['management', true], ['staff', false], ['security', true], ['staff_in_charge', true], ['driver', true]]);
 });
 
 test('management may do everything', () => {
@@ -84,4 +86,25 @@ test('bus numbers in a path are compared exactly, even when written with escapes
   assert.equal(mayCall({ role: 'driver', bus_no: 'A B' }, 'GET', '/api/buses/A%20B'), true);
   assert.equal(mayCall(driver, 'GET', '/api/buses/01/../02'), false);
   assert.equal(mayCall(driver, 'GET', '/api/buses/01/fuel/extra'), false);
+});
+
+const security = { role: 'security' };
+const incharge = { role: 'staff_in_charge' };
+
+test('security sees the outpasses and adds one, nothing else', () => {
+  for (const [m, p] of [['GET', '/api/account'], ['GET', '/api/lists'], ['GET', '/api/outpasses'], ['POST', '/api/outpasses'], ['GET', '/'], ['GET', '/app.js']]) assert.equal(mayCall(security, m, p), true, `${m} ${p}`);
+  for (const [m, p] of [
+    ['POST', '/api/outpasses/O-1/return'], ['PUT', '/api/outpasses/O-1'], ['DELETE', '/api/outpasses/O-1'], // not marked returned, edited or deleted
+    ['GET', '/api/buses'], ['GET', '/api/buses/01'], ['GET', '/api/buses/01/timetable'], ['GET', '/api/users'], ['POST', '/api/users'], ['GET', '/api/fleet'], ['GET', '/api/tyres'], ['GET', '/api/live'],
+    ['POST', '/api/entries'], ['POST', '/api/buses'], ['POST', '/api/buses/01/fuel'], ['POST', '/api/reports/daily'], ['PUT', '/api/stops/S1/location'], ['GET', '/files/schools/s/bill.pdf'],
+  ]) assert.equal(mayCall(security, m, p), false, `${m} ${p}`);
+});
+
+test('a staff in charge sees the timetables and changes only the location of a stop', () => {
+  for (const [m, p] of [['GET', '/api/account'], ['GET', '/api/lists'], ['GET', '/api/buses/01/timetable'], ['GET', '/api/buses/02/timetable'], ['PUT', '/api/stops/S1/location'], ['GET', '/']]) assert.equal(mayCall(incharge, m, p), true, `${m} ${p}`);
+  for (const [m, p] of [
+    ['PUT', '/api/stops/S1'], ['POST', '/api/buses/01/stops'], ['DELETE', '/api/stops/S1'], ['PUT', '/api/buses/01/trips/1/km'], ['DELETE', '/api/buses/01/trips/1'], // stops, times and km are not theirs
+    ['GET', '/api/outpasses'], ['POST', '/api/outpasses'], ['GET', '/api/buses'], ['GET', '/api/buses/01'], ['GET', '/api/buses/01/fuel'], ['GET', '/api/users'], ['POST', '/api/users'], ['GET', '/api/fleet'],
+    ['POST', '/api/entries'], ['POST', '/api/buses/01/fuel'], ['GET', '/files/schools/s/bill.pdf'],
+  ]) assert.equal(mayCall(incharge, m, p), false, `${m} ${p}`);
 });

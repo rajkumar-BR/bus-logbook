@@ -411,6 +411,7 @@ app.get('/api/buses/:busNo/timetable', wrap((req) => req.service.getTimetable(re
 app.post('/api/buses/:busNo/stops', wrap((req) => req.service.addStop(req.params.busNo, req.body || {})));
 app.put('/api/buses/:busNo/trips/:tripNo/km', wrap((req) => req.service.setTripKm(req.params.busNo, req.params.tripNo, req.body || {})));
 app.delete('/api/buses/:busNo/trips/:tripNo', wrap((req) => req.service.removeTrip(req.params.busNo, req.params.tripNo)));
+app.put('/api/stops/:stopId/location', wrap((req) => req.service.updateStopLocation(req.params.stopId, req.body || {})));
 app.put('/api/stops/:stopId', wrap((req) => req.service.updateStop(req.params.stopId, req.body || {})));
 app.delete('/api/stops/:stopId', wrap((req) => req.service.removeStop(req.params.stopId)));
 app.put('/api/routes/:routeId/times', wrap((req) => req.service.setTripTimes(req.params.routeId, req.body || {})));

@@ -2,9 +2,9 @@
 //   node --env-file=.env scripts/admin.js <command> [options]
 //
 //   create-org "Little Flower School" [--short LFS] [--region Kerala] [--id school-001]   (create-school also works)
-//   create-user <org-id> <email-or-phone> [--name "Office"] [--role management|staff|driver] [--bus 01]   asks for the password
+//   create-user <org-id> <email-or-phone> [--name "Office"] [--role management|staff|security|staff_in_charge|driver] [--bus 01]   asks for the password
 //                                                         (default role: management; created users are approved and can log in at once)
-//   set-role <email-or-phone> management|staff|driver
+//   set-role <email-or-phone> management|staff|security|staff_in_charge|driver
 //   approve <org-id>                                      switch on an organisation that signed up and paid
 //   suspend <org-id>                                      block an organisation (its users can still log in to see why)
 //   set-password <email>                                  asks for the new password; signs the user out everywhere
