@@ -1,5 +1,9 @@
 apply plugin: 'com.android.application'
 
+// the build server passes -PappVersionCode=<n> and -PappVersionName=<text>
+def appVersionCodeValue = Integer.parseInt((project.findProperty('appVersionCode') ?: '1').toString())
+def appVersionNameValue = (project.findProperty('appVersionName') ?: '1.0').toString()
+
 def androidxAppCompatVersion = rootProject.ext.androidxAppCompatVersion
 def androidxCoordinatorLayoutVersion = rootProject.ext.androidxCoordinatorLayoutVersion
 def coreSplashScreenVersion = rootProject.ext.coreSplashScreenVersion
@@ -14,8 +18,8 @@ android {
         applicationId "com.buslogbook.driver"
         minSdkVersion rootProject.ext.minSdkVersion
         // each build gets a higher number from the build server (-PappVersionCode=...), which Android needs to install it over the old one
-        versionCode (project.findProperty('appVersionCode') ?: '1').toInteger()
-        versionName (project.findProperty('appVersionName') ?: '1.0')
+        versionCode = appVersionCodeValue
+        versionName = appVersionNameValue
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
