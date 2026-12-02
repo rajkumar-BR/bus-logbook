@@ -44,6 +44,7 @@ test('staff add data and look at buses and timetables', () => {
 test('staff cannot see the fleet, reports, charts, change log, import or users, and cannot edit or delete', () => {
   for (const [m, p] of [
     ['GET', '/api/fleet'], ['GET', '/api/reports/daily'], ['GET', '/api/reports/monthly-expenses'], ['GET', '/api/reports/fuel'], ['GET', '/api/reports/expense-detail'],
+    ['GET', '/api/live'], ['GET', '/api/runs'], ['GET', '/api/buses/01/run'], ['POST', '/api/buses/01/runs'], ['POST', '/api/runs/R-1/events'], // the phone app is for drivers; management watches
     ['GET', '/api/repeats'], ['GET', '/api/changelog'], ['GET', '/api/import/template'], ['GET', '/api/users'], ['GET', '/api/entries/E1'],
     ['PUT', '/api/buses/01'], ['PUT', '/api/trips/T1'], ['PUT', '/api/routes/R1/times'], ['PUT', '/api/tyres/T1/costs'], ['PUT', '/api/fuel/F1'], ['PUT', '/api/fees/E1'], ['PUT', '/api/outpasses/O1'],
     ['POST', '/api/entries/E1/void'], ['POST', '/api/entries/E1/correct'], ['POST', '/api/buses/01/documents'], ['POST', '/api/buses/01/documents/remove'], ['POST', '/api/import'],
@@ -56,9 +57,11 @@ test('a driver reaches only their own bus: its timetable and fuel, adding fuel a
   for (const [m, p] of [
     ['GET', '/api/lists'], ['GET', '/api/account'], ['GET', '/api/buses'], ['GET', '/api/trip-plans'], ['GET', '/api/buses/01'], ['GET', '/api/buses/01/timetable'], ['GET', '/api/buses/01/fuel'],
     ['POST', '/api/buses/01/fuel'], ['POST', '/api/reports/daily'], ['GET', '/'], ['GET', '/app.js'],
+    ['GET', '/api/buses/01/run'], ['POST', '/api/buses/01/runs'], ['POST', '/api/runs/R-1/end'], ['POST', '/api/runs/R-1/events'], ['POST', '/api/runs/R-1/positions'], // the phone app's trips
   ]) assert.equal(mayCall(driver, m, p), true, `${m} ${p}`);
   for (const [m, p] of [
-    ['GET', '/api/buses/02'], ['GET', '/api/buses/02/timetable'], ['GET', '/api/buses/02/fuel'], ['POST', '/api/buses/02/fuel'], // another bus
+    ['GET', '/api/buses/02'], ['GET', '/api/buses/02/timetable'], ['GET', '/api/buses/02/fuel'], ['POST', '/api/buses/02/fuel'], ['GET', '/api/buses/02/run'], ['POST', '/api/buses/02/runs'], // another bus
+    ['GET', '/api/live'], ['GET', '/api/runs'], ['GET', '/api/runs/R-1/trail'], // management watches the buses
     ['GET', '/api/buses/01/fees'], ['POST', '/api/buses/01/fees'], // fees are not for drivers
     ['GET', '/api/fleet'], ['GET', '/api/tyres'], ['GET', '/api/outpasses'], ['GET', '/api/reports/daily'], ['GET', '/api/changelog'], ['GET', '/api/users'], ['GET', '/api/approvals'], ['POST', '/api/approvals/resets/3/approve'],
     ['POST', '/api/entries'], ['POST', '/api/reports/expense'], ['POST', '/api/tyres'], ['POST', '/api/outpasses'], ['POST', '/api/buses/01/stops'],

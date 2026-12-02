@@ -131,6 +131,28 @@ test('each role reaches only what it should, on the real server', opts, async ()
     assert.equal(await bus('02'), 403);
     assert.notEqual(await bus('01'), 403);
 
+    // the phone app: a driver runs a trip of their own bus; management watches; staff are kept out
+    const stopA = (await call(drv, 'GET', '/api/buses/01/timetable')).json.trips[0].stops[0];
+    assert.equal((await call(mgr, 'PUT', `/api/stops/${stopA.stop_id}`, { stop: 'A', latitude: '12.9716', longitude: '80.2209', radius_m: '120' })).status, 200);
+    assert.deepEqual((await call(drv, 'GET', '/api/buses/01/run')).json, { run: null });
+    assert.equal((await call(drv, 'POST', '/api/buses/02/runs', { trip_number: 1, direction: 'morning' })).status, 403);
+    const started = await call(drv, 'POST', '/api/buses/01/runs', { trip_number: 1, direction: 'morning' });
+    assert.equal(started.status, 200);
+    assert.equal(started.json.stops[0].latitude, 12.9716);
+    const runId = started.json.run.run_id;
+    assert.equal((await call(drv, 'POST', `/api/runs/${runId}/events`, { kind: 'arrived', stop_id: stopA.stop_id, source: 'auto', latitude: 12.9717, longitude: 80.2208, accuracy_m: 9 })).status, 200);
+    assert.equal((await call(drv, 'POST', `/api/runs/${runId}/positions`, { points: [{ latitude: 12.9717, longitude: 80.2208, accuracy_m: 9, speed_kmh: 0 }] })).json.saved, 1);
+    assert.equal((await call(drv, 'GET', '/api/buses/01/run')).json.run.run_id, runId); // the app finds its trip again
+    const watching = (await call(mgr, 'GET', '/api/live')).json;
+    assert.deepEqual([watching.length, watching[0].bus_no, watching[0].position.latitude, watching[0].last_stop.stop], [1, '01', 12.9717, 'A']);
+    assert.equal((await call(mgr, 'GET', `/api/runs/${runId}/trail`)).json.points.length, 1);
+    assert.equal((await call(mgr, 'GET', '/api/runs')).json[0].events[0].arrived_source, 'auto');
+    const otherRun = (await call(mgr, 'POST', '/api/buses/02/runs', { trip_number: 1, direction: 'evening' })); // management may start any bus (bus 02 may have no stops)
+    if (otherRun.status === 200) assert.equal((await call(drv, 'POST', `/api/runs/${otherRun.json.run.run_id}/events`, { kind: 'arrived', stop_id: 'x' })).status, 403);
+    for (const [m, p, b] of [['GET', '/api/live'], ['GET', '/api/runs'], ['GET', `/api/runs/${runId}/trail`], ['GET', '/api/buses/01/run'], ['POST', '/api/buses/01/runs', { trip_number: 1, direction: 'morning' }], ['POST', `/api/runs/${runId}/events`, { kind: 'left', stop_id: stopA.stop_id }]]) assert.equal((await call(stf, m, p, b)).status, 403, `staff ${m} ${p}`);
+    assert.equal((await call(drv, 'GET', '/api/live')).status, 403);
+    assert.equal((await call(drv, 'POST', `/api/runs/${runId}/end`, {})).status, 200);
+
     // users: management only, and not on their own account
     const meId = users.me;
     assert.equal((await call(mgr, 'DELETE', `/api/users/${meId}`)).status, 400);

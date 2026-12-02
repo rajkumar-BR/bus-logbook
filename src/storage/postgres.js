@@ -17,7 +17,9 @@
 // Bills and photos are kept by the file store (src/storage/files.js): local disk or an S3 bucket.
 
 import pg from 'pg';
-import { TABS, columnsOf, typeOf } from '../schema.js';
+import { TABS, LIVE_TABS, columnsOf, typeOf } from '../schema.js';
+
+const ALL_TABS = { ...TABS, ...LIVE_TABS }; // every table; only TABS are loaded into a transaction
 import { createFiles } from './files.js';
 
 // Dates stay as 'YYYY-MM-DD' strings instead of JS Date objects.
@@ -55,14 +57,14 @@ export function createPostgresStorage(env = process.env) {
     const haveColumns = new Map();
     for (const { table_name: t, column_name: c } of columns) haveColumns.set(t, (haveColumns.get(t) || new Set()).add(c));
     const haveIndexes = new Set(indexes.map((i) => i.indexname));
-    for (const tab of Object.keys(TABS)) {
+    for (const tab of Object.keys(ALL_TABS)) {
       const name = tableName(tab);
       const have = haveColumns.get(name);
       if (!have) {
-        const cols = TABS[tab].map(([col, type]) => `${ident(col)} ${SQL_TYPE[type]}`);
+        const cols = ALL_TABS[tab].map(([col, type]) => `${ident(col)} ${SQL_TYPE[type]}`);
         await pool.query(`CREATE TABLE IF NOT EXISTS ${table(tab)} (_id bigserial PRIMARY KEY, ${cols.join(', ')})`);
       }
-      for (const [col, type] of TABS[tab]) {
+      for (const [col, type] of ALL_TABS[tab]) {
         if (have && have.has(col)) continue; // already there
         await pool.query(`ALTER TABLE ${table(tab)} ADD COLUMN IF NOT EXISTS ${ident(col)} ${SQL_TYPE[type]}`);
       }
@@ -140,7 +142,61 @@ export function createPostgresStorage(env = process.env) {
       }
     }
 
-    return { read, transact };
+    // Single queries for the live tables (trip runs, stop events, bus positions), without loading the whole school like transact does.
+    const liveTab = (tab) => { if (!LIVE_TABS[tab]) throw new Error(`${tab} is not a live table.`); return tab; };
+    const liveCol = (tab, col) => { if (!columnsOf(tab).includes(col)) throw new Error(`${tab} has no column ${col}.`); return ident(col); };
+    function where(tab, equals = {}, after = null, start = 0) {
+      const conds = [];
+      const params = [];
+      if (scoped) { params.push(schoolId); conds.push(`school_id = $${start + params.length}`); }
+      for (const [col, v] of Object.entries(equals)) { params.push(toDb(normalise(tab, col, v))); conds.push(`${liveCol(tab, col)} = $${start + params.length}`); }
+      if (after) { params.push(after[1]); conds.push(`${liveCol(tab, after[0])} > $${start + params.length}`); }
+      return { sql: conds.length ? ` WHERE ${conds.join(' AND ')}` : '', params };
+    }
+    const live = {
+      // rows where every column in `equals` matches (and `after` = [column, value] is later), newest first when asked, at most `limit`
+      async find(tab, { equals = {}, after = null, newestFirst = false, orderBy = '_id', limit = 0 } = {}) {
+        liveTab(tab);
+        const w = where(tab, equals, after);
+        const order = orderBy === '_id' ? '_id' : liveCol(tab, orderBy);
+        const { rows } = await pool.query(`SELECT * FROM ${table(tab)}${w.sql} ORDER BY ${order} ${newestFirst ? 'DESC' : 'ASC'}${limit ? ` LIMIT ${Math.floor(limit)}` : ''}`, w.params);
+        return rows.map((r) => fromRow(tab, r));
+      },
+      async append(tab, objs) {
+        liveTab(tab);
+        if (!objs.length) return 0;
+        const cols = columnsOf(tab);
+        const params = [];
+        const tuples = objs.map((obj) => {
+          const row = fromObject(tab, obj);
+          if (scoped) row.school_id = schoolId;
+          return `(${cols.map((c) => { params.push(toDb(row[c])); return `$${params.length}`; }).join(', ')})`;
+        });
+        await pool.query(`INSERT INTO ${table(tab)} (${cols.map(ident).join(', ')}) VALUES ${tuples.join(', ')}`, params);
+        return objs.length;
+      },
+      // set the columns in `patch` on the rows where `equals` matches; returns how many rows
+      async patch(tab, equals, patch) {
+        liveTab(tab);
+        const sets = [];
+        const params = [];
+        for (const [col, v] of Object.entries(patch)) { if (col === 'school_id') continue; params.push(toDb(normalise(tab, col, v))); sets.push(`${liveCol(tab, col)} = $${params.length}`); }
+        if (!sets.length) return 0;
+        const w = where(tab, equals, null, params.length);
+        const res = await pool.query(`UPDATE ${table(tab)} SET ${sets.join(', ')}${w.sql}`, [...params, ...w.params]);
+        return res.rowCount;
+      },
+      // remove the rows whose column is earlier than `before`; returns how many
+      async prune(tab, column, before) {
+        liveTab(tab);
+        const params = [before];
+        let sql = `DELETE FROM ${table(tab)} WHERE ${liveCol(tab, column)} < $1`;
+        if (scoped) { params.push(schoolId); sql += ' AND school_id = $2'; }
+        return (await pool.query(sql, params)).rowCount;
+      },
+    };
+
+    return { read, transact, live };
   }
 
   const base = operations(null);
@@ -154,6 +210,7 @@ export function createPostgresStorage(env = process.env) {
       schoolId,
       read: own.read,
       transact: own.transact,
+      live: own.live,
       saveFile: (folder, fileName, buffer) => files.save(`schools/${schoolId}/${folder}`, fileName, buffer),
       fileUrl: files.url,
     };
@@ -164,7 +221,7 @@ export function createPostgresStorage(env = process.env) {
   return {
     kind: 'postgres', root: files.root, files, schema, pool,
     init, close, forSchool,
-    read: base.read, transact: base.transact,
+    read: base.read, transact: base.transact, live: base.live,
     saveFile: files.save, fileUrl: files.url,
   };
 }

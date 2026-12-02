@@ -10,6 +10,7 @@ import express from 'express';
 import multer from 'multer';
 import { createPostgresStorage } from './src/storage/postgres.js';
 import { createService } from './src/service.js';
+import { createLive } from './src/live.js';
 import { createAccounts } from './src/accounts.js';
 import { contentTypeFor, isSafeLink } from './src/storage/files.js';
 import { createBillReader, UserError } from './src/ai.js';
@@ -248,6 +249,7 @@ app.use(async (req, res, next) => {
     }
     // every request gets a service that can only see its own organisation's data
     req.service = createService(storage.forSchool(req.user.school_id), { readBill, user: req.user.identifier });
+    req.live = createLive(storage.forSchool(req.user.school_id), { user: req.user.identifier }); // the driver's phone app: trips, stops reached, bus positions
     return next();
   } catch (err) {
     return next(err);
@@ -382,6 +384,23 @@ app.delete('/api/outpasses/:id', wrap((req) => req.service.removeOutpass(req.par
 app.get('/api/buses/:busNo/fuel', wrap((req) => req.service.getFuel(req.params.busNo)));
 app.post('/api/buses/:busNo/fuel', wrap((req) => req.service.addFuel(req.params.busNo, req.body || {})));
 app.put('/api/fuel/:fuelId', wrap((req) => req.service.updateFuel(req.params.fuelId, req.body || {})));
+// ---------- The driver's phone app: a trip (run), the stops reached and where the bus is. A driver can only use their own bus.
+const ownBus = (req, busNo) => {
+  if (isDriver(req) && String(busNo) !== req.user.bus_no) throw new UserError('You can only use your own bus.', 403);
+};
+const ownRun = async (req) => {
+  const run = await req.live.getRun(req.params.runId);
+  ownBus(req, run.bus_no);
+  return run;
+};
+app.get('/api/buses/:busNo/run', wrap((req) => { ownBus(req, req.params.busNo); return req.live.currentRun(req.params.busNo).then((r) => r || { run: null }); }));
+app.post('/api/buses/:busNo/runs', wrap((req) => { ownBus(req, req.params.busNo); return req.live.startRun(req.params.busNo, req.body || {}); }));
+app.post('/api/runs/:runId/end', wrap(async (req) => { await ownRun(req); return req.live.endRun(req.params.runId); }));
+app.post('/api/runs/:runId/events', wrap(async (req) => { await ownRun(req); return req.live.recordEvent(req.params.runId, req.body || {}); }));
+app.post('/api/runs/:runId/positions', wrap(async (req) => { await ownRun(req); return req.live.addPositions(req.params.runId, req.body?.points); }));
+app.get('/api/live', wrap((req) => req.live.getLive()));
+app.get('/api/runs', wrap((req) => req.live.getRuns({ date: String(req.query.date || ''), bus_no: String(req.query.bus_no || '') })));
+app.get('/api/runs/:runId/trail', wrap((req) => req.live.getTrail(req.params.runId)));
 app.delete('/api/fuel/:fuelId', wrap((req) => req.service.removeFuel(req.params.fuelId)));
 app.post('/api/diesel-prices', wrap((req) => req.service.addDieselPrice(req.body || {})));
 app.delete('/api/diesel-prices/:date', wrap((req) => req.service.removeDieselPrice(req.params.date)));

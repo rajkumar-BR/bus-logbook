@@ -26,9 +26,10 @@ const STAFF_POST = [
 // staff may add and change timetable stops and trip km (deleting stays with management)
 const STAFF_TIMETABLE = [new RegExp(`^/api/buses/${BUS}/stops$`), new RegExp(`^/api/buses/${BUS}/trips/[^/]+/km$`), /^\/api\/stops\/[^/]+$/];
 const DRIVER_GET = [/^\/api\/(lists|account|buses|trip-plans)$/];
-const DRIVER_BUS_GET = new RegExp(`^/api/buses/(${BUS})(/(timetable|fuel))?$`);
-const DRIVER_POST = [/^\/api\/reports\/daily$/];
-const DRIVER_BUS_POST = new RegExp(`^/api/buses/(${BUS})/fuel$`);
+const DRIVER_BUS_GET = new RegExp(`^/api/buses/(${BUS})(/(timetable|fuel|run))?$`);
+// a driver starts a trip of their own bus and then reports to it; the server checks the trip is of their bus
+const DRIVER_POST = [/^\/api\/reports\/daily$/, /^\/api\/runs\/[^/]+\/(end|events|positions)$/];
+const DRIVER_BUS_POST = new RegExp(`^/api/buses/(${BUS})/(fuel|runs)$`);
 
 const decode = (s) => { try { return decodeURIComponent(s); } catch { return s; } };
 

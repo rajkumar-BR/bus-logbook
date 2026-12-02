@@ -174,5 +174,29 @@ export const DEFAULT_SETTINGS = [
   ['reminder_emails', ''],
 ];
 
-export const columnsOf = (tab) => TABS[tab].map(([name]) => name);
-export const typeOf = (tab, col) => (TABS[tab].find(([name]) => name === col) || [])[1] || 'text';
+// Tables for the driver's phone app. They are read and written one query at a time (storage.live), not loaded with every
+// transaction, because bus positions come in every few seconds. Times here are UTC ISO strings like 2026-12-02T03:45:10Z.
+export const LIVE_TABS = {
+  // one trip driven by a driver: kept for good
+  'Trip runs': [
+    ['school_id', 'text'], ['run_id', 'text'], ['bus_no', 'text'], ['trip_number', 'number'], ['direction', 'text'], ['run_date', 'date'],
+    ['started_at', 'datetime'], ['ended_at', 'datetime'], ['status', 'text'], ['driver', 'text'],
+  ],
+  // when the bus arrived at and left each stop of a run: kept for good
+  'Stop events': [
+    ['school_id', 'text'], ['event_id', 'text'], ['run_id', 'text'], ['bus_no', 'text'], ['trip_number', 'number'], ['direction', 'text'], ['run_date', 'date'],
+    ['stop_id', 'text'], ['stop', 'text'], ['stop_order', 'number'], ['planned_time', 'text'],
+    ['arrived_at', 'datetime'], ['left_at', 'datetime'], ['arrived_source', 'text'], ['left_source', 'text'],
+    ['latitude', 'number'], ['longitude', 'number'], ['accuracy_m', 'number'], ['recorded_by', 'text'],
+  ],
+  // where the bus was: removed after POSITION_DAYS days
+  'Bus positions': [
+    ['school_id', 'text'], ['run_id', 'text'], ['bus_no', 'text'], ['recorded_at', 'datetime'],
+    ['latitude', 'number'], ['longitude', 'number'], ['accuracy_m', 'number'], ['speed_kmh', 'number'],
+  ],
+};
+export const POSITION_DAYS = 7;
+
+const tableOf = (tab) => TABS[tab] || LIVE_TABS[tab];
+export const columnsOf = (tab) => tableOf(tab).map(([name]) => name);
+export const typeOf = (tab, col) => (tableOf(tab).find(([name]) => name === col) || [])[1] || 'text';

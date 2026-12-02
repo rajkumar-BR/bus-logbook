@@ -6,7 +6,7 @@
 
 import crypto from 'node:crypto';
 import { promisify } from 'node:util';
-import { DEFAULT_LISTS, DEFAULT_SETTINGS, TABS, columnsOf } from './schema.js';
+import { DEFAULT_LISTS, DEFAULT_SETTINGS, TABS, LIVE_TABS, columnsOf } from './schema.js';
 import { SCHOOL_ID_PATTERN, tableName } from './storage/postgres.js';
 import { UserError } from './ai.js';
 import { ROLES, normaliseRole, needsApproval } from './permissions.js';
@@ -136,7 +136,7 @@ export function createAccounts(storage) {
   }
 
   async function removeSchool(schoolId) {
-    for (const tab of Object.keys(TABS)) await pool.query(`DELETE FROM ${t(tableName(tab))} WHERE school_id = $1`, [schoolId]);
+    for (const tab of [...Object.keys(TABS), ...Object.keys(LIVE_TABS)]) await pool.query(`DELETE FROM ${t(tableName(tab))} WHERE school_id = $1`, [schoolId]);
   }
 
   async function setStatus(schoolId, status) {
