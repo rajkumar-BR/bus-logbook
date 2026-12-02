@@ -341,14 +341,15 @@ async function viewTimetable(busNo = '') {
   const kmLabel = (v) => (v === '' ? '—' : `${Number(v).toLocaleString('en-IN')} km`);
   const rowHtml = (x) => `<tr data-stop="${esc(x.stop_id)}" data-text="${esc(x.stop.toLowerCase())}">
         <td>${x.stop_order}</td><td>${esc(x.stop)}</td><td class="mono"><b>${esc(x.pickup_time || '—')}</b></td><td class="mono"><b>${esc(x.drop_time || '—')}</b></td><td class="mono">${x.students === '' ? '—' : x.students}</td>
+        <td>${x.latitude === '' ? '<span class="hint">not set</span>' : `<a href="https://www.google.com/maps?q=${x.latitude},${x.longitude}" target="_blank" rel="noopener" title="${x.latitude}, ${x.longitude} · ${x.radius_m} m">On map</a>`}</td>
         <td class="tt-acts tt-edit"><button type="button" class="icon-btn" data-edit="${esc(x.stop_id)}" aria-label="Edit ${esc(x.stop)}" title="Edit">${ICON_EDIT}</button><button type="button" class="icon-btn danger mgr-only" data-del="${esc(x.stop_id)}" aria-label="Delete ${esc(x.stop)}" title="Delete">${ICON_TRASH}</button></td>
       </tr>`;
   const tripHtml = (t) => `<div class="panel report-panel tt-trip" data-trip="${t.trip_number}">
       <div class="panel-h"><div><h2>Trip ${t.trip_number}</h2>
         <p class="hint tt-km">Morning trip total: <b>${kmLabel(t.morning_km)}</b> · Evening trip total: <b>${kmLabel(t.evening_km)}</b> · ${t.stops.length} stop${t.stops.length === 1 ? '' : 's'} · ${t.students.toLocaleString('en-IN')} students</p></div>
         <span class="tt-trip-acts tt-edit"><button type="button" class="btn ghost" data-km="${t.trip_number}">Edit km</button> <button type="button" class="btn ghost" data-add-to="${t.trip_number}">+ Add stop</button> <button type="button" class="btn ghost danger mgr-only" data-del-trip="${t.trip_number}">Delete trip</button></span></div>
-      <div class="tbl-wrap"><table><thead><tr><th>Order</th><th>Stop</th><th>Morning pickup time</th><th>Evening drop time</th><th>Students</th><th class="tt-edit">Actions</th></tr></thead>
-      <tbody>${t.stops.map(rowHtml).join('') || '<tr><td colspan="6" class="hint">No stops in this trip yet.</td></tr>'}</tbody></table></div>
+      <div class="tbl-wrap"><table><thead><tr><th>Order</th><th>Stop</th><th>Morning pickup time</th><th>Evening drop time</th><th>Students</th><th>Location</th><th class="tt-edit">Actions</th></tr></thead>
+      <tbody>${t.stops.map(rowHtml).join('') || '<tr><td colspan="7" class="hint">No stops in this trip yet.</td></tr>'}</tbody></table></div>
     </div>`;
 
   main.innerHTML = `
@@ -380,14 +381,32 @@ async function viewTimetable(busNo = '') {
       <div class="field"><label for="tt-pick">Morning pickup time</label><input id="tt-pick" type="time" value="${esc(x?.pickup_time || '')}"></div>
       <div class="field"><label for="tt-drop">Evening drop time</label><input id="tt-drop" type="time" value="${esc(x?.drop_time || '')}"></div>
       <div class="field"><label for="tt-students">Students</label><input id="tt-students" type="number" min="0" max="500" step="1" value="${esc(x?.students ?? '')}"></div>
+      <div class="full tt-loc"><b>Location of the stop</b> <span class="hint">Stand at the stop and press the button. The driver's app uses it to know when the bus arrives and leaves.</span>
+        <div class="tt-loc-row">
+          <div class="field"><label for="tt-lat">Latitude</label><input id="tt-lat" inputmode="decimal" value="${esc(x?.latitude ?? '')}"></div>
+          <div class="field"><label for="tt-lng">Longitude</label><input id="tt-lng" inputmode="decimal" value="${esc(x?.longitude ?? '')}"></div>
+          <div class="field"><label for="tt-rad">Radius (metres)</label><input id="tt-rad" type="number" min="20" max="1000" step="10" value="${esc(x?.radius_m || 100)}"></div>
+          <div class="field"><label>&nbsp;</label><button class="btn ghost" type="button" id="tt-here">Use my current location</button></div>
+        </div>
+        <p class="hint" id="tt-loc-note" aria-live="polite"></p></div>
       <div class="btns full"><button class="btn" type="submit">${x ? 'Save stop' : 'Add stop'}</button> <button class="btn ghost" type="button" id="tt-cancel">Cancel</button></div>
     </form>`;
     $('#tt-stop').focus();
     if (!x) $('#tt-trip').addEventListener('change', (e) => { $('#tt-order').value = nextOrderIn(e.target.value); });
     $('#tt-cancel').addEventListener('click', () => { slot.innerHTML = ''; });
+    $('#tt-here').addEventListener('click', () => {
+      const note = $('#tt-loc-note');
+      if (!navigator.geolocation) { note.textContent = 'This browser cannot give a location. Type the latitude and longitude instead.'; return; }
+      note.textContent = 'Finding your location…';
+      navigator.geolocation.getCurrentPosition((pos) => {
+        $('#tt-lat').value = pos.coords.latitude.toFixed(6);
+        $('#tt-lng').value = pos.coords.longitude.toFixed(6);
+        note.textContent = `Location set (accurate to about ${Math.round(pos.coords.accuracy)} m).${pos.coords.accuracy > 50 ? ' That is rough. Move into the open and press the button again for a better reading.' : ''}`;
+      }, (err) => { note.textContent = err.code === 1 ? 'Location is blocked. Allow location for this site in the browser settings.' : 'The location could not be read. Try again in the open.'; }, { enableHighAccuracy: true, timeout: 20000, maximumAge: 0 });
+    });
     $('#tt-form').addEventListener('submit', async (ev) => {
       ev.preventDefault();
-      const body = { trip_number: $('#tt-trip').value, stop: $('#tt-stop').value, stop_order: $('#tt-order').value, pickup_time: $('#tt-pick').value, drop_time: $('#tt-drop').value, students: $('#tt-students').value };
+      const body = { trip_number: $('#tt-trip').value, stop: $('#tt-stop').value, stop_order: $('#tt-order').value, pickup_time: $('#tt-pick').value, drop_time: $('#tt-drop').value, students: $('#tt-students').value, latitude: $('#tt-lat').value, longitude: $('#tt-lng').value, radius_m: $('#tt-rad').value };
       try {
         if (x) { const r = await putJSON(`/api/stops/${encodeURIComponent(x.stop_id)}`, body); toast(r.changed ? 'Stop saved.' : 'Nothing was changed.'); }
         else { await postJSON(`/api/buses/${encodeURIComponent(tt.bus_no)}/stops`, body); toast('Stop added.'); }

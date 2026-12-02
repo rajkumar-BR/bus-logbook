@@ -783,6 +783,16 @@ test('a bus timetable: trips with their stops and km, each change logged', async
   await assert.rejects(service.setTripKm('01', 1, { evening_km: 'abc' }), /Evening km must be/);
   await assert.rejects(service.setTripKm('01', 7, { morning_km: 3 }), /no trip 7/);
 
+  // a stop's place on the map: both coordinates or neither, the radius defaults to 100 m, and a save without them leaves them alone
+  const placed = await service.updateStop(a.stop_id, { stop: 'Valaiyur', pickup_time: '07:40', drop_time: '17:10', students: 2, latitude: '12.9716', longitude: '80.2209', radius_m: '' });
+  assert.deepEqual([placed.latitude, placed.longitude, placed.radius_m], [12.9716, 80.2209, 100]);
+  await service.updateStop(a.stop_id, { stop: 'Valaiyur', pickup_time: '07:40', drop_time: '17:10', students: 2 });
+  assert.equal((await service.getTimetable('01')).trips[0].stops[0].latitude, 12.9716);
+  await assert.rejects(service.updateStop(a.stop_id, { stop: 'Valaiyur', latitude: '12.9' }), /both the latitude and the longitude/);
+  await assert.rejects(service.updateStop(a.stop_id, { stop: 'Valaiyur', latitude: '120', longitude: '80' }), /Latitude must be/);
+  await service.updateStop(a.stop_id, { stop: 'Valaiyur', pickup_time: '07:40', drop_time: '17:10', students: 2, latitude: '', longitude: '', radius_m: '' });
+  assert.equal((await service.getTimetable('01')).trips[0].stops[0].latitude, '');
+
   // insert at a position, move a stop within its trip, and move one to another trip
   await service.addStop('01', { stop: 'Edhumalai', pickup_time: '08:00', trip_number: 1, stop_order: 3 });
   assert.deepEqual(await shape(), [[1, ['Valaiyur', 'Sriperamputhur', 'Edhumalai', 'School']], [2, ['Mavalingai', 'School']]]);

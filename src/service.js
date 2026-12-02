@@ -1713,7 +1713,23 @@ export function createService(storage, { readBill = null, today = localToday, us
       students = Number(raw);
       if (!Number.isInteger(students) || students < 0 || students > 500) throw new UserError('Students must be a whole number from 0 to 500.');
     }
-    return { stop, pickup_time: time(input.pickup_time, 'Pickup time'), drop_time: time(input.drop_time, 'Drop time'), students };
+    const fields = { stop, pickup_time: time(input.pickup_time, 'Pickup time'), drop_time: time(input.drop_time, 'Drop time'), students };
+    // the stop's place on the map: only when the form sends it, so older callers leave it alone
+    if ('latitude' in input || 'longitude' in input || 'radius_m' in input) {
+      const num = (v, label, lo, hi) => {
+        const raw = String(v ?? '').trim();
+        if (raw === '') return '';
+        const n = Number(raw);
+        if (!Number.isFinite(n) || n < lo || n > hi) throw new UserError(`${label} must be a number from ${lo} to ${hi}.`);
+        return n;
+      };
+      const latitude = num(input.latitude, 'Latitude', -90, 90);
+      const longitude = num(input.longitude, 'Longitude', -180, 180);
+      if ((latitude === '') !== (longitude === '')) throw new UserError('Give both the latitude and the longitude, or neither.');
+      const radius = num(input.radius_m, 'The radius', 20, 1000);
+      Object.assign(fields, { latitude: latitude === '' ? '' : Math.round(latitude * 1e6) / 1e6, longitude: longitude === '' ? '' : Math.round(longitude * 1e6) / 1e6, radius_m: latitude === '' ? '' : (radius === '' ? 100 : Math.round(radius)) });
+    }
+    return fields;
   };
   const tripKm = (value, label) => {
     const raw = String(value ?? '').trim();
@@ -1729,7 +1745,8 @@ export function createService(storage, { readBill = null, today = localToday, us
   const stopsInTrip = (rows, busNo, trip) => liveStops(rows, busNo).filter((r) => tripOf(r) === trip).sort((a, b) => (Number(a.stop_order) || 0) - (Number(b.stop_order) || 0));
   // Trip numbers of a bus: those that have a km record or at least one stop.
   const tripNumbers = (stopRows, tripRows, busNo) => [...new Set([...liveTrips(tripRows, busNo).map((r) => Number(r.trip_number)), ...liveStops(stopRows, busNo).map(tripOf)])].sort((a, b) => a - b);
-  const publicStop = (r) => ({ stop_id: r.stop_id, bus_no: r.bus_no, trip_number: tripOf(r), stop_order: Number(r.stop_order) || 0, stop: r.stop, pickup_time: r.pickup_time || '', drop_time: r.drop_time || '', students: r.students === '' || r.students === null || r.students === undefined ? '' : Number(r.students) });
+  const numOrBlank = (v) => (v === '' || v === null || v === undefined ? '' : Number(v));
+  const publicStop = (r) => ({ stop_id: r.stop_id, bus_no: r.bus_no, trip_number: tripOf(r), stop_order: Number(r.stop_order) || 0, stop: r.stop, pickup_time: r.pickup_time || '', drop_time: r.drop_time || '', students: r.students === '' || r.students === null || r.students === undefined ? '' : Number(r.students), latitude: numOrBlank(r.latitude), longitude: numOrBlank(r.longitude), radius_m: numOrBlank(r.radius_m) });
   // Give stops the order 1, 2, 3... in the order of the ids given.
   const renumber = (tx, ids) => ids.forEach((id, i) => tx.update('Bus stops', (r) => r.stop_id === id && Number(r.stop_order) !== i + 1, { stop_order: i + 1 }));
   const position = (wanted, count) => {

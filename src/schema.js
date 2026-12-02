@@ -105,6 +105,7 @@ export const TABS = {
     ['school_id', 'text'], ['stop_id', 'text'], ['bus_no', 'text'], ['trip_number', 'number'], ['stop_order', 'number'], ['stop', 'text'],
     ['pickup_time', 'text'], ['drop_time', 'text'], ['students', 'number'], ['record_status', 'text'],
     ['entered_by', 'text'], ['entered_at', 'datetime'],
+    ['latitude', 'number'], ['longitude', 'number'], ['radius_m', 'number'], // where the stop is: the phone app recognises arriving and leaving by it
   ],
   'Bus trips': [
     ['school_id', 'text'], ['bus_no', 'text'], ['trip_number', 'number'], ['morning_km', 'number'], ['evening_km', 'number'],
