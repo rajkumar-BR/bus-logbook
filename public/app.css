@@ -456,7 +456,7 @@ body:not(.is-manager):not(.is-staff) .tt-edit,body:not(.is-manager) .mgr-only,bo
 /* the driver's trip screen: big buttons for a phone */
 .drive-start,.drive-bar{padding:16px;display:grid;gap:12px;max-width:560px}
 .drive-big{font-size:1.15rem;padding:16px}
-.drive-dir{display:grid;gap:8px}.drive-dir label{display:flex;gap:8px;align-items:center;font-size:1.05rem}
+.drive-dir{display:grid;gap:8px}.drive-dir label{display:flex;flex-direction:row;justify-content:flex-start;gap:10px;align-items:center;font-size:1.05rem;font-weight:500;text-align:left;margin:0}.drive-dir input[type=radio]{width:auto;flex:none;margin:0}
 .drive-stops{list-style:none;margin:14px 0 0;padding:0;display:grid;gap:8px;max-width:560px}
 .drive-stop{border:1px solid var(--line,#ddd);border-radius:10px;padding:10px 12px;display:grid;gap:6px;background:var(--panel,#fff)}
 .drive-stop.next{border-color:var(--accent,#2b6cb0);box-shadow:0 0 0 2px color-mix(in srgb,var(--accent,#2b6cb0) 25%,transparent)}
