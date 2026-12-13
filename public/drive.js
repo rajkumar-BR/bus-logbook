@@ -20,7 +20,7 @@ const clearQueue = () => { try { localStorage.removeItem(queueKey()); } catch { 
 export async function viewDrive(ctx) {
   const { api, postJSON, main, esc, toast, getLists, role, bus: ownBus } = ctx;
   const lists = await getLists(true);
-  const buses = lists.buses;
+  const buses = lists.buses.filter((b) => b.school_trips !== false || b.bus_no === ownBus); // cars, autos and vans with no route are left out
   if (!buses.length || (role === 'driver' && !ownBus)) {
     main.innerHTML = '<div class="topbar"><h1>Drive</h1></div><div class="panel empty"><b>No bus is linked to this login</b><span>Ask management to link your bus on the Users page.</span></div>';
     return;

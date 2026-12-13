@@ -1226,14 +1226,14 @@ test('Add a category: a bus adds its own expense name under driver, fuel or insu
   const toll = await service.addExpenseCategory({ bus_no: '01', kind: 'driver', name: '  Parking   fee ' });
   assert.deepEqual([toll.name, toll.kind, toll.kind_label], ['Parking fee', 'driver', 'Driver expense']);
   await service.addExpenseCategory({ bus_no: '01', kind: 'fuel', name: 'AdBlue' });
-  await service.addExpenseCategory({ bus_no: '01', kind: 'insurance_tax', name: 'Permit' });
+  await service.addExpenseCategory({ bus_no: '01', kind: 'insurance_tax', name: 'Pollution test' });
   const lists = await service.getLists();
   assert.deepEqual(lists.expense_groups.map((g) => g.label), ['Driver expense', 'Insurance / tax']);
   assert.ok(lists.expense_groups[0].categories.includes('Daily running') && lists.expense_groups[1].categories.includes('Road tax') && lists.expense_groups[1].categories.includes('Green tax') && !lists.expense_groups[1].categories.includes('Tax'));
-  assert.deepEqual(lists.custom_expense_categories.map((c) => [c.bus_no, c.name, c.kind]), [['01', 'Parking fee', 'driver'], ['01', 'AdBlue', 'fuel'], ['01', 'Permit', 'insurance_tax']]);
+  assert.deepEqual(lists.custom_expense_categories.map((c) => [c.bus_no, c.name, c.kind]), [['01', 'Parking fee', 'driver'], ['01', 'AdBlue', 'fuel'], ['01', 'Pollution test', 'insurance_tax']]);
   await service.saveExpense({ bus_no: '01', report_date: '2026-11-20', category: 'Parking fee', amount: 100 });
   await service.saveExpense({ bus_no: '01', report_date: '2026-11-20', category: 'AdBlue', amount: 250 });
-  await service.saveExpense({ bus_no: '01', report_date: '2026-11-20', category: 'Permit', amount: 900 });
+  await service.saveExpense({ bus_no: '01', report_date: '2026-11-20', category: 'Pollution test', amount: 900 });
   const one = (await service.getFleet()).buses.find((b) => b.bus_no === '01');
   assert.deepEqual([one.fuel_expense, one.driver_expense, one.bus_expense], [250, 100, 900]); // each lands in its own part of the fleet split
   await assert.rejects(service.saveExpense({ bus_no: '02', report_date: '2026-11-20', category: 'AdBlue', amount: 5 }), /Choose an expense category/); // another bus does not have it
@@ -1291,4 +1291,55 @@ test('engine oil, brake oil and a bus\'s own fuel names are typed in the fuel re
   // deleting the fuel record takes its oil off too
   await service.removeFuel(saved.fuel_id);
   assert.equal(items().length, 0);
+});
+
+test('every kind of expense lands in the reports, the charts, the expense details and the fleet totals alike', async () => {
+  const storage = memoryStorage({ Buses: [{ bus_no: '01', active: true, status: 'On route' }] });
+  const service = createService(storage, { today: () => '2026-12-01', user: 'test' });
+  await service.addExpenseCategory({ bus_no: '01', kind: 'driver', name: 'Parking fee' });
+  await service.addExpenseCategory({ bus_no: '01', kind: 'fuel', name: 'AdBlue' });
+  await service.addExpenseCategory({ bus_no: '01', kind: 'insurance_tax', name: 'Permit fee' });
+  const day = '2026-11-20';
+  const exp = (category, amount, extra = {}) => service.saveExpense({ bus_no: '01', report_date: day, category, amount, ...extra });
+  await exp('Driver weekly salary', 100); await exp('Driver beta', 200); await exp('Cleaner weekly salary', 300); await exp('Cleaner beta', 400);
+  await exp('Daily running', 500); await exp('Parking fee', 600);
+  await exp('Insurance', 700, { valid_until: '2027-11-20' }); await exp('F.C - expense', 800, { valid_until: '2027-11-20' });
+  await exp('Road tax', 900); await exp('Green tax', 1000); await exp('Broker expense', 1100); await exp('Permit fee', 1200); await exp('Permit', 50);
+  await service.addFuel('01', { fuel_date: day, litres: 40, amount: 1300, extras: { 'Engine oil': 1400, 'Brake oil': 1500, AdBlue: 1600 } });
+  await service.saveEntry({ bus_no: '01', kind: 'Repair', date_in: day, date_out: day, problem_reported: 'x', total_cost: 1700, lines: [{ category: 'Brakes' }] });
+  const total = 50 + 100 + 200 + 300 + 400 + 500 + 600 + 700 + 800 + 900 + 1000 + 1100 + 1200 + 1300 + 1400 + 1500 + 1600 + 1700;
+  const names = ['Driver weekly salary', 'Driver beta', 'Cleaner weekly salary', 'Cleaner beta', 'Daily running', 'Parking fee', 'Insurance', 'F.C - expense', 'Road tax', 'Green tax', 'Broker expense', 'Permit fee', 'Permit', 'Diesel', 'Engine oil', 'Brake oil', 'AdBlue', 'Brakes'];
+  const report = await service.getDailyReport('2026-11-01', '2026-11-30', '01');
+  const month = (await service.getMonthlyExpenses('2026')).months[10].buses['01'];
+  const detail = await service.getExpenseDetail('01', '2026-11-01', '2026-11-30');
+  const fleet = (await service.getFleet()).buses[0];
+  assert.deepEqual(Object.keys(report.summary.by_category).sort(), [...names].sort());
+  assert.deepEqual(Object.keys(month.by_category).sort(), [...names].sort());
+  assert.deepEqual([...new Set(detail.items.map((i) => i.category))].sort(), [...names].sort());
+  assert.deepEqual([report.summary.expenses, month.total, detail.items.reduce((a, i) => a + i.amount, 0), fleet.spent_year], [total, total, total, total]);
+  // fleet split: fuel = diesel + oil + AdBlue; driver = salary, beta, daily running, parking fee; bus = insurance, FC, taxes, broker, permit fee and the repair
+  assert.deepEqual([fleet.fuel_expense, fleet.driver_expense, fleet.bus_expense], [5800, 2100, 5700 + 50 + 1700]);
+});
+
+test('a vehicle can be marked as not running school trips, which the lists report for the Drive and Timetable pages', async () => {
+  const storage = memoryStorage({ Buses: [{ bus_no: '01', active: true, status: 'On route' }, { bus_no: '11', active: true, status: 'On route' }] });
+  const service = createService(storage, { today: () => '2026-12-01', user: 'test' });
+  assert.deepEqual((await service.getLists()).buses.map((b) => [b.bus_no, b.school_trips]), [['01', true], ['11', true]]); // on by default
+  await service.updateBus('11', { school_trips: false });
+  assert.deepEqual((await service.getLists()).buses.map((b) => [b.bus_no, b.school_trips]), [['01', true], ['11', false]]); // still listed: other pages need it
+  assert.ok(storage.tables['Change log'].some((x) => x.tab === 'Buses' && x.field === 'school_trips' && x.old_value === 'true' && x.new_value === 'false'));
+  await service.updateBus('11', { school_trips: true });
+  assert.equal((await service.getLists()).buses[1].school_trips, true);
+});
+
+test('a Permit expense is in the Insurance / tax group and, with a valid-until date, renews the bus permit', async () => {
+  const storage = memoryStorage({ Buses: [{ bus_no: '01', active: true, status: 'On route' }] });
+  const service = createService(storage, { today: () => '2026-12-01', user: 'test' });
+  const lists = await service.getLists();
+  assert.ok(lists.expense_groups[1].categories.includes('Permit') && !lists.expense_groups[0].categories.includes('Permit'));
+  await service.saveExpense({ bus_no: '01', report_date: '2026-11-20', category: 'Permit', amount: 2500 }); // the date is optional
+  assert.equal(storage.tables['Bus documents'].length, 0);
+  await service.saveExpense({ bus_no: '01', report_date: '2026-11-21', category: 'Permit', amount: 2500, valid_until: '2031-11-21', doc_number: 'P-77' });
+  assert.deepEqual(storage.tables['Bus documents'].map((x) => [x.doc_type, x.valid_until, x.doc_number]), [['Permit', '2031-11-21', 'P-77']]);
+  assert.equal((await service.getBus('01')).facts.permit_until, '2031-11-21');
 });

@@ -342,7 +342,9 @@ const ICON_TRASH = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" 
 async function viewTimetable(busNo = '') {
   const lists = await getLists(true);
   if (!lists.buses.length) { main.innerHTML = userRole === 'driver' ? noBusHtml() : '<div class="topbar"><h1>Timetable</h1></div><p class="hint">Add a bus first.</p>'; return; }
-  const bus = lists.buses.some((b) => b.bus_no === busNo) ? busNo : lists.buses[0].bus_no;
+  const buses = lists.buses.filter((b) => b.school_trips !== false); // cars, autos and vans with no route are left out
+  if (!buses.length) { main.innerHTML = '<div class="topbar"><h1>Timetable</h1></div><p class="hint">No bus runs school trips yet.</p>'; return; }
+  const bus = buses.some((b) => b.bus_no === busNo) ? busNo : buses[0].bus_no;
   const tt = await api(`/api/buses/${encodeURIComponent(bus)}/timetable`);
   const kmLabel = (v) => (v === '' ? '—' : `${Number(v).toLocaleString('en-IN')} km`);
   const rowHtml = (x) => `<tr data-stop="${esc(x.stop_id)}" data-text="${esc(x.stop.toLowerCase())}">
@@ -360,7 +362,7 @@ async function viewTimetable(busNo = '') {
 
   main.innerHTML = `
     <div class="topbar"><div><h1>Timetable</h1><p class="sub">The trips of each bus: their stops with morning pickup time, evening drop time and students, and the km of each trip</p></div></div>
-    <div class="panel tt-head"><div class="fgroup"><label for="tt-bus">Bus</label><select id="tt-bus">${lists.buses.map((b) => `<option value="${esc(b.bus_no)}" ${b.bus_no === bus ? 'selected' : ''}>${esc(b.label)}</option>`).join('')}</select></div>
+    <div class="panel tt-head"><div class="fgroup"><label for="tt-bus">Bus</label><select id="tt-bus">${buses.map((b) => `<option value="${esc(b.bus_no)}" ${b.bus_no === bus ? 'selected' : ''}>${esc(b.label)}</option>`).join('')}</select></div>
       <span class="hint">${[['Driver', tt.driver_name], ['Cleaner', tt.cleaner_name], ['In-charge', tt.incharge_name]].filter(([, n]) => n).map(([l, n]) => `${l}: <b>${esc(n)}</b> · `).join('')}${tt.trips.length} trip${tt.trips.length === 1 ? '' : 's'} · ${tt.stop_count} stop${tt.stop_count === 1 ? '' : 's'} · ${tt.total_students.toLocaleString('en-IN')} students</span></div>
     <div class="tt-bar"><input type="search" id="tt-search" placeholder="Search stops…" aria-label="Search stops"><button class="btn tt-edit" type="button" id="tt-add">+ Add stop</button></div>
     <div id="tt-form-slot"></div>
@@ -677,7 +679,7 @@ async function viewFuelChart(parts) {
 // Running costs and Insurance & compliance are the costs added under the Driver expense and Insurance / tax tabs; Repair & maintenance is everything else, i.e. the bill categories.
 const GROUPS = [
   { key: 'running', name: 'Running costs', cats: ['Daily running', 'Diesel', 'Engine oil', 'Brake oil', 'Driver weekly salary', 'Driver beta', 'Cleaner weekly salary', 'Cleaner beta'] },
-  { key: 'compliance', name: 'Insurance & compliance', cats: ['Insurance', 'F.C - expense', 'Road tax', 'Green tax', 'Tax', 'Broker expense'] },
+  { key: 'compliance', name: 'Insurance & compliance', cats: ['Insurance', 'F.C - expense', 'Road tax', 'Green tax', 'Permit', 'Tax', 'Broker expense'] },
   { key: 'repair', name: 'Repair & maintenance', cats: null },
 ];
 // a name a bus added for itself (Add a category) counts with its kind: insurance / tax is compliance, driver and fuel are running costs
@@ -691,7 +693,7 @@ const groupName = (cat) => GROUPS.find((g) => g.key === groupOf(cat)).name;
 // ---------- Monthly / Yearly report: income and expenses per bus for one month or one year
 
 async function viewMonthlyYearlyReport(arg = '') {
-  await getLists();
+  await getLists(true);
   // hash: view ! year ! month ! bus   (view is "monthly" or "yearly"; year and month default to today's)
   const [viewPart = '', yearPart = '', monthPart = '', busPart = ''] = arg ? arg.split('!') : [];
   const yearly = viewPart === 'yearly';
@@ -770,7 +772,7 @@ async function viewMonthlyYearlyReport(arg = '') {
 // ---------- Expense details: every actual expense behind one row of the Monthly / Yearly report
 
 async function viewExpenseDetail(arg = '') {
-  await getLists();
+  await getLists(true);
   const [viewPart = '', yearPart = '', monthPart = '', busPart = ''] = arg ? arg.split('!') : [];
   const yearly = viewPart === 'yearly';
   const todayDate = new Date().toLocaleDateString('en-CA');
@@ -2579,6 +2581,8 @@ async function viewEditBus(busNo) {
         <div class="field"><label for="eb-days">Service every (days)</label><input id="eb-days" inputmode="numeric" value="${esc(b.service_every_days)}"></div>
         <div class="field full"><label style="display:flex;gap:8px;align-items:center;font-weight:500"><input type="checkbox" id="eb-active" ${b.active === false ? '' : 'checked'} style="width:auto"> This bus is still in use</label>
           <span class="hint">Untick to retire it. A retired bus leaves the fleet screens, but its history is kept and you can bring it back here.</span></div>
+        <div class="field full"><label style="display:flex;gap:8px;align-items:center;font-weight:500"><input type="checkbox" id="eb-trips" ${b.school_trips === false ? '' : 'checked'} style="width:auto"> This vehicle runs school trips</label>
+          <span class="hint">Untick for a car, auto or van that has no route. It is then left out of the Drive and Timetable pages and stays everywhere else.</span></div>
         <div class="btns"><button class="btn" type="submit">Save changes</button><button class="btn ghost" type="button" data-go="#bus/${encodeURIComponent(b.bus_no)}">Cancel</button></div>
       </div>
     </form>
@@ -2680,7 +2684,7 @@ async function viewEditBus(busNo) {
     const body = {
       route_name: $('#eb-route').value, make_model: $('#eb-model').value, reg_no: $('#eb-reg').value, year: $('#eb-year').value,
       seats: $('#eb-seats').value, driver_name: $('#eb-driver').value, cleaner_name: $('#eb-cleaner').value, incharge_name: $('#eb-incharge').value, service_every_km: $('#eb-km').value,
-      service_every_days: $('#eb-days').value, active: $('#eb-active').checked,
+      service_every_days: $('#eb-days').value, active: $('#eb-active').checked, school_trips: $('#eb-trips').checked,
     };
     try {
       const r = await putJSON(`/api/buses/${encodeURIComponent(b.bus_no)}`, body);

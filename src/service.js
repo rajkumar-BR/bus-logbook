@@ -162,7 +162,7 @@ export function createService(storage, { readBill = null, today = localToday, us
       oil_expense_categories: OIL_EXPENSE_CATEGORIES, // Engine oil and Brake oil, added under the Fuel expense tab
       expense_groups: EXPENSE_GROUPS.map((g) => ({ key: g.key, label: g.label, categories: g.cats })), // the two groups of Add an expense
       custom_expense_categories: d.customCategories.map((c) => ({ category_id: c.category_id, bus_no: c.bus_no, name: c.name, kind: c.kind })), // names a bus added for itself
-      buses: activeBuses(d).map((b) => ({ bus_no: b.bus_no, label: busLabel(d, b), trips: tripsPerDay(d, b.bus_no), plans: tripPlans(d, b.bus_no) })),
+      buses: activeBuses(d).map((b) => ({ bus_no: b.bus_no, school_trips: b.school_trips !== false, label: busLabel(d, b), trips: tripsPerDay(d, b.bus_no), plans: tripPlans(d, b.bus_no) })),
       aiEnabled: Boolean(readBill) && String(d.settings.ai_enabled ?? 'TRUE').toUpperCase() !== 'FALSE',
       today: today(),
     };
@@ -2074,6 +2074,7 @@ export function createService(storage, { readBill = null, today = localToday, us
     if ('service_every_km' in input) next.service_every_km = whole(input.service_every_km, 'Service every (km)', 100, 200000);
     if ('service_every_days' in input) next.service_every_days = whole(input.service_every_days, 'Service every (days)', 1, 1000);
     if ('active' in input) next.active = Boolean(input.active);
+    if ('school_trips' in input) next.school_trips = Boolean(input.school_trips);
     const routeIn = 'route_name' in input ? text(input.route_name) : null;
     const now = localNow();
 
@@ -2083,7 +2084,7 @@ export function createService(storage, { readBill = null, today = localToday, us
       const log = [];
       const changed = {};
       for (const [k, v] of Object.entries(next)) {
-        const before = k === 'active' ? bus.active !== false : bus[k];
+        const before = k === 'active' || k === 'school_trips' ? bus[k] !== false : bus[k];
         if (String(before ?? '') === String(v ?? '')) continue;
         changed[k] = v;
         log.push({ field: k, old_value: String(before ?? ''), new_value: String(v ?? '') });

@@ -14,7 +14,7 @@ export const TABS = {
   Buses: [
     ['school_id', 'text'], ['bus_no', 'text'], ['reg_no', 'text'], ['make_model', 'text'], ['year', 'number'],
     ['seats', 'number'], ['driver_name', 'text'], ['cleaner_name', 'text'], ['incharge_name', 'text'], ['status', 'text'],
-    ['service_every_km', 'number'], ['service_every_days', 'number'], ['active', 'bool'],
+    ['service_every_km', 'number'], ['service_every_days', 'number'], ['active', 'bool'], ['school_trips', 'bool'],
   ],
   Routes: [
     ['school_id', 'text'], ['route_id', 'text'], ['route_name', 'text'], ['notes', 'text'],
@@ -143,7 +143,7 @@ export const KINDS = {
 
 // Categories for "Add an expense" (repair categories such as Body Work or Seat are entered on a bill instead). "Daily running" is the plain per-day total (diesel, toll...) kept in the daily report.
 // (Diesel is not here: fuel is entered under the bus's Fuel expense tab and is posted as a Diesel expense from there.)
-export const EXPENSE_CATEGORIES = ['Driver weekly salary', 'Driver beta', 'Cleaner weekly salary', 'Cleaner beta', 'Insurance', 'F.C - expense', 'Road tax', 'Green tax', 'Broker expense', 'Engine oil', 'Brake oil'];
+export const EXPENSE_CATEGORIES = ['Driver weekly salary', 'Driver beta', 'Cleaner weekly salary', 'Cleaner beta', 'Insurance', 'F.C - expense', 'Road tax', 'Green tax', 'Permit', 'Broker expense', 'Engine oil', 'Brake oil'];
 export const DAILY_EXPENSE = 'Daily running';
 // How the fleet page splits a bus's spending: fuel, driver (the driver's and the cleaner's salary and beta), and bus = everything else.
 // Oil bought for the bus is entered under the Fuel expense tab too, so it counts with fuel.
@@ -151,9 +151,9 @@ export const OIL_EXPENSE_CATEGORIES = ['Engine oil', 'Brake oil'];
 export const FUEL_EXPENSE_CATEGORIES = ['Diesel', ...OIL_EXPENSE_CATEGORIES];
 export const DRIVER_EXPENSE_CATEGORIES = [DAILY_EXPENSE, 'Driver weekly salary', 'Driver beta', 'Cleaner weekly salary', 'Cleaner beta'];
 // Expenses that renew a bus document: paying one sets the document's new valid-until date.
-export const RENEWALS = { Insurance: { doc_type: 'Insurance', required: true }, 'F.C - expense': { doc_type: 'Fitness certificate', required: true }, 'Road tax': { doc_type: 'Road tax', required: false } };
+export const RENEWALS = { Insurance: { doc_type: 'Insurance', required: true }, 'F.C - expense': { doc_type: 'Fitness certificate', required: true }, 'Road tax': { doc_type: 'Road tax', required: false }, Permit: { doc_type: 'Permit', required: false } };
 // Costs that are not a repair on the bus: they go in "Add an expense", never on a bill.
-export const BUSINESS_EXPENSES = ['Insurance', 'F.C - expense', 'Road tax', 'Green tax', 'Broker expense'];
+export const BUSINESS_EXPENSES = ['Insurance', 'F.C - expense', 'Road tax', 'Green tax', 'Permit', 'Broker expense'];
 // Names used before road tax and green tax were split: old records keep them, but they are no longer offered.
 export const LEGACY_EXPENSES = ['Tax'];
 // "Add an expense" offers two groups; a bus can add names of its own to either, or to the fuel tab (Add a category).
