@@ -568,14 +568,14 @@ test('categorised expenses add to the day, show by category, and can be replaced
   await service.saveExpense({ bus_no: '01', report_date: '2026-10-20', amount: 700 });
   await service.saveExpense({ bus_no: '01', report_date: '2026-10-20', amount: 3000, category: 'Insurance', valid_until: '2027-10-19' });
   await service.saveExpense({ bus_no: '01', report_date: '2026-10-20', amount: 500, category: 'Insurance', valid_until: '2027-10-19' });
-  await service.saveExpense({ bus_no: '01', report_date: '2026-10-20', amount: 200, category: 'Tax' });
+  await service.saveExpense({ bus_no: '01', report_date: '2026-10-20', amount: 200, category: 'Road tax' });
   let r = await day();
   assert.equal(r.buses[0].expenses, 4400);
-  assert.deepEqual(r.summary.by_category, { 'Daily running': 700, Insurance: 3500, Tax: 200 });
+  assert.deepEqual(r.summary.by_category, { 'Daily running': 700, Insurance: 3500, 'Road tax': 200 });
   assert.equal(r.buses[0].net_collection, -4400);
   await service.saveExpense({ bus_no: '01', report_date: '2026-10-20', amount: 3200, category: 'Insurance', valid_until: '2027-10-19', mode: 'replace' });
   r = await day();
-  assert.deepEqual(r.summary.by_category, { 'Daily running': 700, Insurance: 3200, Tax: 200 });
+  assert.deepEqual(r.summary.by_category, { 'Daily running': 700, Insurance: 3200, 'Road tax': 200 });
   await assert.rejects(service.saveExpense({ bus_no: '01', report_date: '2026-10-20', amount: 1, category: 'Lunch' }), /category/);
   assert.ok((await service.getLists()).expense_categories.includes('Broker expense'));
 });
@@ -592,7 +592,7 @@ test('a bill can split its total over several categories, which are reported by 
   assert.ok(!systems.includes('Battery & electrical') && !systems.includes('Doors & body') && !systems.includes('Insurance') && !systems.includes('Tax'));
   const bill = { bus_no: '01', kind: 'Repair', date_in: '2026-10-20', date_out: '2026-10-20', problem_reported: 'x', total_cost: 3000 };
   await assert.rejects(service.saveEntry({ ...bill, lines: [{ category: 'Electrical Charges', amount: 2000 }, { category: 'Body Work', amount: 500 }] }), /add up to ₹2500 but the bill total is ₹3000/);
-  await assert.rejects(service.saveEntry({ ...bill, lines: [{ category: 'Tax', amount: 3000 }] }), /Add an expense/);
+  await assert.rejects(service.saveEntry({ ...bill, lines: [{ category: 'Tax', amount: 3000 }] }), /Insurance \/ tax tab of the bus/);
   await assert.rejects(service.saveEntry({ ...bill, lines: [] }), /what the bill was for/);
   const saved = await service.saveEntry({ ...bill, lines: [{ category: 'Electrical Charges', amount: 2000, description: 'Fog lamp, wiring' }, { category: 'Body Work', amount: 1000, description: 'Mirror' }] });
   await service.saveEntry({ ...bill, total_cost: 700, date_in: '2026-10-20', lines: [{ category: 'Brakes', description: 'Pads' }] });
@@ -610,7 +610,7 @@ test('a bill can split its total over several categories, which are reported by 
   assert.equal((await service.getEntry(saved.entry_id)).lines.length, 2);
 });
 
-test('diesel is not in Add an expense: it comes from the fuel records and is reported as Diesel', async () => {
+test('diesel is not in the expense tabs: it comes from the fuel records and is reported as Diesel', async () => {
   const storage = memoryStorage({ Buses: [{ bus_no: '01', driver_name: 'D', active: true }] });
   const service = createService(storage, { today: () => '2026-10-23', user: 'test' });
   assert.ok(!(await service.getLists()).expense_categories.includes('Diesel'));
@@ -638,7 +638,7 @@ test('yearly spend on the fleet and bus pages includes expenses, matching the da
   await service.saveEntry({ bus_no: '01', kind: 'Repair', date_in: '2026-10-20', date_out: '2026-10-20', problem_reported: 'x', total_cost: 1000, lines: [{ category: 'Brakes' }] });
   await service.saveExpense({ bus_no: '01', report_date: '2026-10-21', amount: 4000, category: 'Driver beta' });
   await service.saveExpense({ bus_no: '01', report_date: '2026-10-21', amount: 500 });
-  await service.saveExpense({ bus_no: '02', report_date: '2026-10-21', amount: 300, category: 'Tax' });
+  await service.saveExpense({ bus_no: '02', report_date: '2026-10-21', amount: 300, category: 'Road tax' });
   const fleet = await service.getFleet();
   assert.equal(fleet.buses.find((b) => b.bus_no === '01').spent_year, 5500);
   assert.equal(fleet.buses.find((b) => b.bus_no === '01').spent_since_service, 1000);
@@ -697,9 +697,9 @@ test('a bus document can be added and removed, and an insurance, F.C or road tax
   assert.deepEqual([r.doc_type, r.valid_until], ['Insurance', '2027-11-30']);
   assert.equal(await insurance(), '2027-11-30');
   assert.equal((await docs()).length, 2);
-  // F.C is required too; road tax (Tax) is optional
+  // F.C is required too; road tax is optional
   await assert.rejects(service.saveExpense({ bus_no: '01', report_date: '2026-11-18', amount: 900, category: 'F.C - expense' }), /fitness certificate/);
-  await service.saveExpense({ bus_no: '01', report_date: '2026-11-18', amount: 5000, category: 'Tax' });
+  await service.saveExpense({ bus_no: '01', report_date: '2026-11-18', amount: 5000, category: 'Road tax' });
   assert.equal((await service.getBus('01')).facts.fitness_until, '');
   await service.saveExpense({ bus_no: '01', report_date: '2026-11-18', amount: 900, category: 'F.C - expense', valid_until: '2027-05-01' });
   assert.equal((await service.getBus('01')).facts.fitness_until, '2027-05-01');
@@ -1190,7 +1190,7 @@ test('the fleet page splits this year\'s spending into fuel, bus and driver expe
   await service.saveExpense({ bus_no: '01', report_date: '2026-11-15', category: 'Cleaner weekly salary', amount: 2000 });
   await service.saveExpense({ bus_no: '01', report_date: '2026-11-15', category: 'Cleaner beta', amount: 400 });
   await service.saveEntry({ bus_no: '01', kind: 'Repair', date_in: '2026-11-22', date_out: '2026-11-22', problem_reported: 'x', total_cost: 1500, lines: [{ category: 'Brakes' }] }); // bus
-  await service.saveExpense({ bus_no: '01', report_date: '2026-11-23', category: 'Tax', amount: 800 });
+  await service.saveExpense({ bus_no: '01', report_date: '2026-11-23', category: 'Road tax', amount: 800 });
   await service.saveExpense({ bus_no: '01', report_date: '2026-11-24', amount: 150 }); // daily running (toll...)
   await service.saveExpense({ bus_no: '01', report_date: '2026-11-25', category: 'Insurance', amount: 9000, valid_until: '2027-11-25' });
   storage.tables['Expense items'].push({ expense_id: 'X-old', bus_no: '01', expense_date: '2025-12-30', category: 'Diesel', amount: 5000, record_status: 'Active' }); // last year: not counted
@@ -1229,7 +1229,7 @@ test('Add a category: a bus adds its own expense name under driver, fuel or insu
   await service.addExpenseCategory({ bus_no: '01', kind: 'insurance_tax', name: 'Permit' });
   const lists = await service.getLists();
   assert.deepEqual(lists.expense_groups.map((g) => g.label), ['Driver expense', 'Insurance / tax']);
-  assert.ok(lists.expense_groups[0].categories.includes('Daily running') && lists.expense_groups[1].categories.includes('Tax'));
+  assert.ok(lists.expense_groups[0].categories.includes('Daily running') && lists.expense_groups[1].categories.includes('Road tax') && lists.expense_groups[1].categories.includes('Green tax') && !lists.expense_groups[1].categories.includes('Tax'));
   assert.deepEqual(lists.custom_expense_categories.map((c) => [c.bus_no, c.name, c.kind]), [['01', 'Parking fee', 'driver'], ['01', 'AdBlue', 'fuel'], ['01', 'Permit', 'insurance_tax']]);
   await service.saveExpense({ bus_no: '01', report_date: '2026-11-20', category: 'Parking fee', amount: 100 });
   await service.saveExpense({ bus_no: '01', report_date: '2026-11-20', category: 'AdBlue', amount: 250 });

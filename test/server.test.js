@@ -102,7 +102,7 @@ test('each role reaches only what it should, on the real server', opts, async ()
     // staff add data
     assert.equal((await call(stf, 'POST', '/api/buses/01/fuel', { fuel_date: '2026-11-30', litres: 40, amount: 3600 })).status, 200);
     assert.equal((await call(stf, 'POST', '/api/buses/01/fees', { collected_date: '2026-11-30', amount: 5000 })).status, 200);
-    assert.equal((await call(stf, 'POST', '/api/reports/expense', { bus_no: '01', report_date: '2026-11-30', category: 'Tax', amount: 100 })).status, 200);
+    assert.equal((await call(stf, 'POST', '/api/reports/expense', { bus_no: '01', report_date: '2026-11-30', category: 'Road tax', amount: 100 })).status, 200);
     assert.equal((await call(stf, 'POST', '/api/outpasses', { out_date: '2026-11-30', out_time: '10:00', return_date: '2026-11-30', reason: 'Bank work' })).status, 200);
     // ...but not edit, delete, or change the master data
     const fuelId = (await call(mgr, 'GET', '/api/buses/01/fuel')).json.records[0].fuel_id;
@@ -126,7 +126,7 @@ test('each role reaches only what it should, on the real server', opts, async ()
     assert.equal((await call(drv, 'POST', '/api/buses/01/fuel', { fuel_date: '2026-11-29', litres: 30, amount: 2700 })).status, 200);
     assert.equal((await call(drv, 'POST', '/api/buses/02/fuel', { fuel_date: '2026-11-29', litres: 30, amount: 2700 })).status, 403);
     assert.equal((await call(drv, 'POST', '/api/buses/01/fees', { collected_date: '2026-11-30', amount: 5 })).status, 403);
-    assert.equal((await call(drv, 'POST', '/api/reports/expense', { bus_no: '01', report_date: '2026-11-30', category: 'Tax', amount: 100 })).status, 403);
+    assert.equal((await call(drv, 'POST', '/api/reports/expense', { bus_no: '01', report_date: '2026-11-30', category: 'Road tax', amount: 100 })).status, 403);
     assert.equal((await call(drv, 'GET', '/files/schools/x/y.pdf')).status, 403);
     // a driver's bus day must be for their own bus
     const bus = async (busNo) => (await fetch(`${w.server.base}/api/reports/daily`, { method: 'POST', headers: { Cookie: drv }, body: (() => { const f = new FormData(); f.set('report', JSON.stringify({ report_date: '2026-11-30', bus_no: busNo, driver_name: 'Ravi', trips: [] })); return f; })() })).status;

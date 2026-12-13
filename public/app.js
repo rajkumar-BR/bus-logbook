@@ -674,10 +674,10 @@ async function viewFuelChart(parts) {
 }
 
 
-// Running costs and Insurance & compliance are the costs added under "Add an expense"; Repair & maintenance is everything else, i.e. the bill categories.
+// Running costs and Insurance & compliance are the costs added under the Driver expense and Insurance / tax tabs; Repair & maintenance is everything else, i.e. the bill categories.
 const GROUPS = [
   { key: 'running', name: 'Running costs', cats: ['Daily running', 'Diesel', 'Driver weekly salary', 'Driver beta', 'Cleaner weekly salary', 'Cleaner beta'] },
-  { key: 'compliance', name: 'Insurance & compliance', cats: ['Insurance', 'F.C - expense', 'Tax', 'Broker expense'] },
+  { key: 'compliance', name: 'Insurance & compliance', cats: ['Insurance', 'F.C - expense', 'Road tax', 'Green tax', 'Tax', 'Broker expense'] },
   { key: 'repair', name: 'Repair & maintenance', cats: null },
 ];
 // a name a bus added for itself (Add a category) counts with its kind: insurance / tax is compliance, driver and fuel are running costs
@@ -1005,11 +1005,11 @@ function eventItem(e) {
     </div></li>`;
 }
 
-// The categories of Add an expense in two groups, with the names this bus added for itself (Add a category).
-function expenseCategoryOptions(lists, busNo) {
-  const own = (kind) => (lists.custom_expense_categories || []).filter((c) => c.bus_no === busNo && c.kind === kind).map((c) => c.name);
-  const groups = lists.expense_groups || [{ key: 'driver', label: 'Driver expense', categories: ['Daily running'] }];
-  return groups.map((g) => `<optgroup label="${esc(g.label)}">${[...g.categories, ...own(g.key)].map((c) => `<option value="${esc(c)}">${esc(c === 'Daily running' ? 'Daily running (toll, other small costs…)' : c)}</option>`).join('')}</optgroup>`).join('');
+// The categories of one expense tab (driver, or insurance / tax): the built-in ones plus the names this bus added for itself (Add a category).
+function expenseCategoryOptions(lists, busNo, groupKey) {
+  const own = (lists.custom_expense_categories || []).filter((c) => c.bus_no === busNo && c.kind === groupKey).map((c) => c.name);
+  const g = (lists.expense_groups || []).find((x) => x.key === groupKey) || { categories: ['Daily running'] };
+  return [...g.categories, ...own].map((c) => `<option value="${esc(c)}">${esc(c === 'Daily running' ? 'Daily running (toll, other small costs…)' : c)}</option>`).join('');
 }
 
 // Add a category: a name of its own for this bus, under Driver expense, Fuel expense or Insurance / tax.
@@ -1028,7 +1028,7 @@ function addCategoryDialog(busNo) {
   document.body.append(dlg);
   dlg.addEventListener('close', () => dlg.remove());
   const q = (id) => $(`#${id}`, dlg);
-  const where = { driver: 'the Add an expense tab, under Driver expense', fuel: 'the Fuel expense tab', insurance_tax: 'the Add an expense tab, under Insurance / tax' };
+  const where = { driver: 'the Driver expense tab', fuel: 'the Fuel expense tab', insurance_tax: 'the Insurance / tax tab' };
   const sync = () => { q('ac-hint').textContent = `The name will be offered in ${where[q('ac-kind').value]} of Bus ${busNo}.`; };
   q('ac-kind').addEventListener('change', sync);
   sync();
@@ -1050,26 +1050,37 @@ function addCategoryDialog(busNo) {
   q('ac-name').focus();
 }
 
-// Record a bus day and Add an expense live on each bus's own page. The bus is fixed to the page's bus.
+// The expense tabs, Record a bus day and the others live on each bus's own page. The bus is fixed to the page's bus.
+// One form per expense tab: ids start with the prefix (exd = Driver expense, ext = Insurance / tax).
+const EXPENSE_TABS = {
+  driver: { prefix: 'exd', title: 'Driver expense', hint: "Driver and cleaner salary and beta, daily running costs (toll, parking…) and names added with Add a category: adds to that bus's expenses for the day" },
+  tax: { prefix: 'ext', title: 'Insurance / tax', hint: "Insurance, F.C, road tax, broker costs and names added with Add a category: adds to that bus's expenses for the day. Insurance, F.C and tax set the document's new valid-until date" },
+};
+const GROUP_OF_TAB = { driver: 'driver', tax: 'insurance_tax' };
+function expensePanel(lists, busNo, tab) {
+  const { prefix: p, title, hint } = EXPENSE_TABS[tab];
+  return `
+    <div class="panel report-panel" id="${p}-entry">
+      <div class="panel-h"><h2>${title}</h2><span class="hint">${hint}. Fuel goes under the Fuel expense tab</span></div>
+      <form class="trip-form" id="${p}-form">
+        <div class="error full" id="${p}-error" hidden></div>
+        <div class="field"><label for="${p}-bus">Bus</label><select id="${p}-bus" required disabled><option value="${esc(busNo)}" selected>Bus ${esc(busNo)}</option></select></div>
+        <div class="field"><label for="${p}-date">Date</label><input id="${p}-date" type="date" max="${lists.today}" value="${esc(lists.today)}" required></div>
+        <div class="field"><label for="${p}-category">Category</label><select id="${p}-category">${expenseCategoryOptions(lists, busNo, GROUP_OF_TAB[tab])}</select></div>
+        <div class="field" id="${p}-renew" hidden><label for="${p}-valid">New valid-until date<span class="req" id="${p}-valid-req">*</span></label><input id="${p}-valid" type="date" min="${lists.today}"><span class="hint" id="${p}-renew-hint"></span></div>
+        <div class="field" id="${p}-renew-no" hidden><label for="${p}-docno">Policy / certificate number</label><input id="${p}-docno" autocomplete="off"><span class="hint">Optional</span></div>
+        <div class="field"><label for="${p}-amount">Amount (₹)</label><input id="${p}-amount" type="number" min="0" step="0.01" required></div>
+        <div class="btns full"><button class="btn" type="submit" id="${p}-save">Save expense</button></div>
+      </form>
+    </div>`;
+}
 function busEntryPanels(lists, busNo) {
   return {
-    expense: `
-    <div class="panel report-panel" id="expense-entry">
-      <div class="panel-h"><h2>Add an expense</h2><span class="hint">Tolls, salary, insurance and other costs: adds to that bus's expenses for the day. Fuel goes under the Fuel expense tab</span></div>
-      <form class="trip-form" id="expense-form">
-        <div class="error full" id="expense-error" hidden></div>
-        <div class="field"><label for="exp-bus">Bus</label><select id="exp-bus" required disabled><option value="${esc(busNo)}" selected>Bus ${esc(busNo)}</option></select></div>
-        <div class="field"><label for="exp-date">Date</label><input id="exp-date" type="date" max="${lists.today}" value="${esc(lists.today)}" required></div>
-        <div class="field"><label for="exp-category">Category</label><select id="exp-category">${expenseCategoryOptions(lists, busNo)}</select></div>
-        <div class="field" id="exp-renew" hidden><label for="exp-valid">New valid-until date<span class="req" id="exp-valid-req">*</span></label><input id="exp-valid" type="date" min="${lists.today}"><span class="hint" id="exp-renew-hint"></span></div>
-        <div class="field" id="exp-renew-no" hidden><label for="exp-docno">Policy / certificate number</label><input id="exp-docno" autocomplete="off"><span class="hint">Optional</span></div>
-        <div class="field"><label for="exp-amount">Amount (₹)</label><input id="exp-amount" type="number" min="0" step="0.01" required></div>
-        <div class="btns full"><button class="btn" type="submit" id="exp-save">Save expense</button></div>
-      </form>
-    </div>`,
+    driver: expensePanel(lists, busNo, 'driver'),
+    tax: expensePanel(lists, busNo, 'tax'),
     day: `
     <div class="panel report-panel" id="trip-entry">
-      <div class="panel-h"><h2>Record a bus day</h2><span class="hint">Enter each trip's times (expenses go under Add an expense, student fees under Fees collected). Trip images are optional</span></div>
+      <div class="panel-h"><h2>Record a bus day</h2><span class="hint">Enter each trip's times (expenses go under Driver expense, Insurance / tax or Fuel expense, student fees under Fees collected). Trip images are optional</span></div>
       <form class="trip-form" id="trip-form">
         <div class="error full" id="trip-error" hidden></div>
         <div class="field"><label for="trip-bus">Bus</label><select id="trip-bus" required disabled><option value="${esc(busNo)}" selected>Bus ${esc(busNo)}</option></select></div>
@@ -1094,30 +1105,30 @@ function busEntryPanels(lists, busNo) {
   };
 }
 
-function wireBusEntryForms(lists) {
+function wireExpenseForm(lists, p) {
   // Insurance, F.C and road tax renew a document: ask for its new valid-until date
   const showRenewal = () => {
-    const r = (lists.expense_renewals || {})[$('#exp-category').value];
-    $('#exp-renew').hidden = !r;
-    $('#exp-renew-no').hidden = !r;
+    const r = (lists.expense_renewals || {})[$(`#${p}-category`).value];
+    $(`#${p}-renew`).hidden = !r;
+    $(`#${p}-renew-no`).hidden = !r;
     if (r) {
-      $('#exp-valid-req').hidden = !r.required;
-      $('#exp-renew-hint').textContent = `Sets the bus's ${r.doc_type.toLowerCase()} valid-until date.${r.required ? '' : ' Leave blank if this is not a renewal.'}`;
-    } else { $('#exp-valid').value = ''; $('#exp-docno').value = ''; }
+      $(`#${p}-valid-req`).hidden = !r.required;
+      $(`#${p}-renew-hint`).textContent = `Sets the bus's ${r.doc_type.toLowerCase()} valid-until date.${r.required ? '' : ' Leave blank if this is not a renewal.'}`;
+    } else { $(`#${p}-valid`).value = ''; $(`#${p}-docno`).value = ''; }
   };
-  $('#exp-category').addEventListener('change', showRenewal);
+  $(`#${p}-category`).addEventListener('change', showRenewal);
   showRenewal();
-  $('#expense-form').addEventListener('submit', async (event) => {
+  $(`#${p}-form`).addEventListener('submit', async (event) => {
     event.preventDefault();
-    const error = $('#expense-error');
+    const error = $(`#${p}-error`);
     error.hidden = true;
-    const button = $('#exp-save');
+    const button = $(`#${p}-save`);
     button.disabled = true;
-    const date = $('#exp-date').value;
+    const date = $(`#${p}-date`).value;
     try {
-      const saved = await postJSON('/api/reports/expense', { bus_no: $('#exp-bus').value, report_date: date, category: $('#exp-category').value, valid_until: $('#exp-valid').value, doc_number: $('#exp-docno').value, amount: $('#exp-amount').value, mode: 'add' });
+      const saved = await postJSON('/api/reports/expense', { bus_no: $(`#${p}-bus`).value, report_date: date, category: $(`#${p}-category`).value, valid_until: $(`#${p}-valid`).value, doc_number: $(`#${p}-docno`).value, amount: $(`#${p}-amount`).value, mode: 'add' });
       toast(`Bus ${saved.bus_no}: ${saved.category && saved.category !== 'Daily running' ? saved.category : 'daily running expenses'} for ${date} are now ${inr(saved.expenses)}.${saved.valid_until ? ` ${saved.doc_type} is now valid until ${fullDate(saved.valid_until)}.` : ''}`);
-      const target = isManager ? `#monthlyyearlyreport/${encodeURIComponent(`monthly!${date.slice(0, 4)}!${Number(date.slice(5, 7))}!${$('#exp-bus').value}`)}` : `#bus/${encodeURIComponent($('#exp-bus').value)}`;
+      const target = isManager ? `#monthlyyearlyreport/${encodeURIComponent(`monthly!${date.slice(0, 4)}!${Number(date.slice(5, 7))}!${$(`#${p}-bus`).value}`)}` : `#bus/${encodeURIComponent($(`#${p}-bus`).value)}`;
       if (location.hash === target) router(); else location.hash = target;
     } catch (err) {
       error.textContent = err.message;
@@ -1125,6 +1136,10 @@ function wireBusEntryForms(lists) {
       button.disabled = false;
     }
   });
+}
+
+function wireBusEntryForms(lists) {
+  for (const tab of Object.keys(EXPENSE_TABS)) wireExpenseForm(lists, EXPENSE_TABS[tab].prefix);
   // Only as many trips as the chosen bus runs in a day are shown; none until a bus is chosen.
   const shownTrips = () => [...document.querySelectorAll('#trip-form .trip-leg:not([disabled])')].map((el) => ({ number: Number(el.dataset.trip), session: el.dataset.session, id: `trip-${el.dataset.trip}-${el.dataset.session === 'Morning' ? 'm' : 'e'}` }));
   // The trips, stops, times and planned km are those in force on the chosen date, so they follow the date as well as the bus.
@@ -1508,7 +1523,7 @@ async function viewBusLimited(busNo) {
   // a driver records bus days and fuel; staff also add expenses and fees
   const tabs = userRole === 'driver'
     ? [['day', 'Record a bus day'], ['fuel', 'Fuel expense']]
-    : [['day', 'Record a bus day'], ['expense', 'Add an expense'], ['fuel', 'Fuel expense'], ['fees', 'Fees collected']];
+    : [['day', 'Record a bus day'], ['driver', 'Driver expense'], ['tax', 'Insurance / tax'], ['fuel', 'Fuel expense'], ['fees', 'Fees collected']];
   main.innerHTML = `
     <div class="topbar">${userRole === 'driver' ? '' : '<button class="back" data-go="#buses">← All buses</button>'}</div>
     <div class="bus-head">
@@ -1520,7 +1535,8 @@ async function viewBusLimited(busNo) {
     </div>
     <nav class="rtabs" id="bus-tabs" aria-label="Bus sections">${tabs.map(([k, l], i) => `<a href="#bus/${encodeURIComponent(b.bus_no)}" data-tab="${k}" ${i === 0 ? 'aria-current="page"' : ''}>${l}</a>`).join('')}</nav>
     <div id="tab-day">${panels.day}</div>
-    <div id="tab-expense" hidden>${panels.expense}</div>
+    <div id="tab-driver" hidden>${panels.driver}</div>
+    <div id="tab-tax" hidden>${panels.tax}</div>
     <div id="tab-fuel" hidden><p class="loading">Loading…</p></div>
     <div id="tab-fees" hidden><p class="loading">Loading…</p></div>`;
   wireBusEntryForms(lists);
@@ -1528,7 +1544,7 @@ async function viewBusLimited(busNo) {
   $$('#bus-tabs a').forEach((a) => a.addEventListener('click', (ev) => {
     ev.preventDefault();
     $$('#bus-tabs a').forEach((x) => (x === a ? x.setAttribute('aria-current', 'page') : x.removeAttribute('aria-current')));
-    for (const t of ['day', 'expense', 'fuel', 'fees']) $(`#tab-${t}`).hidden = a.dataset.tab !== t;
+    for (const t of ['day', 'driver', 'tax', 'fuel', 'fees']) $(`#tab-${t}`).hidden = a.dataset.tab !== t;
     const render = { fuel: renderFuelTab, fees: renderFeesTab }[a.dataset.tab];
     if (render) render(b.bus_no, $(`#tab-${a.dataset.tab}`)).catch((err) => { $(`#tab-${a.dataset.tab}`).innerHTML = `<div class="error">${esc(err.message)}</div>`; });
   }));
@@ -1823,9 +1839,10 @@ async function viewBus(busNo) {
         <div style="margin-top:6px">${pill(b.status)}${b.active === false ? ' <span class="hint">Retired: not shown in the fleet</span>' : ''}</div></div>
       <div class="head-actions"><a class="btn ghost" href="#timetable/${encodeURIComponent(b.bus_no)}">Timetable</a> <a class="btn ghost" href="#editbus/${encodeURIComponent(b.bus_no)}">Edit bus</a> <button type="button" class="btn ghost" id="add-category">Add a category</button></div>
     </div>
-    <nav class="rtabs" id="bus-tabs" aria-label="Bus sections"><a href="#bus/${encodeURIComponent(b.bus_no)}" data-tab="history" aria-current="page">Service history</a><a href="#bus/${encodeURIComponent(b.bus_no)}" data-tab="day">Record a bus day</a><a href="#bus/${encodeURIComponent(b.bus_no)}" data-tab="expense">Add an expense</a><a href="#bus/${encodeURIComponent(b.bus_no)}" data-tab="fuel">Fuel expense</a><a href="#bus/${encodeURIComponent(b.bus_no)}" data-tab="fees">Fees collected</a></nav>
+    <nav class="rtabs" id="bus-tabs" aria-label="Bus sections"><a href="#bus/${encodeURIComponent(b.bus_no)}" data-tab="history" aria-current="page">Service history</a><a href="#bus/${encodeURIComponent(b.bus_no)}" data-tab="day">Record a bus day</a><a href="#bus/${encodeURIComponent(b.bus_no)}" data-tab="driver">Driver expense</a><a href="#bus/${encodeURIComponent(b.bus_no)}" data-tab="tax">Insurance / tax</a><a href="#bus/${encodeURIComponent(b.bus_no)}" data-tab="fuel">Fuel expense</a><a href="#bus/${encodeURIComponent(b.bus_no)}" data-tab="fees">Fees collected</a></nav>
     <div id="tab-day" hidden>${panels.day}</div>
-    <div id="tab-expense" hidden>${panels.expense}</div>
+    <div id="tab-driver" hidden>${panels.driver}</div>
+    <div id="tab-tax" hidden>${panels.tax}</div>
     <div id="tab-fuel" hidden><p class="loading">Loading…</p></div>
     <div id="tab-fees" hidden><p class="loading">Loading…</p></div>
     <div id="tab-history">
@@ -1853,7 +1870,7 @@ async function viewBus(busNo) {
   $$('#bus-tabs a').forEach((a) => a.addEventListener('click', (ev) => {
     ev.preventDefault();
     $$('#bus-tabs a').forEach((x) => (x === a ? x.setAttribute('aria-current', 'page') : x.removeAttribute('aria-current')));
-    for (const t of ['history', 'day', 'expense', 'fuel', 'fees']) $(`#tab-${t}`).hidden = a.dataset.tab !== t;
+    for (const t of ['history', 'day', 'driver', 'tax', 'fuel', 'fees']) $(`#tab-${t}`).hidden = a.dataset.tab !== t;
     if (a.dataset.tab === 'fees') renderFeesTab(b.bus_no, $('#tab-fees')).catch((err) => { $('#tab-fees').innerHTML = `<div class="error">${esc(err.message)}</div>`; });
     if (a.dataset.tab === 'fuel') renderFuelTab(b.bus_no, $('#tab-fuel')).catch((err) => { $('#tab-fuel').innerHTML = `<div class="error">${esc(err.message)}</div>`; }); // loaded each time it is opened, so it is always current
   }));
@@ -2026,7 +2043,7 @@ async function entryForm(e, correctsId = null) {
         <div class="partrow linerow withrm head hint"><span>Category</span><span>Amount (₹)</span><span>What was done or bought</span><span></span></div>
         <div id="lines">${(e.lines && e.lines.length ? e.lines : [{ category: e.system || '' }]).map((l) => lineRow(lists.systems, l)).join('')}</div>
         <button type="button" class="btn ghost" id="add-line" style="margin-top:10px">+ Add another category</button>
-        <span class="hint" id="lines-sum">One category: no amount needed, it takes the bill total. Mixed bill (say electrical and body work): add a line for each with its amount. Insurance, tax, F.C and broker expenses go in Add an expense.</span>
+        <span class="hint" id="lines-sum">One category: no amount needed, it takes the bill total. Mixed bill (say electrical and body work): add a line for each with its amount. Insurance, tax, F.C and broker expenses go in the Insurance / tax tab of the bus.</span>
       </fieldset>
       <div class="field full"><label for="f-why">Problem reported (why it came in)</label><textarea id="f-why">${v('problem_reported')}</textarea></div>
       <div class="inline-warn full field" id="repeat-warn" hidden></div>
@@ -2089,7 +2106,7 @@ async function entryForm(e, correctsId = null) {
     const total = money($('#f-total').value);
     const filled = rows.map((r) => $('[data-l=amount]', r).value.trim()).filter(Boolean);
     const hint = $('#lines-sum');
-    if (rows.length < 2 && !filled.length) { hint.textContent = 'One category: no amount needed, it takes the bill total. Mixed bill (say electrical and body work): add a line for each with its amount. Insurance, tax, F.C and broker expenses go in Add an expense.'; return; }
+    if (rows.length < 2 && !filled.length) { hint.textContent = 'One category: no amount needed, it takes the bill total. Mixed bill (say electrical and body work): add a line for each with its amount. Insurance, tax, F.C and broker expenses go in the Insurance / tax tab of the bus.'; return; }
     const sum = rows.reduce((a, r) => a + (money($('[data-l=amount]', r).value) || 0), 0);
     hint.textContent = Math.abs(sum - total) < 0.01 ? `Lines add up to ₹${sum} · matches the bill total.` : `Lines add up to ₹${sum} · bill total ₹${Number.isFinite(total) ? total : 0} · difference ₹${(Number.isFinite(total) ? total : 0) - sum}.`;
   }

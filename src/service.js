@@ -4,7 +4,7 @@
 import os from 'node:os';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { KINDS, STATUS, DEFAULT_LISTS, EXPENSE_CATEGORIES, FUEL_EXPENSE_CATEGORIES, DRIVER_EXPENSE_CATEGORIES, DAILY_EXPENSE, RENEWALS, BUSINESS_EXPENSES, BILL_CATEGORIES, SYSTEM_ALIASES, EXPENSE_GROUPS, CATEGORY_KINDS } from './schema.js';
+import { KINDS, STATUS, DEFAULT_LISTS, EXPENSE_CATEGORIES, FUEL_EXPENSE_CATEGORIES, DRIVER_EXPENSE_CATEGORIES, DAILY_EXPENSE, RENEWALS, BUSINESS_EXPENSES, LEGACY_EXPENSES, BILL_CATEGORIES, SYSTEM_ALIASES, EXPENSE_GROUPS, CATEGORY_KINDS } from './schema.js';
 
 const canon = (s) => SYSTEM_ALIASES[s] || s;
 import * as L from './logic.js';
@@ -34,7 +34,7 @@ export function createService(storage, { readBill = null, today = localToday, us
     const byCategory = (ls) => { const m = new Map(); for (const l of ls) m.set(canon(l.category), (m.get(canon(l.category)) || 0) + (Number(l.amount) || 0)); return [...m]; };
     const repairLines = entries.flatMap((e) => { const g = byCategory(linesOf(e.entry_id)); return g.length > 1 ? g.map(([system, total_cost]) => ({ ...e, system, total_cost })) : [e]; });
     // A bill line is one of the repair categories: older names are merged (Battery & electrical, Doors & body) and business costs (insurance, tax…) belong in Add an expense.
-    const base = [...new Set(lists.systems.map(canon))].filter((x) => !BUSINESS_EXPENSES.includes(x));
+    const base = [...new Set(lists.systems.map(canon))].filter((x) => !BUSINESS_EXPENSES.includes(x) && !LEGACY_EXPENSES.includes(x));
     const missing = BILL_CATEGORIES.filter((x) => !base.includes(x) && x !== 'Other');
     const other = base.indexOf('Other');
     lists.systems = other < 0 ? [...base, ...missing] : [...base.slice(0, other), ...missing, ...base.slice(other)];
@@ -601,7 +601,7 @@ export function createService(storage, { readBill = null, today = localToday, us
   }
 
   // Add a category: a name of its own for one bus, under Driver expense, Fuel expense or Insurance / tax. The name then
-  // appears in the Add an expense tab (driver, insurance / tax) or the Fuel expense tab (fuel) of that bus.
+  // appears in the Driver expense, Insurance / tax or Fuel expense tab of that bus.
   async function addExpenseCategory(input = {}) {
     const bus_no = String(input.bus_no || '').trim();
     const kind = String(input.kind || '').trim();
@@ -1182,7 +1182,7 @@ export function createService(storage, { readBill = null, today = localToday, us
     if (lines.length === 1 && lines[0].amount === '') lines[0].amount = e.total_cost;
     for (const l of lines) {
       if (!l.category) throw new UserError('Choose a category for every line of the bill.');
-      if (!d.lists.systems.includes(l.category)) throw new UserError(`"${l.category}" is not a bill category. Insurance, tax, F.C and broker expenses go in Add an expense.`);
+      if (!d.lists.systems.includes(l.category)) throw new UserError(`"${l.category}" is not a bill category. Insurance, tax, F.C and broker expenses go in the Insurance / tax tab of the bus.`);
       if (!(Number.isFinite(l.amount) && l.amount >= 0)) throw new UserError(`Enter the amount for ${l.category}.`);
     }
     if (lines.length) {
