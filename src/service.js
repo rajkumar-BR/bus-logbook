@@ -74,7 +74,9 @@ export function createService(storage, { readBill = null, today = localToday, us
       .filter((a) => a.bus_no === busNo && a.from_date && a.from_date <= t && (!a.to_date || a.to_date >= t))
       .map((a) => routeName(d, a.route_id)).join(' + ');
   };
-  const busLabel = (d, b) => `Bus ${b.bus_no}${currentRoute(d, b.bus_no) ? ` · ${currentRoute(d, b.bus_no)}` : ''}`;
+  // a car, auto or van that runs no school trips goes by its model instead of "Bus 11"
+  const busName = (b) => (b.school_trips === false && b.make_model ? b.make_model : `Bus ${b.bus_no}`);
+  const busLabel = (d, b) => `${busName(b)}${currentRoute(d, b.bus_no) ? ` · ${currentRoute(d, b.bus_no)}` : ''}`;
 
   function entryTitle(e, parts, cats = []) {
     if (e.kind === KINDS.SERVICE) return 'Scheduled service';
@@ -163,7 +165,7 @@ export function createService(storage, { readBill = null, today = localToday, us
       oil_expense_categories: OIL_EXPENSE_CATEGORIES, // Engine oil and Brake oil, added under the Fuel expense tab
       expense_groups: EXPENSE_GROUPS.map((g) => ({ key: g.key, label: g.label, categories: g.cats })), // the two groups of Add an expense
       custom_expense_categories: d.customCategories.map((c) => ({ category_id: c.category_id, bus_no: c.bus_no, name: c.name, kind: c.kind })), // names a bus added for itself
-      buses: activeBuses(d).map((b) => ({ bus_no: b.bus_no, school_trips: b.school_trips !== false, label: busLabel(d, b), trips: tripsPerDay(d, b.bus_no), plans: tripPlans(d, b.bus_no) })),
+      buses: activeBuses(d).map((b) => ({ bus_no: b.bus_no, school_trips: b.school_trips !== false, model: b.make_model || '', label: busLabel(d, b), trips: tripsPerDay(d, b.bus_no), plans: tripPlans(d, b.bus_no) })),
       aiEnabled: Boolean(readBill) && String(d.settings.ai_enabled ?? 'TRUE').toUpperCase() !== 'FALSE',
       today: today(),
     };

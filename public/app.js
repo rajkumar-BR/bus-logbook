@@ -58,6 +58,15 @@ function toast(msg) {
 }
 
 let listsCache = null;
+// What a vehicle is called on screen: "Bus 04" for a bus; a car, auto or van that runs no school trips goes by its model.
+function busName(no) {
+  const b = (listsCache?.buses || []).find((x) => x.bus_no === String(no));
+  return b && b.school_trips === false && b.model ? b.model : `Bus ${no}`;
+}
+
+// the short form for a badge: the number of a bus, the model of a car, auto or van
+const busShort = (no) => { const n = busName(no); return n.startsWith('Bus ') ? String(no) : n; };
+
 async function getLists(force = false) {
   if (!listsCache || force) listsCache = await api('/api/lists');
   return listsCache;
@@ -97,6 +106,7 @@ async function router() {
   $('#tip').hidden = true; // the page under the pointer is replaced, so its mouseleave never fires
   main.innerHTML = '<p class="loading">Loading…</p>';
   try {
+    if (!listsCache) await getLists().catch(() => {}); // the names of the vehicles, for busName()
     await views[view](arg ? decodeURIComponent(arg) : undefined);
   } catch (err) {
     if (err instanceof StaleView || thisNav !== navId) return; // the user has already moved on
@@ -198,7 +208,7 @@ async function viewFleet() {
         <thead><tr><th>Bus</th><th>Route</th><th>Tyre changes</th><th title="Diesel bought in the current year (${esc(s.year)})">Fuel expense</th><th title="Everything else spent on the bus in the current year (${esc(s.year)}): repairs, services, tyres, insurance, tax, tolls and other costs">Bus expense</th><th title="Driver and cleaner salary and beta in the current year (${esc(s.year)})">Driver expense</th><th title="Yearly: everything spent on the bus in the current year (${esc(s.year)}) ÷ the students on the bus (from its timetable)">Cost / student · current year</th><th>Repairs · 12 mo</th><th>Watch</th></tr></thead>
         <tbody>${d.buses.map((b) => `
           <tr data-go="#bus/${encodeURIComponent(b.bus_no)}" tabindex="0">
-            <td><span class="busno">${esc(b.bus_no)}</span></td>
+            <td><span class="busno">${esc(busShort(b.bus_no))}</span></td>
             <td>${esc(b.route || '—')}<div class="route">${esc([b.make_model, b.year].filter(Boolean).join(' · '))}</div><div class="route-status">${pill(b.status)}</div></td>
             <td class="mono">${b.tyre_changes}</td>
             <td class="mono">${inr(b.fuel_expense)}</td>
@@ -462,7 +472,7 @@ async function viewTimetable(busNo = '') {
   $$('[data-edit]').forEach((b) => b.addEventListener('click', () => openForm(tt.trips.flatMap((t) => t.stops).find((x) => x.stop_id === b.dataset.edit))));
   $$('[data-del]').forEach((b) => b.addEventListener('click', async () => {
     const x = tt.trips.flatMap((t) => t.stops).find((y) => y.stop_id === b.dataset.del);
-    if (!confirm(`Delete the stop "${x.stop}" from Trip ${x.trip_number} of Bus ${tt.bus_no}?`)) return;
+    if (!confirm(`Delete the stop "${x.stop}" from Trip ${x.trip_number} of ${busName(tt.bus_no)}?`)) return;
     try {
       await api(`/api/stops/${encodeURIComponent(x.stop_id)}`, { method: 'DELETE' });
       toast('Stop deleted.');
@@ -473,7 +483,7 @@ async function viewTimetable(busNo = '') {
   }));
   $$('[data-del-trip]').forEach((b) => b.addEventListener('click', async () => {
     const t = tripOf(b.dataset.delTrip);
-    if (!confirm(`Delete Trip ${t.trip_number} of Bus ${tt.bus_no} with its ${t.stops.length} stop${t.stops.length === 1 ? '' : 's'} and km? The later trips move up one number.`)) return;
+    if (!confirm(`Delete Trip ${t.trip_number} of ${busName(tt.bus_no)} with its ${t.stops.length} stop${t.stops.length === 1 ? '' : 's'} and km? The later trips move up one number.`)) return;
     try {
       await api(`/api/buses/${encodeURIComponent(tt.bus_no)}/trips/${t.trip_number}`, { method: 'DELETE' });
       toast(`Trip ${t.trip_number} deleted.`);
@@ -541,12 +551,12 @@ async function viewCharts(arg = '') {
     const dim = selBus && selBus !== n ? 0.3 : 1;
     return `<g class="barwrap" data-bus="${esc(n)}">
       <rect x="${(L + i * groupW).toFixed(1)}" y="${T}" width="${groupW.toFixed(1)}" height="${H - T - B}" fill="transparent"/>
-      ${v ? `<rect class="bar" data-bus="${esc(n)}" x="${x.toFixed(1)}" y="${yOf(v).toFixed(1)}" width="${barW.toFixed(1)}" height="${(H - B - yOf(v)).toFixed(1)}" rx="3" fill="${colorOf(n)}" opacity="${dim}" ${selBus === n ? 'stroke="var(--ink)" stroke-width="2"' : ''} tabindex="0" role="button" aria-label="Bus ${esc(n)}, ${esc(periodName)}: ${inr(v)}"><title>Bus ${esc(n)} · ${esc(periodName)} · ${inr(v)}</title></rect>
+      ${v ? `<rect class="bar" data-bus="${esc(n)}" x="${x.toFixed(1)}" y="${yOf(v).toFixed(1)}" width="${barW.toFixed(1)}" height="${(H - B - yOf(v)).toFixed(1)}" rx="3" fill="${colorOf(n)}" opacity="${dim}" ${selBus === n ? 'stroke="var(--ink)" stroke-width="2"' : ''} tabindex="0" role="button" aria-label="${esc(busName(n))}, ${esc(periodName)}: ${inr(v)}"><title>${esc(busName(n))} · ${esc(periodName)} · ${inr(v)}</title></rect>
       <text x="${(x + barW / 2).toFixed(1)}" y="${(yOf(v) - 5).toFixed(1)}" text-anchor="middle" class="ax val" opacity="${dim}">${short(v)}</text>` : ''}
     </g>`;
   }).join('');
   const axis = ticks.map((t) => `<line x1="${L}" x2="${W - 8}" y1="${yOf(t)}" y2="${yOf(t)}" stroke="var(--line)"/><text x="${L - 8}" y="${yOf(t) + 4}" text-anchor="end" class="ax">${short(t)}</text>`).join('')
-    + busNos.map((n, i) => `<text x="${L + i * groupW + groupW / 2}" y="${H - 12}" text-anchor="middle" class="ax" ${selBus === n ? 'font-weight="700"' : ''}>Bus ${esc(n)}</text>`).join('');
+    + busNos.map((n, i) => `<text x="${L + i * groupW + groupW / 2}" y="${H - 12}" text-anchor="middle" class="ax" ${selBus === n ? 'font-weight="700"' : ''}>${esc(busName(n))}</text>`).join('');
   const grand = busNos.reduce((a, n) => a + (periodBuses[n]?.total || 0), 0);
 
   // pie: the clicked bus's expenses by category for the chosen month / year
@@ -555,7 +565,7 @@ async function viewCharts(arg = '') {
     const entries = Object.entries(periodBuses[selBus]?.by_category || {}).sort((a, b) => b[1] - a[1]);
     const total = entries.reduce((a, [, v]) => a + v, 0);
     const slices = entries.map(([label, value], i) => ({ label, value, color: CHART_COLORS[i % CHART_COLORS.length] }));
-    pie = `<div class="panel-h"><h2>Bus ${esc(selBus)} · expenses by category · ${esc(periodName)}</h2><span class="hint"><button class="text-link" id="chart-clear">Clear</button></span></div>
+    pie = `<div class="panel-h"><h2>${esc(busName(selBus))} · expenses by category · ${esc(periodName)}</h2><span class="hint"><button class="text-link" id="chart-clear">Clear</button></span></div>
       ${total ? `<div class="pie-wrap">${pieSvg(slices)}<table class="pie-legend"><tbody>${slices.map((x) => `<tr><td><span class="sw" style="background:${x.color}"></span>${esc(x.label)}</td><td class="mono">${inr(x.value)}</td><td class="mono hint">${Math.round((x.value / total) * 100)}%</td></tr>`).join('')}<tr><td><b>Total</b></td><td class="mono"><b>${inr(total)}</b></td><td></td></tr></tbody></table></div>` : '<p class="hint" style="padding:14px">No expenses for this bus in that period.</p>'}`;
   }
 
@@ -626,18 +636,18 @@ async function viewFuelChart(parts) {
     const dim = selBus && selBus !== b.bus_no ? 0.3 : 1;
     return `<g class="barwrap" data-bus="${esc(b.bus_no)}">
       <rect x="${(L + i * groupW).toFixed(1)}" y="${T}" width="${groupW.toFixed(1)}" height="${H - T - B}" fill="transparent"/>
-      ${v ? `<rect class="bar" x="${x.toFixed(1)}" y="${yOf(v).toFixed(1)}" width="${barW.toFixed(1)}" height="${(H - B - yOf(v)).toFixed(1)}" rx="3" fill="${colorOf(b.bus_no)}" opacity="${dim}" ${selBus === b.bus_no ? 'stroke="var(--ink)" stroke-width="2"' : ''} tabindex="0" role="button" aria-label="Bus ${esc(b.bus_no)}, ${esc(periodName)}: ${text(v, b)} ${esc(METRICS[metric].unit)}"><title>Bus ${esc(b.bus_no)} · ${esc(periodName)} · ${text(v, b)} ${esc(METRICS[metric].unit)}</title></rect>
+      ${v ? `<rect class="bar" x="${x.toFixed(1)}" y="${yOf(v).toFixed(1)}" width="${barW.toFixed(1)}" height="${(H - B - yOf(v)).toFixed(1)}" rx="3" fill="${colorOf(b.bus_no)}" opacity="${dim}" ${selBus === b.bus_no ? 'stroke="var(--ink)" stroke-width="2"' : ''} tabindex="0" role="button" aria-label="${esc(busName(b.bus_no))}, ${esc(periodName)}: ${text(v, b)} ${esc(METRICS[metric].unit)}"><title>${esc(busName(b.bus_no))} · ${esc(periodName)} · ${text(v, b)} ${esc(METRICS[metric].unit)}</title></rect>
       <text x="${(x + barW / 2).toFixed(1)}" y="${(yOf(v) - 5).toFixed(1)}" text-anchor="middle" class="ax val" opacity="${dim}">${text(v, b)}</text>` : ''}
     </g>`;
   }).join('');
   const axis = ticks.map((t) => `<line x1="${L}" x2="${W - 8}" y1="${yOf(t)}" y2="${yOf(t)}" stroke="var(--line)"/><text x="${L - 8}" y="${yOf(t) + 4}" text-anchor="end" class="ax">${short(t)}</text>`).join('')
-    + busNos.map((n, i) => `<text x="${L + i * groupW + groupW / 2}" y="${H - 12}" text-anchor="middle" class="ax" ${selBus === n ? 'font-weight="700"' : ''}>Bus ${esc(n)}</text>`).join('');
+    + busNos.map((n, i) => `<text x="${L + i * groupW + groupW / 2}" y="${H - 12}" text-anchor="middle" class="ax" ${selBus === n ? 'font-weight="700"' : ''}>${esc(busName(n))}</text>`).join('');
   const hasData = rows.some((b) => valueOf(b) > 0);
 
   const rupee = (v) => (v === '' ? '—' : `₹${Number(v).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`);
   const picked = rows.find((b) => b.bus_no === selBus);
   const detail = picked
-    ? `<div class="panel-h"><h2>Bus ${esc(picked.bus_no)} · fuel &amp; mileage · ${esc(periodName)}</h2><span class="hint"><button class="text-link" data-go="#bus/${encodeURIComponent(picked.bus_no)}">Open the bus to see its fuel records</button> · <button class="text-link" id="fchart-clear">Clear</button></span></div>
+    ? `<div class="panel-h"><h2>${esc(busName(picked.bus_no))} · fuel &amp; mileage · ${esc(periodName)}</h2><span class="hint"><button class="text-link" data-go="#bus/${encodeURIComponent(picked.bus_no)}">Open the bus to see its fuel records</button> · <button class="text-link" id="fchart-clear">Clear</button></span></div>
       <div class="strip">
         <div><div class="n">${picked.fills}</div><div class="d">Fills</div></div>
         <div><div class="n">${Number(picked.litres).toLocaleString('en-IN')} L</div><div class="d">Diesel bought</div></div>
@@ -743,16 +753,16 @@ async function viewMonthlyYearlyReport(arg = '') {
       <div><div class="n" style="color:${totals.income - totals.expenses < 0 ? 'var(--crit)' : 'inherit'}">${inr(totals.income - totals.expenses)}</div><div class="d">Net (income − expenses)</div></div>
     </div>
     <div class="panel report-panel">
-      <div class="panel-h"><h2>${selectedBus ? `Bus ${esc(selectedBus)}` : 'Buses'} · ${esc(periodName)}</h2><span class="hint">Income = fees collected (each bus's Fees collected tab), plus any income entered earlier in Record a bus day · Running costs = daily running, diesel, salary, beta · Insurance &amp; compliance = insurance, F.C, tax, broker · Repair &amp; maintenance = bills · hover a figure for its split · click a row for the actual expenses</span></div>
+      <div class="panel-h"><h2>${selectedBus ? `${esc(busName(selectedBus))}` : 'Buses'} · ${esc(periodName)}</h2><span class="hint">Income = fees collected (each bus's Fees collected tab), plus any income entered earlier in Record a bus day · Running costs = daily running, diesel, salary, beta · Insurance &amp; compliance = insurance, F.C, tax, broker · Repair &amp; maintenance = bills · hover a figure for its split · click a row for the actual expenses</span></div>
       <div class="tbl-wrap"><table><thead><tr><th>Bus / driver</th><th>Income</th>${GROUPS.map((g) => `<th>${g.name}</th>`).join('')}<th>Total expenses</th><th>Net</th></tr></thead>
       <tbody>${rows.map((r) => `<tr class="rowlink" data-bus="${esc(r.bus_no)}" tabindex="0" title="Click for the expense details">
-        <td><b>Bus ${esc(r.bus_no)}</b><div class="hint">${esc(r.driver_name || 'Driver not recorded')}</div></td>
+        <td><b>${esc(busName(r.bus_no))}</b><div class="hint">${esc(r.driver_name || 'Driver not recorded')}</div></td>
         <td class="mono">${inr(r.income)}</td>${GROUPS.map((g) => `<td class="mono" title="${esc(detail(r.cats, g.key))}">${inr(r[g.key])}</td>`).join('')}<td class="mono">${inr(r.expenses)}</td><td class="mono">${inr(net(r))}</td>
       </tr>`).join('') || '<tr><td colspan="7" class="hint">Nothing to show for this period.</td></tr>'}
       ${rows.length > 1 ? `<tr class="rowlink" data-bus="" tabindex="0" title="Click for the expense details"><td><b>All buses</b></td><td class="mono"><b>${inr(totals.income)}</b></td>${GROUPS.map((g) => `<td class="mono"><b>${inr(totals[g.key])}</b></td>`).join('')}<td class="mono"><b>${inr(totals.expenses)}</b></td><td class="mono"><b>${inr(totals.income - totals.expenses)}</b></td></tr>` : ''}
       </tbody></table></div>
     </div>
-    ${Object.keys(byCategory).length ? `<div class="panel report-panel"><div class="panel-h"><h2>Expenses by category</h2><span class="hint">${esc(periodName)}${selectedBus ? ` · Bus ${esc(selectedBus)}` : ' · all buses'}</span></div><div class="tbl-wrap"><table><thead><tr><th>Category</th><th>Amount</th></tr></thead><tbody>${GROUPS.map((g) => catGroup(g.name, catRows(g.key), totals[g.key])).join('')}<tr><td><b>Total</b></td><td class="mono"><b>${inr(totals.expenses)}</b></td></tr></tbody></table></div></div>` : ''}`;
+    ${Object.keys(byCategory).length ? `<div class="panel report-panel"><div class="panel-h"><h2>Expenses by category</h2><span class="hint">${esc(periodName)}${selectedBus ? ` · ${esc(busName(selectedBus))}` : ' · all buses'}</span></div><div class="tbl-wrap"><table><thead><tr><th>Category</th><th>Amount</th></tr></thead><tbody>${GROUPS.map((g) => catGroup(g.name, catRows(g.key), totals[g.key])).join('')}<tr><td><b>Total</b></td><td class="mono"><b>${inr(totals.expenses)}</b></td></tr></tbody></table></div></div>` : ''}`;
 
   const go = (over = {}) => {
     const v = { view: yearly ? 'yearly' : 'monthly', year, month, bus: selectedBus, ...over };
@@ -783,11 +793,11 @@ async function viewExpenseDetail(arg = '') {
   const to = yearly ? `${year}-12-31` : `${year}-${pad(month)}-${pad(new Date(year, month, 0).getDate())}`;
   const data = await api(`/api/reports/expense-detail?bus_no=${encodeURIComponent(busPart)}&start_date=${from}&end_date=${to}`);
   const periodName = yearly ? String(year) : `${MONTH_FULL[month - 1]} ${year}`;
-  const who = data.bus_no ? `Bus ${data.bus_no}` : 'All buses';
+  const who = data.bus_no ? `${busName(data.bus_no)}` : 'All buses';
   const totals = Object.fromEntries(GROUPS.map((g) => [g.key, data.items.filter((i) => groupOf(i.category) === g.key).reduce((a, i) => a + i.amount, 0)]));
   const back = `#monthlyyearlyreport/${encodeURIComponent(`${yearly ? 'yearly' : 'monthly'}!${year}!${month}!${data.bus_no}`)}`;
   main.innerHTML = `
-    ${reportTabs('monthlyyearlyreport')}<div class="topbar"><div><h1>Expense details · ${esc(who)} · ${esc(periodName)}</h1><p class="sub"><a href="${back}">← Back to the Monthly / Yearly report</a>${data.bus_no ? ` · <a href="#bus/${encodeURIComponent(data.bus_no)}">Open Bus ${esc(data.bus_no)}</a>` : ''}</p></div></div>
+    ${reportTabs('monthlyyearlyreport')}<div class="topbar"><div><h1>Expense details · ${esc(who)} · ${esc(periodName)}</h1><p class="sub"><a href="${back}">← Back to the Monthly / Yearly report</a>${data.bus_no ? ` · <a href="#bus/${encodeURIComponent(data.bus_no)}">Open ${esc(busName(data.bus_no))}</a>` : ''}</p></div></div>
     <div class="strip">
       ${GROUPS.map((g) => `<div><div class="n">${inr(totals[g.key])}</div><div class="d">${g.name}</div></div>`).join('')}
       <div><div class="n">${inr(data.total)}</div><div class="d">Total expenses</div></div>
@@ -797,7 +807,7 @@ async function viewExpenseDetail(arg = '') {
       <div class="panel-h"><h2>Every expense, by date</h2><span class="hint">Bills are listed by their category lines</span></div>
       <div class="tbl-wrap"><table><thead><tr><th>Date</th>${data.bus_no ? '' : '<th>Bus</th>'}<th>Group</th><th>Category</th><th>Details</th><th>Source</th><th>Amount</th></tr></thead>
       <tbody>${data.items.map((i) => `<tr>
-        <td>${fullDate(i.date)}</td>${data.bus_no ? '' : `<td>Bus ${esc(i.bus_no)}</td>`}<td>${esc(groupName(i.category))}</td><td>${esc(i.category)}</td>
+        <td>${fullDate(i.date)}</td>${data.bus_no ? '' : `<td>${esc(busName(i.bus_no))}</td>`}<td>${esc(groupName(i.category))}</td><td>${esc(i.category)}</td>
         <td>${esc(i.detail || '—')}${i.workshop || i.bill_no ? `<div class="hint">${esc([i.workshop, i.bill_no && `Bill ${i.bill_no}`].filter(Boolean).join(' · '))}</div>` : ''}</td>
         <td>${esc(i.source)}${i.bill_url ? ` · <a href="${esc(i.bill_url)}" target="_blank" rel="noopener">View bill</a>` : ''}</td><td class="mono">${inr(i.amount)}</td>
       </tr>`).join('') || `<tr><td colspan="${data.bus_no ? 6 : 7}" class="hint">No expenses in this period.</td></tr>`}
@@ -848,12 +858,12 @@ async function viewFuelReport(arg = '') {
       <div><div class="n">${kmpl(t.mileage, t.estimated)}</div><div class="d">Mileage${t.cost_per_km !== '' ? ` · ${rupee(t.cost_per_km)} per km` : ''}</div></div>
     </div>
     ${withMileage.length > 1 ? `<div class="panel report-panel"><div class="panel-h"><h2>Mileage by bus · ${esc(periodName)}</h2><span class="hint">km per litre: higher is better</span></div>
-      <div class="mbars">${withMileage.map((b) => `<div class="mbar"><span class="mlabel">Bus ${esc(b.bus_no)}</span><div class="mtrack"><div class="mfill" style="width:${((b.mileage / best) * 100).toFixed(1)}%;background:${CHART_COLORS[busNos.indexOf(b.bus_no) % CHART_COLORS.length]}"></div></div><span class="mval">${kmpl(b.mileage, b.estimated)}</span></div>`).join('')}</div></div>` : ''}
+      <div class="mbars">${withMileage.map((b) => `<div class="mbar"><span class="mlabel">${esc(busName(b.bus_no))}</span><div class="mtrack"><div class="mfill" style="width:${((b.mileage / best) * 100).toFixed(1)}%;background:${CHART_COLORS[busNos.indexOf(b.bus_no) % CHART_COLORS.length]}"></div></div><span class="mval">${kmpl(b.mileage, b.estimated)}</span></div>`).join('')}</div></div>` : ''}
     <div class="panel report-panel">
-      <div class="panel-h"><h2>${selectedBus ? `Bus ${esc(selectedBus)}` : 'Buses'} · ${esc(periodName)}</h2><span class="hint">Mileage = km between odometer readings ÷ litres put in · ≈ means an estimate, because the tank was not marked full at both readings</span></div>
+      <div class="panel-h"><h2>${selectedBus ? `${esc(busName(selectedBus))}` : 'Buses'} · ${esc(periodName)}</h2><span class="hint">Mileage = km between odometer readings ÷ litres put in · ≈ means an estimate, because the tank was not marked full at both readings</span></div>
       <div class="tbl-wrap"><table><thead><tr><th>Bus / driver</th><th>Fills</th><th>Litres</th><th>Fuel cost</th><th>Avg ₹ / L</th><th>Km covered</th><th>Mileage</th><th>₹ per km</th></tr></thead>
       <tbody>${report.buses.map((b) => `<tr>
-        <td><button class="text-link" data-go="#bus/${encodeURIComponent(b.bus_no)}">Bus ${esc(b.bus_no)}</button><div class="hint">${esc(b.driver_name || 'Driver not recorded')}</div></td>
+        <td><button class="text-link" data-go="#bus/${encodeURIComponent(b.bus_no)}">${esc(busName(b.bus_no))}</button><div class="hint">${esc(b.driver_name || 'Driver not recorded')}</div></td>
         <td class="mono">${b.fills}</td><td class="mono">${b.litres ? Number(b.litres).toLocaleString('en-IN') : '—'}</td><td class="mono">${b.amount ? inr(b.amount) : '—'}</td><td class="mono">${rupee(b.avg_price)}</td>
         <td class="mono">${b.km ? km(b.km) : '—'}</td><td class="mono">${b.mileage === '' ? '<span class="hint">no readings</span>' : `<b>${kmpl(b.mileage, b.estimated)}</b>`}</td><td class="mono">${rupee(b.cost_per_km)}</td>
       </tr>`).join('') || '<tr><td colspan="8" class="hint">No buses.</td></tr>'}
@@ -891,10 +901,10 @@ async function viewLateReport(range = '') {
       <div><div class="n">${kmText(report.summary.extra_km)}</div><div class="d">Extra km over plan</div></div>
     </div>
     <div class="panel report-panel">
-      <div class="panel-h"><h2>${selectedBus ? `Bus ${esc(selectedBus)} daily totals` : 'Daily totals by bus'} · ${fullDate(report.from)} to ${fullDate(report.to)}</h2><span class="hint">Missing reports include holidays; Sundays are not listed</span></div>
+      <div class="panel-h"><h2>${selectedBus ? `${esc(busName(selectedBus))} daily totals` : 'Daily totals by bus'} · ${fullDate(report.from)} to ${fullDate(report.to)}</h2><span class="hint">Missing reports include holidays; Sundays are not listed</span></div>
       <div class="tbl-wrap"><table><thead><tr><th>Date</th><th>Bus / driver</th><th>Report status</th><th>Trips logged</th><th>Morning late trips</th><th>Extra km</th></tr></thead>
       <tbody>${report.buses.map((bus) => `<tr>
-        <td>${fullDate(bus.report_date)}</td><td><button class="text-link" data-go="#bus/${encodeURIComponent(bus.bus_no)}">Bus ${esc(bus.bus_no)}</button><div class="hint">${esc(bus.driver_name || 'Driver not recorded')}</div></td>
+        <td>${fullDate(bus.report_date)}</td><td><button class="text-link" data-go="#bus/${encodeURIComponent(bus.bus_no)}">${esc(busName(bus.bus_no))}</button><div class="hint">${esc(bus.driver_name || 'Driver not recorded')}</div></td>
         <td><span class="report-status ${bus.status === 'On time' ? 'ontime' : bus.status === 'Late' ? 'late' : 'missing'}">${esc(bus.status)}</span></td>
         <td>${bus.trip_count}/${bus.trips_expected}</td><td>${bus.late_trips}</td><td class="mono">${kmText(bus.extra_km)}</td>
       </tr>`).join('')}</tbody></table></div>
@@ -904,11 +914,11 @@ async function viewLateReport(range = '') {
       <div id="trip-edit-slot"></div>
       <div class="tbl-wrap"><table><thead><tr><th>Date</th><th>Bus / driver</th><th>Trip</th><th>From → To</th><th>Start → End km</th><th>Actual / Planned</th><th>Extra km</th><th>Scheduled / Actual</th><th>Image</th><th></th></tr></thead><tbody>
       ${report.buses.flatMap((bus) => bus.trips.map((trip) => `<tr>
-        <td>${fullDate(bus.report_date)}</td><td>Bus ${esc(bus.bus_no)}<div class="hint">${esc(bus.driver_name)}</div></td><td>${trip.trip_number}<div class="hint">${esc(trip.session)}</div></td><td>${esc(trip.origin)} → ${esc(trip.destination)}</td>
+        <td>${fullDate(bus.report_date)}</td><td>${esc(busName(bus.bus_no))}<div class="hint">${esc(bus.driver_name)}</div></td><td>${trip.trip_number}<div class="hint">${esc(trip.session)}</div></td><td>${esc(trip.origin)} → ${esc(trip.destination)}</td>
         <td class="mono">${Number(trip.start_odometer_km).toLocaleString('en-IN')} → ${Number(trip.end_odometer_km).toLocaleString('en-IN')}</td>
         <td class="mono">${kmText(trip.actual_km)} / ${kmText(trip.planned_km)}</td><td class="mono">${trip.extra_km > 0 ? `+${Number(trip.extra_km).toLocaleString('en-IN')} km` : `${Number(trip.extra_km).toLocaleString('en-IN')} km`}</td>
         <td>${esc(trip.scheduled_start)}–${esc(trip.scheduled_end)}<div class="hint">${esc(trip.actual_start)}–${esc(trip.actual_end)} · ${esc(trip.timing_status)}</div></td>
-        <td>${trip.photo_url ? `<a href="${esc(trip.photo_url)}" target="_blank" rel="noopener"><img class="trip-thumb" src="${esc(trip.photo_url)}" alt="Bus ${esc(bus.bus_no)} trip ${trip.trip_number} ${esc(trip.session)}" loading="lazy"></a>` : '—'}</td>
+        <td>${trip.photo_url ? `<a href="${esc(trip.photo_url)}" target="_blank" rel="noopener"><img class="trip-thumb" src="${esc(trip.photo_url)}" alt="${esc(busName(bus.bus_no))} trip ${trip.trip_number} ${esc(trip.session)}" loading="lazy"></a>` : '—'}</td>
         <td><button class="btn ghost trip-edit" type="button" data-trip="${esc(trip.trip_id)}">Edit</button></td>
       </tr>`)).join('') || '<tr><td colspan="10" class="hint">No trip legs have been reported for this date range.</td></tr>'}
       </tbody></table></div>
@@ -930,7 +940,7 @@ async function viewLateReport(range = '') {
     const t = bus.trips.find((x) => x.trip_id === btn.dataset.trip);
     const slot = $('#trip-edit-slot');
     slot.innerHTML = `<form class="trip-form" id="trip-edit-form" style="padding:14px;border-bottom:1px solid var(--line,#ddd)">
-      <div class="full"><b>Edit Bus ${esc(bus.bus_no)} · Trip ${t.trip_number} ${esc(t.session)} · ${fullDate(bus.report_date)}</b> <span class="hint">Expected ${esc(t.scheduled_start)}–${esc(t.scheduled_end)} (set under Edit bus → Trip times)</span></div>
+      <div class="full"><b>Edit ${esc(busName(bus.bus_no))} · Trip ${t.trip_number} ${esc(t.session)} · ${fullDate(bus.report_date)}</b> <span class="hint">Expected ${esc(t.scheduled_start)}–${esc(t.scheduled_end)} (set under Edit bus → Trip times)</span></div>
       <div class="error full" id="te-error" hidden></div>
       <div class="field"><label for="te-start">Actual pick-up</label><input id="te-start" type="time" value="${esc(t.actual_start)}" required></div>
       <div class="field"><label for="te-end">Actual drop-off</label><input id="te-end" type="time" value="${esc(t.actual_end)}" required></div>
@@ -1031,7 +1041,7 @@ function addCategoryDialog(busNo) {
   dlg.addEventListener('close', () => dlg.remove());
   const q = (id) => $(`#${id}`, dlg);
   const where = { driver: 'the Driver expense tab', fuel: 'the Fuel expense tab (as a box in Add a fuel record)', insurance_tax: 'the Insurance / tax tab' };
-  const sync = () => { q('ac-hint').textContent = `The name will be offered in ${where[q('ac-kind').value]} of Bus ${busNo}.`; };
+  const sync = () => { q('ac-hint').textContent = `The name will be offered in ${where[q('ac-kind').value]} of ${busName(busNo)}.`; };
   q('ac-kind').addEventListener('change', sync);
   sync();
   q('ac-close').addEventListener('click', () => dlg.close());
@@ -1041,7 +1051,7 @@ function addCategoryDialog(busNo) {
       const saved = await postJSON(`/api/buses/${encodeURIComponent(busNo)}/categories`, { kind: q('ac-kind').value, name: q('ac-name').value });
       dlg.close();
       await getLists(true);
-      toast(`${saved.name} added to ${saved.kind_label} of Bus ${busNo}.`);
+      toast(`${saved.name} added to ${saved.kind_label} of ${busName(busNo)}.`);
       router();
     } catch (err) {
       q('ac-error').textContent = err.message;
@@ -1066,7 +1076,7 @@ function expensePanel(lists, busNo, tab) {
       <div class="panel-h"><h2>${title}</h2><span class="hint">${hint}. Fuel goes under the Fuel expense tab</span></div>
       <form class="trip-form" id="${p}-form">
         <div class="error full" id="${p}-error" hidden></div>
-        <div class="field"><label for="${p}-bus">Bus</label><select id="${p}-bus" required disabled><option value="${esc(busNo)}" selected>Bus ${esc(busNo)}</option></select></div>
+        <div class="field"><label for="${p}-bus">Bus</label><select id="${p}-bus" required disabled><option value="${esc(busNo)}" selected>${esc(busName(busNo))}</option></select></div>
         <div class="field"><label for="${p}-date">Date</label><input id="${p}-date" type="date" max="${lists.today}" value="${esc(lists.today)}" required></div>
         <div class="field"><label for="${p}-category">Category</label><select id="${p}-category">${expenseCategoryOptions(lists, busNo, GROUP_OF_TAB[tab])}</select></div>
         <div class="field" id="${p}-renew" hidden><label for="${p}-valid">New valid-until date<span class="req" id="${p}-valid-req">*</span></label><input id="${p}-valid" type="date" min="${lists.today}"><span class="hint" id="${p}-renew-hint"></span></div>
@@ -1085,7 +1095,7 @@ function busEntryPanels(lists, busNo) {
       <div class="panel-h"><h2>Record a bus day</h2><span class="hint">Enter each trip's times (expenses go under Driver expense, Insurance / tax or Fuel expense, student fees under Fees collected). Trip images are optional</span></div>
       <form class="trip-form" id="trip-form">
         <div class="error full" id="trip-error" hidden></div>
-        <div class="field"><label for="trip-bus">Bus</label><select id="trip-bus" required disabled><option value="${esc(busNo)}" selected>Bus ${esc(busNo)}</option></select></div>
+        <div class="field"><label for="trip-bus">Bus</label><select id="trip-bus" required disabled><option value="${esc(busNo)}" selected>${esc(busName(busNo))}</option></select></div>
         <div class="field"><label for="trip-date">Date</label><input id="trip-date" type="date" max="${lists.today}" value="${esc(lists.today)}" required></div>
         <div class="field"><label for="trip-driver">Driver name</label><input id="trip-driver" required></div>
         <div class="field full"><label for="daily-notes">Daily notes</label><textarea id="daily-notes" placeholder="Delay reasons or other notes"></textarea></div>
@@ -1129,7 +1139,7 @@ function wireExpenseForm(lists, p) {
     const date = $(`#${p}-date`).value;
     try {
       const saved = await postJSON('/api/reports/expense', { bus_no: $(`#${p}-bus`).value, report_date: date, category: $(`#${p}-category`).value, valid_until: $(`#${p}-valid`).value, doc_number: $(`#${p}-docno`).value, amount: $(`#${p}-amount`).value, mode: 'add' });
-      toast(`Bus ${saved.bus_no}: ${saved.category && saved.category !== 'Daily running' ? saved.category : 'daily running expenses'} for ${date} are now ${inr(saved.expenses)}.${saved.valid_until ? ` ${saved.doc_type} is now valid until ${fullDate(saved.valid_until)}.` : ''}`);
+      toast(`${busName(saved.bus_no)}: ${saved.category && saved.category !== 'Daily running' ? saved.category : 'daily running expenses'} for ${date} are now ${inr(saved.expenses)}.${saved.valid_until ? ` ${saved.doc_type} is now valid until ${fullDate(saved.valid_until)}.` : ''}`);
       const target = isManager ? `#monthlyyearlyreport/${encodeURIComponent(`monthly!${date.slice(0, 4)}!${Number(date.slice(5, 7))}!${$(`#${p}-bus`).value}`)}` : `#bus/${encodeURIComponent($(`#${p}-bus`).value)}`;
       if (location.hash === target) router(); else location.hash = target;
     } catch (err) {
@@ -1224,7 +1234,7 @@ function wireBusEntryForms(lists) {
     button.textContent = 'Saving…';
     try {
       const saved = await api('/api/reports/daily', { method: 'POST', body: data });
-      toast(`Saved daily report for Bus ${saved.bus_no}.`);
+      toast(`Saved daily report for ${busName(saved.bus_no)}.`);
       location.hash = isManager ? `#latereport/${encodeURIComponent(`${report.report_date}~${report.report_date}!${report.bus_no}`)}` : `#bus/${encodeURIComponent(report.bus_no)}`;
     } catch (err) {
       error.textContent = err.message;
@@ -1276,7 +1286,7 @@ async function renderFuelTab(busNo, slot) {
       </form>
     </div>
     <div class="panel report-panel">
-      <div class="panel-h"><h2>Fuel records · Bus ${esc(busNo)}</h2><span class="hint">Mileage = km since the previous odometer reading ÷ litres put in since then · exact between two full tanks, ≈ an estimate otherwise</span></div>
+      <div class="panel-h"><h2>Fuel records · ${esc(busName(busNo))}</h2><span class="hint">Mileage = km since the previous odometer reading ÷ litres put in since then · exact between two full tanks, ≈ an estimate otherwise</span></div>
       <div class="tbl-wrap"><table><thead><tr><th>Date</th><th>Type</th><th>Litres</th><th>Odometer</th><th>₹ / L</th><th>Amount</th><th>Station / bill</th><th>Mileage</th><th class="mgr-only">Actions</th></tr></thead>
       <tbody>${data.records.map((r) => `<tr>
         <td>${fullDate(r.fuel_date)}</td><td>${esc(r.record_type)}${r.full_tank ? '<div class="hint">Full tank</div>' : ''}</td><td class="mono">${r.litres}</td><td class="mono">${r.odometer_km === '' ? '—' : Number(r.odometer_km).toLocaleString('en-IN')}</td>
@@ -1406,7 +1416,7 @@ async function renderFeesTab(busNo, slot) {
       </form>
     </div>
     <div class="panel report-panel">
-      <div class="panel-h"><h2>Fees collected · Bus ${esc(busNo)}</h2><span class="hint">Newest first</span></div>
+      <div class="panel-h"><h2>Fees collected · ${esc(busName(busNo))}</h2><span class="hint">Newest first</span></div>
       <div class="tbl-wrap"><table><thead><tr><th>Date collected</th><th>Term</th><th>Amount</th><th>Note</th><th class="mgr-only">Actions</th></tr></thead>
       <tbody>${data.records.map((r) => `<tr>
         <td>${fullDate(r.collected_date)}</td><td>${esc(r.term || '—')}</td><td class="mono"><b>${inr(r.amount)}</b></td><td>${esc(r.note || '—')}</td>
@@ -1481,7 +1491,7 @@ async function viewBusLimited(busNo) {
     <div class="topbar">${userRole === 'driver' ? '' : '<button class="back" data-go="#buses">← All buses</button>'}</div>
     <div class="bus-head">
       <div class="bus-plate">${esc(b.bus_no)}</div>
-      <div><h1>Bus ${esc(b.bus_no)}${b.route ? ` · ${esc(b.route)}` : ''}</h1>
+      <div><h1>${esc(busName(b.bus_no))}${b.route ? ` · ${esc(b.route)}` : ''}</h1>
         <p class="sub">${esc([b.make_model, b.year, b.seats ? `${b.seats} seats` : '', b.reg_no, b.driver_name ? `Driver ${b.driver_name}` : '', b.cleaner_name ? `Cleaner ${b.cleaner_name}` : '', b.incharge_name ? `In-charge ${b.incharge_name}` : ''].filter(Boolean).join(' · '))}</p>
         <div style="margin-top:6px">${pill(b.status)}</div></div>
       <div class="head-actions"><a class="btn ghost" href="#timetable/${encodeURIComponent(b.bus_no)}">Timetable</a>${userRole === 'driver' ? '' : ' <button type="button" class="btn ghost" id="add-category">Add a category</button>'}</div>
@@ -1527,7 +1537,7 @@ async function viewApprovals() {
     <td><b>${esc(a.name || '—')}</b></td><td>${contact(a)}</td>
     <td>${rolePill(a.role, roleName[a.role] || a.role)}</td>
     <td>${when(a.created_at)}</td>
-    <td>${a.role === 'driver' ? `<select data-bus-for="${esc(a.user_id)}" aria-label="Bus for ${esc(a.name || 'this driver')}"><option value="">Choose the bus…</option>${data.buses.map((b) => `<option value="${esc(b.bus_no)}" ${b.bus_no === a.bus_no ? 'selected' : ''}>Bus ${esc(b.bus_no)}${b.route ? ` · ${esc(b.route)}` : ''}</option>`).join('')}</select>` : '<span class="hint">all buses</span>'}</td>
+    <td>${a.role === 'driver' ? `<select data-bus-for="${esc(a.user_id)}" aria-label="Bus for ${esc(a.name || 'this driver')}"><option value="">Choose the bus…</option>${data.buses.map((b) => `<option value="${esc(b.bus_no)}" ${b.bus_no === a.bus_no ? 'selected' : ''}>${esc(busName(b.bus_no))}${b.route ? ` · ${esc(b.route)}` : ''}</option>`).join('')}</select>` : '<span class="hint">all buses</span>'}</td>
     <td class="tt-acts">${a.status === 'rejected' ? '<span class="pill crit"><i></i>Rejected</span> ' : ''}<button type="button" class="btn" data-acc-approve="${esc(a.user_id)}">${a.status === 'rejected' ? 'Approve anyway' : 'Approve'}</button>${a.status === 'rejected' ? '' : ` <button type="button" class="btn ghost danger" data-acc-reject="${esc(a.user_id)}">Reject</button>`}</td>
   </tr>`;
   const resetRow = (r) => `<tr>
@@ -1598,7 +1608,7 @@ async function viewUsers() {
       <td><b>${esc(u.name || '—')}</b>${me ? ' <span class="hint">(you)</span>' : ''}</td>
       <td>${u.phone ? `<div class="mono">${esc(u.phone)}</div>` : ''}${u.email ? `<div>${esc(u.email)}</div>` : ''}</td>
       <td>${rolePill(u.role, label[u.role] || u.role)}</td>
-      <td>${u.role === 'driver' ? (u.bus_no ? `Bus ${esc(u.bus_no)}` : '<span class="hint">no bus linked</span>') : '<span class="hint">all buses</span>'}</td>
+      <td>${u.role === 'driver' ? (u.bus_no ? `${esc(busName(u.bus_no))}` : '<span class="hint">no bus linked</span>') : '<span class="hint">all buses</span>'}</td>
       <td>${statusPill(u)}</td>
       <td>${when(u.created_at)}<div class="hint">last login ${esc(lastLogin(u.last_login_at))}</div></td>
       <td class="tt-acts mgr-only">${u.status === 'pending' || u.status === 'rejected' ? `<button type="button" class="btn" data-approve="${esc(u.user_id)}">Approve</button> ` : ''}<button type="button" class="btn ghost" data-uedit="${esc(u.user_id)}">Edit</button>
@@ -1664,7 +1674,7 @@ function editUserDialog(u, data, act) {
     <div class="dlg-grid">
       <div class="field full"><label for="ue-name">Name</label><input id="ue-name" maxlength="80" value="${esc(u.name || '')}"></div>
       <div class="field"><label for="ue-role">Role</label><select id="ue-role" ${me ? 'disabled title="You cannot change your own role"' : ''}>${data.roles.map((r) => `<option value="${esc(r.role)}" ${r.role === u.role ? 'selected' : ''}>${esc(r.label)}</option>`).join('')}</select></div>
-      <div class="field" id="ue-bus-field"><label for="ue-bus">Linked bus (drivers)</label><select id="ue-bus"><option value="">No bus</option>${data.buses.map((b) => `<option value="${esc(b.bus_no)}" ${b.bus_no === u.bus_no ? 'selected' : ''}>Bus ${esc(b.bus_no)}${b.route ? ` · ${esc(b.route)}` : ''}</option>`).join('')}</select></div>
+      <div class="field" id="ue-bus-field"><label for="ue-bus">Linked bus (drivers)</label><select id="ue-bus"><option value="">No bus</option>${data.buses.map((b) => `<option value="${esc(b.bus_no)}" ${b.bus_no === u.bus_no ? 'selected' : ''}>${esc(busName(b.bus_no))}${b.route ? ` · ${esc(b.route)}` : ''}</option>`).join('')}</select></div>
     </div>
     <p class="hint" id="ue-note">A driver sees only the linked bus. A role change takes effect the next time they log in.</p>
     <div class="btns"><button class="btn ghost" type="button" id="ue-close">Close</button><button class="btn" type="submit" id="ue-save">Save</button></div></form>`;
@@ -1700,7 +1710,7 @@ function addUserDialog(data) {
     <div class="dlg-grid">
       <div class="field full"><label for="au-name">Name</label><input id="au-name" maxlength="80"></div>
       <div class="field"><label for="au-role">Role</label><select id="au-role">${data.roles.filter((r) => isManager || r.role !== 'management').map((r) => `<option value="${esc(r.role)}" ${r.role === 'staff' ? 'selected' : ''}>${esc(r.label)}</option>`).join('')}</select></div>
-      <div class="field" id="au-bus-field"><label for="au-bus">Bus (drivers)</label><select id="au-bus"><option value="">Choose the bus…</option>${data.buses.map((b) => `<option value="${esc(b.bus_no)}">Bus ${esc(b.bus_no)}${b.route ? ` · ${esc(b.route)}` : ''}</option>`).join('')}</select></div>
+      <div class="field" id="au-bus-field"><label for="au-bus">Bus (drivers)</label><select id="au-bus"><option value="">Choose the bus…</option>${data.buses.map((b) => `<option value="${esc(b.bus_no)}">${esc(busName(b.bus_no))}${b.route ? ` · ${esc(b.route)}` : ''}</option>`).join('')}</select></div>
       <div class="field"><label for="au-phone">Phone number</label><input id="au-phone" inputmode="tel" autocomplete="off"></div>
       <div class="field"><label for="au-email">Email</label><input id="au-email" type="email" autocomplete="off"></div>
       <div class="field full"><label for="au-pass">Starting password (at least 8 characters)</label><input id="au-pass" type="text" autocomplete="off" minlength="8"></div>
@@ -1789,7 +1799,7 @@ async function viewBus(busNo) {
     <div class="topbar"><button class="back" data-go="#fleet">← All buses</button></div>
     <div class="bus-head">
       <div class="bus-plate">${esc(b.bus_no)}</div>
-      <div><h1>Bus ${esc(b.bus_no)}${b.route ? ` · ${esc(b.route)}` : ''}</h1>
+      <div><h1>${esc(busName(b.bus_no))}${b.route ? ` · ${esc(b.route)}` : ''}</h1>
         <p class="sub">${esc([b.make_model, b.year, b.seats ? `${b.seats} seats` : '', b.reg_no, b.driver_name ? `Driver ${b.driver_name}` : '', b.cleaner_name ? `Cleaner ${b.cleaner_name}` : '', b.incharge_name ? `In-charge ${b.incharge_name}` : ''].filter(Boolean).join(' · '))}</p>
         <div style="margin-top:6px">${pill(b.status)}${b.active === false ? ' <span class="hint">Retired: not shown in the fleet</span>' : ''}</div></div>
       <div class="head-actions"><a class="btn ghost" href="#timetable/${encodeURIComponent(b.bus_no)}">Timetable</a> <a class="btn ghost" href="#editbus/${encodeURIComponent(b.bus_no)}">Edit bus</a> <button type="button" class="btn ghost" id="add-category">Add a category</button></div>
@@ -1900,12 +1910,12 @@ async function viewRepeats() {
         <div class="legend">Repairs <i style="background:var(--h0)"></i>0 <i style="background:var(--h1)"></i>1 <i style="background:var(--h2)"></i>2 <i style="background:var(--h3)"></i>3 <i style="background:var(--h4)"></i>4+</div></div>
       <div class="heat-wrap"><table class="heat" id="heat">
         <thead><tr><th></th>${d.systems.map((s) => `<th>${esc(s)}</th>`).join('')}<th>Total</th></tr></thead>
-        <tbody>${d.matrix.map((r) => `<tr data-go="#bus/${encodeURIComponent(r.bus_no)}" style="cursor:pointer"><th class="rowh"><span class="busno" style="font-size:15px">${esc(r.bus_no)}</span></th>
-          ${r.counts.map((v, i) => `<td class="l${level(v)}" data-tip="Bus ${esc(r.bus_no)} · ${esc(d.systems[i])}: ${v} repair${v === 1 ? '' : 's'} in 12 months">${v || '·'}</td>`).join('')}
+        <tbody>${d.matrix.map((r) => `<tr data-go="#bus/${encodeURIComponent(r.bus_no)}" style="cursor:pointer"><th class="rowh"><span class="busno" style="font-size:15px">${esc(busShort(r.bus_no))}</span></th>
+          ${r.counts.map((v, i) => `<td class="l${level(v)}" data-tip="${esc(busName(r.bus_no))} · ${esc(d.systems[i])}: ${v} repair${v === 1 ? '' : 's'} in 12 months">${v || '·'}</td>`).join('')}
           <td class="tot mono">${r.total}</td></tr>`).join('')}</tbody>
       </table></div>
     </div>
-    ${d.patterns.length ? `<div class="patterns">${d.patterns.map((p) => `<div class="panel pat"><span class="label">Repeat pattern</span><div class="big">${esc(p.headline)}</div><p class="hint" style="margin:0">${esc(p.detail)}</p><button class="back" data-go="#bus/${encodeURIComponent(p.bus_no)}">Open Bus ${esc(p.bus_no)} →</button></div>`).join('')}</div>`
+    ${d.patterns.length ? `<div class="patterns">${d.patterns.map((p) => `<div class="panel pat"><span class="label">Repeat pattern</span><div class="big">${esc(p.headline)}</div><p class="hint" style="margin:0">${esc(p.detail)}</p><button class="back" data-go="#bus/${encodeURIComponent(p.bus_no)}">Open ${esc(busName(p.bus_no))} →</button></div>`).join('')}</div>`
       : '<p class="hint">No bus has had the same system repaired 3 or more times in the last 12 months.</p>'}`
     : '<div class="panel empty"><b>No buses yet</b><a class="btn" href="#buses">Add buses</a></div>'}`;
   const heat = $('#heat');
@@ -2186,7 +2196,7 @@ async function entryForm(e, correctsId = null) {
     try {
       const url = correctsId ? `/api/entries/${encodeURIComponent(correctsId)}/correct` : '/api/entries';
       const r = await api(url, { method: 'POST', body: fd });
-      toast(`Saved to Bus ${r.bus_no} history as ${r.entry_id}.`);
+      toast(`Saved to ${busName(r.bus_no)} history as ${r.entry_id}.`);
       location.hash = `#bus/${encodeURIComponent(r.bus_no)}`;
     } catch (err) {
       errBox.textContent = err.message;
@@ -2216,8 +2226,8 @@ async function viewBuses() {
   main.innerHTML = `
     <div class="topbar"><div><h1>Buses</h1><p class="sub">The fleet the office tracks · service is due every 10,000 km or 90 days unless set per bus</p></div></div>
     ${buses.length ? `<div class="panel" style="margin-bottom:18px"><div class="tbl-wrap"><table>
-      <thead><tr><th>Bus</th><th>Route</th><th>Make / model</th><th>Registration</th><th>Year</th><th>Driver</th><th>In-charge</th><th>FC</th><th>Insurance</th><th>Tax</th><th>Permit</th><th>Last service</th><th>Next service</th><th>Status</th></tr></thead>
-      <tbody>${buses.map((b) => `<tr data-go="#bus/${encodeURIComponent(b.bus_no)}"><td><span class="busno">${esc(b.bus_no)}</span></td><td>${esc(b.route || '—')}</td><td>${esc(b.make_model || '—')}</td><td class="mono">${esc(b.reg_no || '—')}</td><td>${esc(b.year || '—')}</td><td>${esc(b.driver_name || '—')}</td><td>${esc(b.incharge_name || '—')}</td><td>${docCell(b.fc_until)}</td><td>${docCell(b.insurance_until)}</td><td>${docCell(b.tax_until)}</td><td>${docCell(b.permit_until)}</td><td>${b.active === false ? '—' : fullDate(b.last_service)}</td><td>${b.active === false ? '<span class="hint">—</span>' : serviceCell(b.service, b.status)}</td><td>${b.active === false ? '<span class="hint">Retired</span>' : pill(b.status || 'On route')}</td></tr>`).join('')}</tbody>
+      <thead><tr><th>Bus</th><th>Route</th><th>Model</th><th>Registration</th><th>Year</th><th>Driver</th><th>In-charge</th><th>FC</th><th>Insurance</th><th>Tax</th><th>Permit</th><th>Last service</th><th>Next service</th><th>Status</th></tr></thead>
+      <tbody>${buses.map((b) => `<tr data-go="#bus/${encodeURIComponent(b.bus_no)}"><td><span class="busno">${esc(busShort(b.bus_no))}</span></td><td>${esc(b.route || '—')}</td><td>${esc(b.make_model || '—')}</td><td class="mono">${esc(b.reg_no || '—')}</td><td>${esc(b.year || '—')}</td><td>${esc(b.driver_name || '—')}</td><td>${esc(b.incharge_name || '—')}</td><td>${docCell(b.fc_until)}</td><td>${docCell(b.insurance_until)}</td><td>${docCell(b.tax_until)}</td><td>${docCell(b.permit_until)}</td><td>${b.active === false ? '—' : fullDate(b.last_service)}</td><td>${b.active === false ? '<span class="hint">—</span>' : serviceCell(b.service, b.status)}</td><td>${b.active === false ? '<span class="hint">Retired</span>' : pill(b.status || 'On route')}</td></tr>`).join('')}</tbody>
     </table></div></div>` : ''}
     <form class="panel" id="busform" novalidate>
       <div class="panel-h"><h2>Add a bus</h2></div>
@@ -2225,7 +2235,7 @@ async function viewBuses() {
         <div class="error" id="bus-error" style="grid-column:1/-1" hidden></div>
         <div class="field"><label for="b-no">Bus number<span class="req">*</span></label><input id="b-no" placeholder="04"></div>
         <div class="field"><label for="b-route">Route</label><input id="b-route" placeholder="Hillside Colony"></div>
-        <div class="field"><label for="b-model">Make / model</label><input id="b-model" placeholder="Tata Starbus 40"></div>
+        <div class="field"><label for="b-model">Model</label><input id="b-model" placeholder="Tata Starbus 40"></div>
         <div class="field"><label for="b-reg">Registration</label><input id="b-reg" placeholder="TN 22 BX 1104"></div>
         <div class="field"><label for="b-year">Year</label><input id="b-year" inputmode="numeric" placeholder="2018"></div>
         <div class="field"><label for="b-seats">Seats</label><input id="b-seats" inputmode="numeric" placeholder="40"></div>
@@ -2241,7 +2251,7 @@ async function viewBuses() {
     const body = { bus_no: $('#b-no').value.trim(), route_name: $('#b-route').value, make_model: $('#b-model').value, reg_no: $('#b-reg').value, year: $('#b-year').value, seats: $('#b-seats').value, driver_name: $('#b-driver').value, incharge_name: $('#b-incharge').value, service_every_km: $('#b-km').value };
     try {
       const r = await postJSON('/api/buses', body);
-      toast(`Added Bus ${r.bus_no}.`);
+      toast(`Added ${busName(r.bus_no)}.`);
       listsCache = null;
       router();
     } catch (err) {
@@ -2257,17 +2267,17 @@ async function viewBuses() {
 async function viewTyres() {
   const data = await api('/api/tyres');
   const km = (n) => `${Math.round(Number(n) || 0).toLocaleString('en-IN')} km`;
-  const where = (t) => (t.status === 'Fitted' ? `Bus ${esc(t.bus_no)} · ${esc(t.position)}` : esc(t.status));
+  const where = (t) => (t.status === 'Fitted' ? `${esc(busName(t.bus_no))} · ${esc(t.position)}` : esc(t.status));
   const routesText = (list) => list.length ? list.map((r) => `${esc(r.route)} ${km(r.km)}`).join(' · ') : '—';
-  const busOptions = data.buses.map((b) => `<option value="${esc(b)}">Bus ${esc(b)}</option>`).join('');
+  const busOptions = data.buses.map((b) => `<option value="${esc(b)}">${esc(busName(b))}</option>`).join('');
   main.innerHTML = `
     <div class="topbar"><div><h1>Tyres</h1><p class="sub">A tyre stays on its bus until it goes to repair, the retreader or scrap. Unfitted tyres are common stock, and a retreaded tyre can go on any bus</p></div></div>
     <div class="panel" style="margin-bottom:18px">
       <div class="panel-h"><h2>All tyres</h2><span class="hint">Press History to see where a tyre has been, the km on each bus, and the km by route. Retread before/after km are in the Tyre report</span></div>
-      <div class="tyre-filter"><label for="tyre-where">Where now</label><select id="tyre-where"><option value="">All tyres</option><option value="Fitted">Fitted on any bus</option>${data.buses.map((b) => `<option value="bus:${esc(b)}">Bus ${esc(b)}</option>`).join('')}${['In stock', 'In repair', 'At retreader', 'Scrapped'].map((p) => `<option value="${p}">${p}</option>`).join('')}</select><span class="hint" id="tyre-count"></span></div>
+      <div class="tyre-filter"><label for="tyre-where">Where now</label><select id="tyre-where"><option value="">All tyres</option><option value="Fitted">Fitted on any bus</option>${data.buses.map((b) => `<option value="bus:${esc(b)}">${esc(busName(b))}</option>`).join('')}${['In stock', 'In repair', 'At retreader', 'Scrapped'].map((p) => `<option value="${p}">${p}</option>`).join('')}</select><span class="hint" id="tyre-count"></span></div>
       <div class="tbl-wrap"><table><thead><tr><th>Tyre no.</th><th>Make / condition</th><th>Where now</th><th></th></tr></thead><tbody>
       ${data.tyres.map((t, i) => `<tr class="tyre-row" data-status="${esc(t.status)}" data-bus="${esc(t.bus_no)}"><td class="mono">${esc(t.tyre_no)}</td><td>${esc([t.make, t.condition].filter(Boolean).join(' · ') || '—')}${t.retread_count ? `<div class="hint">Retreaded ${t.retread_count} time${t.retread_count === 1 ? '' : 's'}</div>` : ''}</td><td>${where(t)}</td><td><button class="btn ghost tyre-hist" type="button" data-i="${i}">History</button></td></tr>
-        <tr class="tyre-hist-row" id="hist-${i}" hidden><td colspan="4">${t.journey.length ? `<table><thead><tr><th>Where</th><th>From</th><th>Until</th><th>Km</th><th>Km by route</th></tr></thead><tbody>${t.journey.map((s) => s.kind === 'place' ? `<tr class="tyre-place"><td>${esc(s.place)}</td><td>${fullDate(s.from)}</td><td>${s.to ? fullDate(s.to) : 'Now'}</td><td class="mono">—</td><td>—</td></tr>` : `<tr><td>Bus ${esc(s.bus_no)} · ${esc(s.position)}</td><td>${fullDate(s.fitted_date)}<div class="hint">odometer ${Number(s.fitted_km).toLocaleString('en-IN')}</div></td><td>${s.removed_date ? `${fullDate(s.removed_date)}<div class="hint">odometer ${Number(s.removed_km).toLocaleString('en-IN')}${s.removed_to === 'Position changed' ? ' · moved to another wheel' : ''}</div>` : 'Now'}</td><td class="mono">${km(s.km)}<div class="hint">${esc(s.km_from)}</div></td><td>${routesText(s.by_route)}<div class="hint">logged trips: ${km(s.logged_km)}</div></td></tr>`).join('')}</tbody></table>` : '<span class="hint">Never fitted yet.</span>'}
+        <tr class="tyre-hist-row" id="hist-${i}" hidden><td colspan="4">${t.journey.length ? `<table><thead><tr><th>Where</th><th>From</th><th>Until</th><th>Km</th><th>Km by route</th></tr></thead><tbody>${t.journey.map((s) => s.kind === 'place' ? `<tr class="tyre-place"><td>${esc(s.place)}</td><td>${fullDate(s.from)}</td><td>${s.to ? fullDate(s.to) : 'Now'}</td><td class="mono">—</td><td>—</td></tr>` : `<tr><td>${esc(busName(s.bus_no))} · ${esc(s.position)}</td><td>${fullDate(s.fitted_date)}<div class="hint">odometer ${Number(s.fitted_km).toLocaleString('en-IN')}</div></td><td>${s.removed_date ? `${fullDate(s.removed_date)}<div class="hint">odometer ${Number(s.removed_km).toLocaleString('en-IN')}${s.removed_to === 'Position changed' ? ' · moved to another wheel' : ''}</div>` : 'Now'}</td><td class="mono">${km(s.km)}<div class="hint">${esc(s.km_from)}</div></td><td>${routesText(s.by_route)}<div class="hint">logged trips: ${km(s.logged_km)}</div></td></tr>`).join('')}</tbody></table>` : '<span class="hint">Never fitted yet.</span>'}
           <div class="tyre-costs" data-tyre="${esc(t.tyre_no)}"><b>Costs</b>
             <label>Bought for (₹) <input class="tc-cost" inputmode="decimal" value="${esc(t.cost || '')}"></label>
             <label>Bought on <input class="tc-date" type="date" max="${esc(data.today)}" value="${esc(t.bought_on)}"></label>
@@ -2342,14 +2352,14 @@ async function viewTyres() {
     return [...set].sort();
   };
   const drawOdo = () => {
-    $('#mv-odo').innerHTML = involved().map((b) => `<div class="field"><label for="odo-${esc(b)}">Bus ${esc(b)} odometer now (km)</label><input id="odo-${esc(b)}" data-bus="${esc(b)}" inputmode="decimal" value="${esc(odo[b] ?? '')}" required></div>`).join('');
+    $('#mv-odo').innerHTML = involved().map((b) => `<div class="field"><label for="odo-${esc(b)}">${esc(busName(b))} odometer now (km)</label><input id="odo-${esc(b)}" data-bus="${esc(b)}" inputmode="decimal" value="${esc(odo[b] ?? '')}" required></div>`).join('');
     document.querySelectorAll('#mv-odo input').forEach((i) => i.addEventListener('input', () => { odo[i.dataset.bus] = i.value; }));
   };
   // Which destinations a tyre may be given depends on where it is now (the app enforces the same rules).
   const optionsFor = (t) => {
     if (!t) return { dests: [], lockBus: '' };
-    if (t.status === 'Fitted') return { dests: [['bus', `Change position on Bus ${t.bus_no}`], 'In repair', 'At retreader', 'Scrapped'], lockBus: t.bus_no };
-    if (t.status === 'In repair') { const last = t.spells.length ? t.spells[t.spells.length - 1].bus_no : ''; return { dests: [['bus', last ? `Fit back on Bus ${last}` : 'Fit on a bus'], 'At retreader', 'Scrapped'], lockBus: last }; }
+    if (t.status === 'Fitted') return { dests: [['bus', `Change position on ${busName(t.bus_no)}`], 'In repair', 'At retreader', 'Scrapped'], lockBus: t.bus_no };
+    if (t.status === 'In repair') { const last = t.spells.length ? t.spells[t.spells.length - 1].bus_no : ''; return { dests: [['bus', last ? `Fit back on ${busName(last)}` : 'Fit on a bus'], 'At retreader', 'Scrapped'], lockBus: last }; }
     if (t.status === 'At retreader') return { dests: [], lockBus: '', note: 'This tyre is at the retreader. Record its return under Enter a bill → Tyre repair bill.' };
     if (t.status === 'Scrapped') return { dests: [], lockBus: '', note: 'This tyre is scrapped.' };
     return { dests: [['bus', 'Fit on a bus'], 'In repair', 'At retreader', 'Scrapped'], lockBus: '' };
@@ -2363,7 +2373,7 @@ async function viewTyres() {
       return `<div style="display:grid;grid-template-columns:minmax(140px,1.4fr) minmax(130px,1.2fr) ${fit ? 'minmax(110px,1fr) minmax(140px,1fr)' : ''} auto;gap:10px;align-items:end">
       <div class="field"><label>Tyre no.</label><input list="tyre-list" data-i="${i}" data-k="tyre_no" value="${esc(l.tyre_no)}" autocomplete="off"></div>
       <div class="field"><label>Goes to</label><select data-i="${i}" data-k="to" ${o.dests.length ? '' : 'disabled'}><option value="">Choose…</option>${o.dests.map((d) => { const [v, label] = Array.isArray(d) ? d : [d, d]; return `<option value="${esc(v)}" ${l.to === v ? 'selected' : ''}>${esc(label)}</option>`; }).join('')}</select></div>
-      ${fit ? `<div class="field"><label>Bus</label><select data-i="${i}" data-k="bus_no" ${o.lockBus ? 'disabled' : ''}><option value="">Choose…</option>${data.buses.map((b) => `<option value="${esc(b)}" ${l.bus_no === b ? 'selected' : ''}>Bus ${esc(b)}</option>`).join('')}</select></div>
+      ${fit ? `<div class="field"><label>Bus</label><select data-i="${i}" data-k="bus_no" ${o.lockBus ? 'disabled' : ''}><option value="">Choose…</option>${data.buses.map((b) => `<option value="${esc(b)}" ${l.bus_no === b ? 'selected' : ''}>${esc(busName(b))}</option>`).join('')}</select></div>
       <div class="field"><label>Position</label><select data-i="${i}" data-k="position"><option value="">Choose…</option>${data.positions.map((p) => `<option ${l.position === p ? 'selected' : ''}>${esc(p)}</option>`).join('')}</select></div>` : ''}
       <div>${lines.length > 1 ? `<button class="btn ghost" type="button" data-rm="${i}">Remove</button>` : ''}</div>
       ${t ? `<div class="hint" style="grid-column:1/-1">Now: ${where(t)} · ${km(t.total_km)} so far${o.note ? ` · ${esc(o.note)}` : ''}</div>` : (l.tyre_no.trim() ? '<div class="hint" style="grid-column:1/-1">This tyre is not in the list. Add it first.</div>' : '')}
@@ -2455,13 +2465,13 @@ async function viewTyreReport() {
     <div class="panel">
       <div class="panel-h"><h2>Retreaded tyres</h2><span class="hint">Km are measured from each bus's odometer at fitting and at removal. A tyre still on a bus counts up to that bus's latest logged odometer reading</span></div>
       <div class="tbl-wrap"><table><thead><tr><th>Tyre no.</th><th>Make</th><th>Retreaded on</th><th>Retread company</th><th>Km before retread</th><th>Km after retread</th><th>Bought for</th><th>Retread cost</th><th>Where now</th><th>Bill</th></tr></thead><tbody>
-      ${retreaded.map((t) => `<tr><td class="mono">${esc(t.tyre_no)}</td><td>${esc(t.make || '—')}</td><td>${fullDate(t.last.returned_date)}${t.retread_count > 1 ? `<div class="hint">${t.retread_count} retreads, the latest shown</div>` : ''}</td><td>${esc(t.last.company || '—')}</td><td class="mono">${km(t.before)}</td><td class="mono">${km(t.after)}</td><td class="mono">${t.cost ? inr(t.cost) : '—'}</td><td class="mono">${t.retread_cost ? inr(t.retread_cost) : '—'}</td><td>${t.status === 'Fitted' ? `Bus ${esc(t.bus_no)} · ${esc(t.position)}` : esc(t.status)}</td><td>${t.last.bill_url ? `<a href="${esc(t.last.bill_url)}" target="_blank" rel="noopener">View bill</a>` : '<span class="hint">—</span>'}</td></tr>`).join('') || '<tr><td colspan="10" class="hint">No tyre has been retreaded yet.</td></tr>'}
+      ${retreaded.map((t) => `<tr><td class="mono">${esc(t.tyre_no)}</td><td>${esc(t.make || '—')}</td><td>${fullDate(t.last.returned_date)}${t.retread_count > 1 ? `<div class="hint">${t.retread_count} retreads, the latest shown</div>` : ''}</td><td>${esc(t.last.company || '—')}</td><td class="mono">${km(t.before)}</td><td class="mono">${km(t.after)}</td><td class="mono">${t.cost ? inr(t.cost) : '—'}</td><td class="mono">${t.retread_cost ? inr(t.retread_cost) : '—'}</td><td>${t.status === 'Fitted' ? `${esc(busName(t.bus_no))} · ${esc(t.position)}` : esc(t.status)}</td><td>${t.last.bill_url ? `<a href="${esc(t.last.bill_url)}" target="_blank" rel="noopener">View bill</a>` : '<span class="hint">—</span>'}</td></tr>`).join('') || '<tr><td colspan="10" class="hint">No tyre has been retreaded yet.</td></tr>'}
       </tbody></table></div>
     </div>
     <div class="panel" style="margin-top:18px">
       <div class="panel-h"><h2>Tyres not retreaded yet</h2><span class="hint">Km run so far</span></div>
       <div class="tbl-wrap"><table><thead><tr><th>Tyre no.</th><th>Make / condition</th><th>Km so far</th><th>Bought for</th><th>Where now</th></tr></thead><tbody>
-      ${rows.filter((t) => !t.retread_count).map((t) => `<tr><td class="mono">${esc(t.tyre_no)}</td><td>${esc([t.make, t.condition].filter(Boolean).join(' · ') || '—')}</td><td class="mono">${km(t.before)}${t.km_before ? `<div class="hint">incl. ${km(t.km_before)} before it was added</div>` : ''}</td><td class="mono">${t.cost ? inr(t.cost) : '—'}${t.bought_on ? `<div class="hint">${fullDate(t.bought_on)}</div>` : ''}</td><td>${t.status === 'Fitted' ? `Bus ${esc(t.bus_no)} · ${esc(t.position)}` : esc(t.status)}</td></tr>`).join('') || '<tr><td colspan="5" class="hint">No tyres.</td></tr>'}
+      ${rows.filter((t) => !t.retread_count).map((t) => `<tr><td class="mono">${esc(t.tyre_no)}</td><td>${esc([t.make, t.condition].filter(Boolean).join(' · ') || '—')}</td><td class="mono">${km(t.before)}${t.km_before ? `<div class="hint">incl. ${km(t.km_before)} before it was added</div>` : ''}</td><td class="mono">${t.cost ? inr(t.cost) : '—'}${t.bought_on ? `<div class="hint">${fullDate(t.bought_on)}</div>` : ''}</td><td>${t.status === 'Fitted' ? `${esc(busName(t.bus_no))} · ${esc(t.position)}` : esc(t.status)}</td></tr>`).join('') || '<tr><td colspan="5" class="hint">No tyres.</td></tr>'}
       </tbody></table></div>
     </div>`;
 }
@@ -2565,7 +2575,7 @@ function ttCard(p, title, sat) {
 async function viewEditBus(busNo) {
   const [{ bus: b, documents: docs }, lists] = await Promise.all([api(`/api/buses/${encodeURIComponent(busNo)}`), getLists(true)]);
   main.innerHTML = `
-    <div class="topbar"><div><h1>Edit Bus ${esc(b.bus_no)}</h1><p class="sub">Change the details. The bus number stays the same, because its history is filed under it.</p></div></div>
+    <div class="topbar"><div><h1>Edit ${esc(busName(b.bus_no))}</h1><p class="sub">Change the details. The bus number stays the same, because its history is filed under it.</p></div></div>
     <form class="panel" id="editform" novalidate>
       <div class="busform">
         <div class="error" id="eb-error" style="grid-column:1/-1" hidden></div>

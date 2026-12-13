@@ -1328,6 +1328,8 @@ test('a vehicle can be marked as not running school trips, which the lists repor
   assert.deepEqual((await service.getLists()).buses.map((b) => [b.bus_no, b.school_trips]), [['01', true], ['11', true]]); // on by default
   await service.updateBus('11', { school_trips: false });
   assert.deepEqual((await service.getLists()).buses.map((b) => [b.bus_no, b.school_trips]), [['01', true], ['11', false]]); // still listed: other pages need it
+  await service.updateBus('11', { make_model: 'Omni Maruthi' });
+  assert.deepEqual((await service.getLists()).buses.map((b) => [b.model, b.label]), [['', 'Bus 01'], ['Omni Maruthi', 'Omni Maruthi']]); // a vehicle with no school trips goes by its model, a bus keeps its number
   assert.ok(storage.tables['Change log'].some((x) => x.tab === 'Buses' && x.field === 'school_trips' && x.old_value === 'true' && x.new_value === 'false'));
   await service.updateBus('11', { school_trips: true });
   assert.equal((await service.getLists()).buses[1].school_trips, true);
