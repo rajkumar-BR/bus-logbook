@@ -1249,9 +1249,10 @@ test('the Buses list carries the latest FC, insurance and road tax dates of each
   await service.addBusDocument('01', { doc_type: 'Insurance', valid_until: '2027-01-01' });
   await service.addBusDocument('01', { doc_type: 'Insurance', valid_until: '2027-11-18' }); // the latest one counts
   await service.addBusDocument('01', { doc_type: 'Road tax', valid_until: '2027-03-30' });
+  await service.addBusDocument('01', { doc_type: 'Permit', valid_until: '2031-05-19' });
   const [one, two] = await service.listBuses();
-  assert.deepEqual([one.fc_until, one.insurance_until, one.tax_until], ['2026-12-09', '2027-11-18', '2027-03-30']);
-  assert.deepEqual([two.fc_until, two.insurance_until, two.tax_until], ['', '', '']);
+  assert.deepEqual([one.fc_until, one.insurance_until, one.tax_until, one.permit_until], ['2026-12-09', '2027-11-18', '2027-03-30', '2031-05-19']);
+  assert.deepEqual([two.fc_until, two.insurance_until, two.tax_until, two.permit_until], ['', '', '', '']);
   assert.equal((await service.getBus('01')).facts.tax_until, '2027-03-30');
 });
 

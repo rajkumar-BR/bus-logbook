@@ -85,17 +85,25 @@ export function createPostgresStorage(env = process.env) {
       return rows.map((r) => fromRow(tab, r));
     }
 
+    // Several tables in ONE round trip. Against a faraway database every query costs a round trip, so reading 27 tables one after
+    // another took seconds; sent together they cost about one. The school id was checked against SCHOOL_ID_PATTERN (letters, digits
+    // and dashes) in forSchool, so it is safe to write into the text of the query.
+    const selectAll = (tab) => `SELECT * FROM ${table(tab)}${scoped ? ` WHERE school_id = '${schoolId}'` : ''} ORDER BY _id`;
+    async function readMany(tabs) {
+      if (!tabs.length) return [];
+      const res = await pool.query(tabs.map(selectAll).join('; '));
+      const results = Array.isArray(res) ? res : [res];
+      return tabs.map((tab, i) => results[i].rows.map((r) => fromRow(tab, r)));
+    }
+
     async function transact(fn) {
       const client = await pool.connect();
       try {
-        await client.query('BEGIN');
-        await client.query('SELECT pg_advisory_xact_lock($1, hashtext($2))', [WRITE_LOCK, scoped ? schoolId : '']);
-
+        // start the transaction, take the school's write lock and read every table: all in one round trip
+        const tabs = Object.keys(TABS);
+        const res = await client.query(`BEGIN; SELECT pg_advisory_xact_lock(${WRITE_LOCK}, hashtext('${scoped ? schoolId : ''}')); ${tabs.map(selectAll).join('; ')}`);
         const mem = {};
-        for (const tab of Object.keys(TABS)) {
-          const { rows } = await select(client, tab);
-          mem[tab] = rows.map((r) => tracked(fromRow(tab, r), r._id));
-        }
+        tabs.forEach((tab, i) => { mem[tab] = res[i + 2].rows.map((r) => tracked(fromRow(tab, r), r._id)); });
         const snapshot = (tab) => mem[tab].map((r) => ({ ...r }));
 
         const tx = {
@@ -127,10 +135,9 @@ export function createPostgresStorage(env = process.env) {
         const result = await fn(tx);
 
         for (const tab of Object.keys(TABS)) {
-          for (const row of mem[tab]) {
-            if (row[ROW_ID] === null) await insertRow(client, tab, row);
-            else if (row[DIRTY]) await updateRow(client, tab, row);
-          }
+          const added = mem[tab].filter((row) => row[ROW_ID] === null);
+          if (added.length) await insertRows(client, tab, added); // one query for all the new rows of a table
+          for (const row of mem[tab]) if (row[ROW_ID] !== null && row[DIRTY]) await updateRow(client, tab, row);
         }
         await client.query('COMMIT');
         return result;
@@ -196,7 +203,7 @@ export function createPostgresStorage(env = process.env) {
       },
     };
 
-    return { read, transact, live };
+    return { read, readMany, transact, live };
   }
 
   const base = operations(null);
@@ -209,6 +216,7 @@ export function createPostgresStorage(env = process.env) {
       files,
       schoolId,
       read: own.read,
+      readMany: own.readMany,
       transact: own.transact,
       live: own.live,
       saveFile: (folder, fileName, buffer) => files.save(`schools/${schoolId}/${folder}`, fileName, buffer),
@@ -221,7 +229,7 @@ export function createPostgresStorage(env = process.env) {
   return {
     kind: 'postgres', root: files.root, files, schema, pool,
     init, close, forSchool,
-    read: base.read, transact: base.transact, live: base.live,
+    read: base.read, readMany: base.readMany, transact: base.transact, live: base.live,
     saveFile: files.save, fileUrl: files.url,
   };
 }
@@ -236,6 +244,18 @@ function tracked(obj, id) {
   Object.defineProperty(obj, ROW_ID, { value: id, writable: true });
   Object.defineProperty(obj, DIRTY, { value: false, writable: true });
   return obj;
+}
+
+// Many rows in one INSERT (in chunks, because a query can carry at most 65,535 values).
+async function insertRows(client, tab, rows) {
+  const cols = columnsOf(tab);
+  const perChunk = Math.max(1, Math.floor(60000 / cols.length));
+  for (let i = 0; i < rows.length; i += perChunk) {
+    const chunk = rows.slice(i, i + perChunk);
+    const values = [];
+    const tuples = chunk.map((row) => `(${cols.map((c) => { values.push(toDb(row[c])); return `$${values.length}`; }).join(', ')})`);
+    await client.query(`INSERT INTO ${ident(tableName(tab))} (${cols.map(ident).join(', ')}) VALUES ${tuples.join(', ')}`, values);
+  }
 }
 
 async function insertRow(client, tab, row) {

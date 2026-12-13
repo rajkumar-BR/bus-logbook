@@ -113,3 +113,21 @@ test('start-up is quick when nothing is missing, and still repairs a missing tab
     assert.equal(fuel.length, 1);
   } finally { await storage.drop(); }
 });
+
+test('postgres: a table is read and written in one query each, and thousands of new rows go in together, in order', opts, async () => {
+  const storage = await freshStorage();
+  try {
+    // more rows than one INSERT can carry values for (65,535 / columns), so the batching has to split them
+    const rows = Array.from({ length: 7000 }, (_, i) => ({ entry_id: `E${String(i).padStart(5, '0')}`, bus_no: '07', record_status: 'Active', total_cost: i }));
+    await storage.transact((tx) => tx.append('Entries', rows));
+    const back = await storage.read('Entries');
+    assert.equal(back.length, 7000);
+    assert.deepEqual([back[0].entry_id, back[6999].entry_id, back[6999].total_cost], ['E00000', 'E06999', 6999]); // same order as given
+    // several tables at once come back in the order asked, matching one-by-one reads
+    const [many, buses] = await storage.readMany(['Entries', 'Buses']);
+    assert.equal(many.length, 7000);
+    assert.deepEqual(buses, await storage.read('Buses'));
+    assert.deepEqual(await storage.readMany([]), []);
+    assert.equal((await storage.readMany(['Entries']))[0].length, 7000); // a single table too
+  } finally { await storage.drop(); }
+});
