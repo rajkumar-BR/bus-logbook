@@ -4,7 +4,7 @@
 import os from 'node:os';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { KINDS, STATUS, DEFAULT_LISTS, EXPENSE_CATEGORIES, FUEL_EXPENSE_CATEGORIES, DRIVER_EXPENSE_CATEGORIES, DAILY_EXPENSE, RENEWALS, BUSINESS_EXPENSES, BILL_CATEGORIES, SYSTEM_ALIASES } from './schema.js';
+import { KINDS, STATUS, DEFAULT_LISTS, EXPENSE_CATEGORIES, FUEL_EXPENSE_CATEGORIES, DRIVER_EXPENSE_CATEGORIES, DAILY_EXPENSE, RENEWALS, BUSINESS_EXPENSES, BILL_CATEGORIES, SYSTEM_ALIASES, EXPENSE_GROUPS, CATEGORY_KINDS } from './schema.js';
 
 const canon = (s) => SYSTEM_ALIASES[s] || s;
 import * as L from './logic.js';
@@ -23,7 +23,7 @@ function localNow() {
 export function createService(storage, { readBill = null, today = localToday, user = process.env.OFFICE_USER || os.userInfo().username } = {}) {
   async function load() {
     // read the tables at the same time: one after another, each is a round trip to the database and a page waited for all of them
-    const tabs = ['Buses', 'Routes', 'Route assignments', 'Daily reports', 'Trips', 'Entries', 'Parts changed', 'Workshops', 'Lists', 'Settings', 'Bus documents', 'Trip settings', 'Expense items', 'Bill lines', 'Fee collections'];
+    const tabs = ['Buses', 'Routes', 'Route assignments', 'Daily reports', 'Trips', 'Entries', 'Parts changed', 'Workshops', 'Lists', 'Settings', 'Bus documents', 'Trip settings', 'Expense items', 'Bill lines', 'Fee collections', 'Expense categories'];
     const rows = await Promise.all(tabs.map((tab) => storage.read(tab)));
     const t = Object.fromEntries(tabs.map((tab, i) => [tab, rows[i]]));
     const lists = { ...DEFAULT_LISTS, ...L.listsFrom(t.Lists) };
@@ -48,6 +48,7 @@ export function createService(storage, { readBill = null, today = localToday, us
       billLines: t['Bill lines'].filter((l) => l.entry_id),
       repairLines,
       expenseItems: t['Expense items'].filter((x) => x.expense_id && x.record_status !== 'Removed'),
+      customCategories: t['Expense categories'].filter((c) => c.category_id && c.record_status !== 'Removed'),
       fees: t['Fee collections'].filter((f) => f.fee_id && f.record_status !== 'Removed'),
       voided: t.Entries.filter((e) => e.entry_id && e.record_status === 'Voided'),
       parts: t['Parts changed'].filter(L.isActive),
@@ -158,6 +159,8 @@ export function createService(storage, { readBill = null, today = localToday, us
       workshops: d.workshops,
       expense_categories: [DAILY_EXPENSE, ...EXPENSE_CATEGORIES],
       expense_renewals: RENEWALS,
+      expense_groups: EXPENSE_GROUPS.map((g) => ({ key: g.key, label: g.label, categories: g.cats })), // the two groups of Add an expense
+      custom_expense_categories: d.customCategories.map((c) => ({ category_id: c.category_id, bus_no: c.bus_no, name: c.name, kind: c.kind })), // names a bus added for itself
       buses: activeBuses(d).map((b) => ({ bus_no: b.bus_no, label: busLabel(d, b), trips: tripsPerDay(d, b.bus_no), plans: tripPlans(d, b.bus_no) })),
       aiEnabled: Boolean(readBill) && String(d.settings.ai_enabled ?? 'TRUE').toUpperCase() !== 'FALSE',
       today: today(),
@@ -183,11 +186,13 @@ export function createService(storage, { readBill = null, today = localToday, us
     // this year's spending on each bus: fuel (diesel), driver (driver and cleaner salary and beta); the rest is the bus expense
     const fuelOf = {};
     const driverOf = {};
+    const customKind = (busNo, name) => d.customCategories.find((c) => c.bus_no === busNo && c.name === name)?.kind;
     for (const a of expenseAtoms(d)) {
       if (!String(a.date || '').startsWith(year)) continue;
       const amount = Number(a.amount) || 0;
-      if (FUEL_EXPENSE_CATEGORIES.includes(a.category)) fuelOf[a.bus_no] = (fuelOf[a.bus_no] || 0) + amount;
-      else if (DRIVER_EXPENSE_CATEGORIES.includes(a.category)) driverOf[a.bus_no] = (driverOf[a.bus_no] || 0) + amount;
+      const kind = customKind(a.bus_no, a.category);
+      if (FUEL_EXPENSE_CATEGORIES.includes(a.category) || kind === 'fuel') fuelOf[a.bus_no] = (fuelOf[a.bus_no] || 0) + amount;
+      else if (DRIVER_EXPENSE_CATEGORIES.includes(a.category) || kind === 'driver') driverOf[a.bus_no] = (driverOf[a.bus_no] || 0) + amount;
     }
     const cents = (n) => Math.round(n * 100) / 100;
     const rows = activeBuses(d).map((b) => {
@@ -595,6 +600,27 @@ export function createService(storage, { readBill = null, today = localToday, us
     });
   }
 
+  // Add a category: a name of its own for one bus, under Driver expense, Fuel expense or Insurance / tax. The name then
+  // appears in the Add an expense tab (driver, insurance / tax) or the Fuel expense tab (fuel) of that bus.
+  async function addExpenseCategory(input = {}) {
+    const bus_no = String(input.bus_no || '').trim();
+    const kind = String(input.kind || '').trim();
+    const name = String(input.name || '').trim().replace(/\s+/g, ' ');
+    if (!CATEGORY_KINDS[kind]) throw new UserError('Choose Driver expense, Fuel expense or Insurance / tax.');
+    if (name.length < 2 || name.length > 40) throw new UserError('Type the name of the expense (2 to 40 characters).');
+    const now = localNow();
+    return storage.transact((tx) => {
+      const bus = tx.read('Buses').find((b) => b.bus_no === bus_no && b.active !== false);
+      if (!bus) throw new UserError('Choose an active bus.', 404);
+      const taken = [DAILY_EXPENSE, ...EXPENSE_CATEGORIES, ...FUEL_EXPENSE_CATEGORIES, ...tx.read('Expense categories').filter((c) => c.bus_no === bus_no && c.record_status !== 'Removed').map((c) => c.name)];
+      if (taken.some((x) => x.toLowerCase() === name.toLowerCase())) throw new UserError(`"${name}" is already an expense category.`);
+      const category_id = `C-${randomUUID().slice(0, 8)}`;
+      tx.append('Expense categories', [{ category_id, bus_no, name, kind, record_status: 'Active', entered_by: user, entered_at: now }]);
+      tx.append('Change log', [{ timestamp: now, user, action: 'Added', tab: 'Expense categories', record_id: category_id, field: CATEGORY_KINDS[kind], old_value: '', new_value: `Bus ${bus_no}: ${name}` }]);
+      return { category_id, bus_no, name, kind, kind_label: CATEGORY_KINDS[kind] };
+    });
+  }
+
   // Expenses for a bus-day without the full trip form. Adds to the day's expenses (or replaces them,
   // to correct a mistake), creating the daily report if the day has none yet.
   async function saveExpense(input) {
@@ -604,7 +630,11 @@ export function createService(storage, { readBill = null, today = localToday, us
     const replace = input.mode === 'replace';
     const note = String(input.note || '').trim();
     const category = String(input.category || '').trim() || DAILY_EXPENSE;
-    if (category !== DAILY_EXPENSE && !EXPENSE_CATEGORIES.includes(category)) throw new UserError('Choose an expense category from the list.');
+    if (category !== DAILY_EXPENSE && !EXPENSE_CATEGORIES.includes(category)) {
+      // or a name this bus added for itself (Add a category)
+      const own = (await storage.read('Expense categories')).some((c) => c.bus_no === bus_no && c.name === category && c.record_status !== 'Removed');
+      if (!own) throw new UserError('Choose an expense category from the list.');
+    }
     // a renewal (insurance, F.C, road tax) also sets the document's new valid-until date
     const renewal = RENEWALS[category] || null;
     const validUntil = String(input.valid_until || '').trim();
@@ -2122,5 +2152,5 @@ export function createService(storage, { readBill = null, today = localToday, us
     return I.buildTemplate({ kinds: lists.entry_kinds, systems: lists.systems });
   }
 
-  return { getLists, getFleet, getBus, getBusBasic, getEntry, getRepeats, getDailyReport, getMonthlyExpenses, getExpenseDetail, getFees, addFee, updateFee, removeFee, listOutpasses, addOutpass, updateOutpass, returnOutpass, removeOutpass, getFuel, getFuelReport, addFuel, updateFuel, removeFuel, addDieselPrice, removeDieselPrice, getTimetable, loadTimetable, addStop, updateStop, updateStopLocation, removeStop, setTripKm, removeTrip, saveDailyReport, saveExpense, setTripTimes, updateTrip, getTyres, addTyres, moveTyres, returnRetread, updateTyreCosts, getTripPlans, checkRepeat, readBillFields, addBusDocument, removeBusDocument, saveEntry, voidEntry, addBus, updateBus, listBuses, getChangeLog, importWorkbook, importTemplate };
+  return { getLists, getFleet, getBus, getBusBasic, getEntry, getRepeats, getDailyReport, getMonthlyExpenses, getExpenseDetail, getFees, addFee, updateFee, removeFee, listOutpasses, addOutpass, updateOutpass, returnOutpass, removeOutpass, getFuel, getFuelReport, addFuel, updateFuel, removeFuel, addDieselPrice, removeDieselPrice, getTimetable, loadTimetable, addStop, updateStop, updateStopLocation, removeStop, setTripKm, removeTrip, saveDailyReport, saveExpense, addExpenseCategory, setTripTimes, updateTrip, getTyres, addTyres, moveTyres, returnRetread, updateTyreCosts, getTripPlans, checkRepeat, readBillFields, addBusDocument, removeBusDocument, saveEntry, voidEntry, addBus, updateBus, listBuses, getChangeLog, importWorkbook, importTemplate };
 }

@@ -22,7 +22,7 @@ const STAFF_GET = [
 ];
 const STAFF_POST = [
   /^\/api\/(entries|check-repeat|bills\/read|reports\/daily|reports\/expense|tyres|tyres\/retread-return|tyres\/move|outpasses|buses|users)$/, // staff add users (the server limits which roles)
-  new RegExp(`^/api/buses/${BUS}/(fuel|fees)$`),
+  new RegExp(`^/api/buses/${BUS}/(fuel|fees|categories)$`),
   /^\/api\/outpasses\/[^/]+\/return$/,
 ];
 // staff may add and change timetable stops and trip km (deleting stays with management)

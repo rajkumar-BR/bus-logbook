@@ -438,6 +438,7 @@ app.post('/api/reports/daily', tripPhotos, wrap((req) => {
   if (isDriver(req) && String(report.bus_no || '') !== req.user.bus_no) throw new UserError('You can only record bus days for your own bus.', 403);
   return req.service.saveDailyReport(report, req.files || []);
 }));
+app.post('/api/buses/:busNo/categories', wrap((req) => req.service.addExpenseCategory({ ...(req.body || {}), bus_no: req.params.busNo })));
 app.post('/api/reports/expense', wrap((req) => req.service.saveExpense(req.body || {})));
 app.get('/api/import/template', async (req, res, next) => {
   try {

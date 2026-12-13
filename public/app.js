@@ -680,12 +680,18 @@ const GROUPS = [
   { key: 'compliance', name: 'Insurance & compliance', cats: ['Insurance', 'F.C - expense', 'Tax', 'Broker expense'] },
   { key: 'repair', name: 'Repair & maintenance', cats: null },
 ];
-const groupOf = (cat) => (GROUPS.find((g) => g.cats?.includes(cat)) || GROUPS[2]).key;
+// a name a bus added for itself (Add a category) counts with its kind: insurance / tax is compliance, driver and fuel are running costs
+const groupOf = (cat) => {
+  const own = (listsCache?.custom_expense_categories || []).find((c) => c.name === cat);
+  if (own && !GROUPS.some((g) => g.cats?.includes(cat))) return own.kind === 'insurance_tax' ? 'compliance' : 'running';
+  return (GROUPS.find((g) => g.cats?.includes(cat)) || GROUPS[2]).key;
+};
 const groupName = (cat) => GROUPS.find((g) => g.key === groupOf(cat)).name;
 
 // ---------- Monthly / Yearly report: income and expenses per bus for one month or one year
 
 async function viewMonthlyYearlyReport(arg = '') {
+  await getLists();
   // hash: view ! year ! month ! bus   (view is "monthly" or "yearly"; year and month default to today's)
   const [viewPart = '', yearPart = '', monthPart = '', busPart = ''] = arg ? arg.split('!') : [];
   const yearly = viewPart === 'yearly';
@@ -764,6 +770,7 @@ async function viewMonthlyYearlyReport(arg = '') {
 // ---------- Expense details: every actual expense behind one row of the Monthly / Yearly report
 
 async function viewExpenseDetail(arg = '') {
+  await getLists();
   const [viewPart = '', yearPart = '', monthPart = '', busPart = ''] = arg ? arg.split('!') : [];
   const yearly = viewPart === 'yearly';
   const todayDate = new Date().toLocaleDateString('en-CA');
@@ -998,6 +1005,51 @@ function eventItem(e) {
     </div></li>`;
 }
 
+// The categories of Add an expense in two groups, with the names this bus added for itself (Add a category).
+function expenseCategoryOptions(lists, busNo) {
+  const own = (kind) => (lists.custom_expense_categories || []).filter((c) => c.bus_no === busNo && c.kind === kind).map((c) => c.name);
+  const groups = lists.expense_groups || [{ key: 'driver', label: 'Driver expense', categories: ['Daily running'] }];
+  return groups.map((g) => `<optgroup label="${esc(g.label)}">${[...g.categories, ...own(g.key)].map((c) => `<option value="${esc(c)}">${esc(c === 'Daily running' ? 'Daily running (toll, other small costs…)' : c)}</option>`).join('')}</optgroup>`).join('');
+}
+
+// Add a category: a name of its own for this bus, under Driver expense, Fuel expense or Insurance / tax.
+function addCategoryDialog(busNo) {
+  const dlg = document.createElement('dialog');
+  dlg.className = 'dlg';
+  dlg.innerHTML = `<form id="ac-form" novalidate><h2>Add a category</h2>
+    <div class="error" id="ac-error" hidden></div>
+    <div class="dlg-grid">
+      <div class="field"><label for="ac-bus">Bus number</label><select id="ac-bus" disabled><option>${esc(busNo)}</option></select></div>
+      <div class="field"><label for="ac-kind">Category</label><select id="ac-kind"><option value="driver">Driver expense</option><option value="fuel">Fuel expense</option><option value="insurance_tax">Insurance / tax</option></select></div>
+      <div class="field full"><label for="ac-name">Name of the expense</label><input id="ac-name" maxlength="40" autocomplete="off" placeholder="For example Toll, AdBlue, Permit"></div>
+    </div>
+    <p class="hint" id="ac-hint"></p>
+    <div class="btns"><button class="btn ghost" type="button" id="ac-close">Close</button><button class="btn" type="submit">Add category</button></div></form>`;
+  document.body.append(dlg);
+  dlg.addEventListener('close', () => dlg.remove());
+  const q = (id) => $(`#${id}`, dlg);
+  const where = { driver: 'the Add an expense tab, under Driver expense', fuel: 'the Fuel expense tab', insurance_tax: 'the Add an expense tab, under Insurance / tax' };
+  const sync = () => { q('ac-hint').textContent = `The name will be offered in ${where[q('ac-kind').value]} of Bus ${busNo}.`; };
+  q('ac-kind').addEventListener('change', sync);
+  sync();
+  q('ac-close').addEventListener('click', () => dlg.close());
+  q('ac-form').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    try {
+      const saved = await postJSON(`/api/buses/${encodeURIComponent(busNo)}/categories`, { kind: q('ac-kind').value, name: q('ac-name').value });
+      dlg.close();
+      await getLists(true);
+      toast(`${saved.name} added to ${saved.kind_label} of Bus ${busNo}.`);
+      router();
+    } catch (err) {
+      q('ac-error').textContent = err.message;
+      q('ac-error').hidden = false;
+    }
+  });
+  dlg.showModal();
+  q('ac-name').focus();
+}
+
 // Record a bus day and Add an expense live on each bus's own page. The bus is fixed to the page's bus.
 function busEntryPanels(lists, busNo) {
   return {
@@ -1008,7 +1060,7 @@ function busEntryPanels(lists, busNo) {
         <div class="error full" id="expense-error" hidden></div>
         <div class="field"><label for="exp-bus">Bus</label><select id="exp-bus" required disabled><option value="${esc(busNo)}" selected>Bus ${esc(busNo)}</option></select></div>
         <div class="field"><label for="exp-date">Date</label><input id="exp-date" type="date" max="${lists.today}" value="${esc(lists.today)}" required></div>
-        <div class="field"><label for="exp-category">Category</label><select id="exp-category">${(lists.expense_categories || ['Daily running']).map((c) => `<option value="${esc(c)}">${esc(c === 'Daily running' ? 'Daily running (toll, other small costs…)' : c)}</option>`).join('')}</select></div>
+        <div class="field"><label for="exp-category">Category</label><select id="exp-category">${expenseCategoryOptions(lists, busNo)}</select></div>
         <div class="field" id="exp-renew" hidden><label for="exp-valid">New valid-until date<span class="req" id="exp-valid-req">*</span></label><input id="exp-valid" type="date" min="${lists.today}"><span class="hint" id="exp-renew-hint"></span></div>
         <div class="field" id="exp-renew-no" hidden><label for="exp-docno">Policy / certificate number</label><input id="exp-docno" autocomplete="off"><span class="hint">Optional</span></div>
         <div class="field"><label for="exp-amount">Amount (₹)</label><input id="exp-amount" type="number" min="0" step="0.01" required></div>
@@ -1174,6 +1226,7 @@ async function renderFuelTab(busNo, slot) {
   const s = data.summary;
   const mileage = (v) => (v === '' || v === undefined ? '—' : `${v} km/L`);
   const priceFor = (date) => data.prices.find((p) => p.effective_from <= date) || null; // prices come newest first
+  const ownFuel = ((await getLists()).custom_expense_categories || []).filter((c) => c.bus_no === busNo && c.kind === 'fuel').map((c) => c.name); // names added with Add a category
   slot.innerHTML = `
     <div class="strip">
       <div><div class="n">${inr(s.amount)}</div><div class="d">Fuel spend (all records)</div></div>
@@ -1182,6 +1235,16 @@ async function renderFuelTab(busNo, slot) {
       <div><div class="n">${s.estimated && s.last_mileage !== '' ? '≈ ' : ''}${mileage(s.last_mileage)}</div><div class="d">Latest mileage</div></div>
       <div><div class="n">${s.records}</div><div class="d">Fuel records</div></div>
     </div>
+    ${ownFuel.length ? `<div class="panel report-panel">
+      <div class="panel-h"><h2>Other fuel expenses</h2><span class="hint">Names added with Add a category · added to this bus's expenses on the date</span></div>
+      <form class="trip-form" id="ofe-form" novalidate>
+        <div class="error full" id="ofe-error" hidden></div>
+        <div class="field"><label for="ofe-cat">Expense</label><select id="ofe-cat">${ownFuel.map((c) => `<option value="${esc(c)}">${esc(c)}</option>`).join('')}</select></div>
+        <div class="field"><label for="ofe-date">Date</label><input id="ofe-date" type="date" max="${esc(data.today)}" value="${esc(data.today)}"></div>
+        <div class="field"><label for="ofe-amount">Amount (₹)</label><input id="ofe-amount" type="number" min="0" step="0.01" inputmode="decimal"></div>
+        <div class="btns full"><button class="btn" type="submit">Save expense</button></div>
+      </form>
+    </div>` : ''}
     <div class="panel report-panel">
       <div class="panel-h"><h2 id="fu-title">Add a fuel record</h2><span class="hint">Each refuelling is added to this bus's expenses as Diesel</span></div>
       <form class="trip-form" id="fuel-form" novalidate>
@@ -1224,6 +1287,18 @@ async function renderFuelTab(busNo, slot) {
       <div class="tbl-wrap"><table><thead><tr><th>From</th><th>Price (₹ / L)</th><th></th></tr></thead>
       <tbody>${data.prices.map((p) => `<tr><td>${fullDate(p.effective_from)}</td><td class="mono">${p.price_per_litre}</td><td class="tt-acts"><button type="button" class="icon-btn danger" data-pdel="${esc(p.effective_from)}" aria-label="Delete the price from ${esc(p.effective_from)}" title="Delete">${ICON_TRASH}</button></td></tr>`).join('') || '<tr><td colspan="3" class="hint">No prices yet. Add one so fuel amounts are worked out from the litres.</td></tr>'}</tbody></table></div>
     </div>`;
+
+  $('#ofe-form', slot)?.addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const err = $('#ofe-error', slot);
+    err.hidden = true;
+    try {
+      const date = $('#ofe-date', slot).value;
+      const saved = await postJSON('/api/reports/expense', { bus_no: busNo, report_date: date, category: $('#ofe-cat', slot).value, amount: $('#ofe-amount', slot).value, mode: 'add' });
+      toast(`Bus ${busNo}: ${saved.category} for ${date} is now ${inr(saved.expenses)}.`);
+      $('#ofe-amount', slot).value = '';
+    } catch (e) { err.textContent = e.message; err.hidden = false; }
+  });
 
   let editing = null;
   const form = $('#fuel-form', slot);
@@ -1441,7 +1516,7 @@ async function viewBusLimited(busNo) {
       <div><h1>Bus ${esc(b.bus_no)}${b.route ? ` · ${esc(b.route)}` : ''}</h1>
         <p class="sub">${esc([b.make_model, b.year, b.seats ? `${b.seats} seats` : '', b.reg_no, b.driver_name ? `Driver ${b.driver_name}` : '', b.cleaner_name ? `Cleaner ${b.cleaner_name}` : '', b.incharge_name ? `In-charge ${b.incharge_name}` : ''].filter(Boolean).join(' · '))}</p>
         <div style="margin-top:6px">${pill(b.status)}</div></div>
-      <div class="head-actions"><a class="btn ghost" href="#timetable/${encodeURIComponent(b.bus_no)}">Timetable</a></div>
+      <div class="head-actions"><a class="btn ghost" href="#timetable/${encodeURIComponent(b.bus_no)}">Timetable</a>${userRole === 'driver' ? '' : ' <button type="button" class="btn ghost" id="add-category">Add a category</button>'}</div>
     </div>
     <nav class="rtabs" id="bus-tabs" aria-label="Bus sections">${tabs.map(([k, l], i) => `<a href="#bus/${encodeURIComponent(b.bus_no)}" data-tab="${k}" ${i === 0 ? 'aria-current="page"' : ''}>${l}</a>`).join('')}</nav>
     <div id="tab-day">${panels.day}</div>
@@ -1449,6 +1524,7 @@ async function viewBusLimited(busNo) {
     <div id="tab-fuel" hidden><p class="loading">Loading…</p></div>
     <div id="tab-fees" hidden><p class="loading">Loading…</p></div>`;
   wireBusEntryForms(lists);
+  $('#add-category')?.addEventListener('click', () => addCategoryDialog(b.bus_no));
   $$('#bus-tabs a').forEach((a) => a.addEventListener('click', (ev) => {
     ev.preventDefault();
     $$('#bus-tabs a').forEach((x) => (x === a ? x.setAttribute('aria-current', 'page') : x.removeAttribute('aria-current')));
@@ -1745,7 +1821,7 @@ async function viewBus(busNo) {
       <div><h1>Bus ${esc(b.bus_no)}${b.route ? ` · ${esc(b.route)}` : ''}</h1>
         <p class="sub">${esc([b.make_model, b.year, b.seats ? `${b.seats} seats` : '', b.reg_no, b.driver_name ? `Driver ${b.driver_name}` : '', b.cleaner_name ? `Cleaner ${b.cleaner_name}` : '', b.incharge_name ? `In-charge ${b.incharge_name}` : ''].filter(Boolean).join(' · '))}</p>
         <div style="margin-top:6px">${pill(b.status)}${b.active === false ? ' <span class="hint">Retired: not shown in the fleet</span>' : ''}</div></div>
-      <div class="head-actions"><a class="btn ghost" href="#timetable/${encodeURIComponent(b.bus_no)}">Timetable</a> <a class="btn ghost" href="#editbus/${encodeURIComponent(b.bus_no)}">Edit bus</a></div>
+      <div class="head-actions"><a class="btn ghost" href="#timetable/${encodeURIComponent(b.bus_no)}">Timetable</a> <a class="btn ghost" href="#editbus/${encodeURIComponent(b.bus_no)}">Edit bus</a> <button type="button" class="btn ghost" id="add-category">Add a category</button></div>
     </div>
     <nav class="rtabs" id="bus-tabs" aria-label="Bus sections"><a href="#bus/${encodeURIComponent(b.bus_no)}" data-tab="history" aria-current="page">Service history</a><a href="#bus/${encodeURIComponent(b.bus_no)}" data-tab="day">Record a bus day</a><a href="#bus/${encodeURIComponent(b.bus_no)}" data-tab="expense">Add an expense</a><a href="#bus/${encodeURIComponent(b.bus_no)}" data-tab="fuel">Fuel expense</a><a href="#bus/${encodeURIComponent(b.bus_no)}" data-tab="fees">Fees collected</a></nav>
     <div id="tab-day" hidden>${panels.day}</div>
@@ -1773,6 +1849,7 @@ async function viewBus(busNo) {
     </div>`;
   // the tabs switch what is shown on this page; the forms are wired once
   wireBusEntryForms(lists);
+  $('#add-category')?.addEventListener('click', () => addCategoryDialog(b.bus_no));
   $$('#bus-tabs a').forEach((a) => a.addEventListener('click', (ev) => {
     ev.preventDefault();
     $$('#bus-tabs a').forEach((x) => (x === a ? x.setAttribute('aria-current', 'page') : x.removeAttribute('aria-current')));

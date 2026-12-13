@@ -108,3 +108,9 @@ test('a staff in charge sees the timetables and changes only the location of a s
     ['POST', '/api/entries'], ['POST', '/api/buses/01/fuel'], ['GET', '/files/schools/s/bill.pdf'],
   ]) assert.equal(mayCall(incharge, m, p), false, `${m} ${p}`);
 });
+
+test('adding a category is for management and staff, not drivers, security or staff in charge', () => {
+  assert.equal(mayCall({ role: 'staff' }, 'POST', '/api/buses/01/categories'), true);
+  assert.equal(mayCall({ role: 'management' }, 'POST', '/api/buses/01/categories'), true);
+  for (const r of ['driver', 'security', 'staff_in_charge']) assert.equal(mayCall({ role: r, bus_no: '01' }, 'POST', '/api/buses/01/categories'), false, r);
+});

@@ -75,6 +75,11 @@ export const TABS = {
     ['amount', 'number'], ['note', 'text'], ['record_status', 'text'], ['entered_by', 'text'], ['entered_at', 'datetime'],
     ['fuel_id', 'text'],
   ],
+  // Expense names a bus has added for itself (Add a category): kind is driver, fuel or insurance_tax and decides which tab the name appears in.
+  'Expense categories': [
+    ['school_id', 'text'], ['category_id', 'text'], ['bus_no', 'text'], ['name', 'text'], ['kind', 'text'],
+    ['record_status', 'text'], ['entered_by', 'text'], ['entered_at', 'datetime'],
+  ],
   'Fuel records': [
     ['school_id', 'text'], ['fuel_id', 'text'], ['bus_no', 'text'], ['record_type', 'text'], ['full_tank', 'bool'], ['fuel_date', 'date'],
     ['litres', 'number'], ['odometer_km', 'number'], ['bill_no', 'text'], ['price_per_litre', 'number'], ['amount', 'number'], ['station', 'text'],
@@ -142,11 +147,17 @@ export const EXPENSE_CATEGORIES = ['Driver weekly salary', 'Driver beta', 'Clean
 export const DAILY_EXPENSE = 'Daily running';
 // How the fleet page splits a bus's spending: fuel, driver (the driver's and the cleaner's salary and beta), and bus = everything else.
 export const FUEL_EXPENSE_CATEGORIES = ['Diesel'];
-export const DRIVER_EXPENSE_CATEGORIES = ['Driver weekly salary', 'Driver beta', 'Cleaner weekly salary', 'Cleaner beta'];
+export const DRIVER_EXPENSE_CATEGORIES = [DAILY_EXPENSE, 'Driver weekly salary', 'Driver beta', 'Cleaner weekly salary', 'Cleaner beta'];
 // Expenses that renew a bus document: paying one sets the document's new valid-until date.
 export const RENEWALS = { Insurance: { doc_type: 'Insurance', required: true }, 'F.C - expense': { doc_type: 'Fitness certificate', required: true }, Tax: { doc_type: 'Road tax', required: false } };
 // Costs that are not a repair on the bus: they go in "Add an expense", never on a bill.
 export const BUSINESS_EXPENSES = ['Insurance', 'F.C - expense', 'Tax', 'Broker expense'];
+// "Add an expense" offers two groups; a bus can add names of its own to either, or to the fuel tab (Add a category).
+export const EXPENSE_GROUPS = [
+  { key: 'driver', label: 'Driver expense', cats: DRIVER_EXPENSE_CATEGORIES },
+  { key: 'insurance_tax', label: 'Insurance / tax', cats: BUSINESS_EXPENSES },
+];
+export const CATEGORY_KINDS = { driver: 'Driver expense', fuel: 'Fuel expense', insurance_tax: 'Insurance / tax' };
 // What a bill line can be. Older names are merged into the new ones.
 export const BILL_CATEGORIES = ['Brakes', 'Tyres & alignment', 'Electrical Charges', 'Engine & cooling', 'Suspension', 'Body Work', 'AC / fans', 'Clutch & gearbox', 'Under Chase', 'Seat', 'Other'];
 export const SYSTEM_ALIASES = { 'Battery & electrical': 'Electrical Charges', 'Doors & body': 'Body Work' };
