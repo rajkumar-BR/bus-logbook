@@ -4,7 +4,7 @@
 import os from 'node:os';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { KINDS, STATUS, DEFAULT_LISTS, EXPENSE_CATEGORIES, FUEL_EXPENSE_CATEGORIES, DRIVER_EXPENSE_CATEGORIES, DAILY_EXPENSE, RENEWALS, BUSINESS_EXPENSES, LEGACY_EXPENSES, BILL_CATEGORIES, SYSTEM_ALIASES, EXPENSE_GROUPS, CATEGORY_KINDS } from './schema.js';
+import { KINDS, STATUS, DEFAULT_LISTS, EXPENSE_CATEGORIES, FUEL_EXPENSE_CATEGORIES, OIL_EXPENSE_CATEGORIES, DRIVER_EXPENSE_CATEGORIES, DAILY_EXPENSE, RENEWALS, BUSINESS_EXPENSES, LEGACY_EXPENSES, BILL_CATEGORIES, SYSTEM_ALIASES, EXPENSE_GROUPS, CATEGORY_KINDS } from './schema.js';
 
 const canon = (s) => SYSTEM_ALIASES[s] || s;
 import * as L from './logic.js';
@@ -159,6 +159,7 @@ export function createService(storage, { readBill = null, today = localToday, us
       workshops: d.workshops,
       expense_categories: [DAILY_EXPENSE, ...EXPENSE_CATEGORIES],
       expense_renewals: RENEWALS,
+      oil_expense_categories: OIL_EXPENSE_CATEGORIES, // Engine oil and Brake oil, added under the Fuel expense tab
       expense_groups: EXPENSE_GROUPS.map((g) => ({ key: g.key, label: g.label, categories: g.cats })), // the two groups of Add an expense
       custom_expense_categories: d.customCategories.map((c) => ({ category_id: c.category_id, bus_no: c.bus_no, name: c.name, kind: c.kind })), // names a bus added for itself
       buses: activeBuses(d).map((b) => ({ bus_no: b.bus_no, label: busLabel(d, b), trips: tripsPerDay(d, b.bus_no), plans: tripPlans(d, b.bus_no) })),

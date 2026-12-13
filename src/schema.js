@@ -143,10 +143,12 @@ export const KINDS = {
 
 // Categories for "Add an expense" (repair categories such as Body Work or Seat are entered on a bill instead). "Daily running" is the plain per-day total (diesel, toll...) kept in the daily report.
 // (Diesel is not here: fuel is entered under the bus's Fuel expense tab and is posted as a Diesel expense from there.)
-export const EXPENSE_CATEGORIES = ['Driver weekly salary', 'Driver beta', 'Cleaner weekly salary', 'Cleaner beta', 'Insurance', 'F.C - expense', 'Road tax', 'Green tax', 'Broker expense'];
+export const EXPENSE_CATEGORIES = ['Driver weekly salary', 'Driver beta', 'Cleaner weekly salary', 'Cleaner beta', 'Insurance', 'F.C - expense', 'Road tax', 'Green tax', 'Broker expense', 'Engine oil', 'Brake oil'];
 export const DAILY_EXPENSE = 'Daily running';
 // How the fleet page splits a bus's spending: fuel, driver (the driver's and the cleaner's salary and beta), and bus = everything else.
-export const FUEL_EXPENSE_CATEGORIES = ['Diesel'];
+// Oil bought for the bus is entered under the Fuel expense tab too, so it counts with fuel.
+export const OIL_EXPENSE_CATEGORIES = ['Engine oil', 'Brake oil'];
+export const FUEL_EXPENSE_CATEGORIES = ['Diesel', ...OIL_EXPENSE_CATEGORIES];
 export const DRIVER_EXPENSE_CATEGORIES = [DAILY_EXPENSE, 'Driver weekly salary', 'Driver beta', 'Cleaner weekly salary', 'Cleaner beta'];
 // Expenses that renew a bus document: paying one sets the document's new valid-until date.
 export const RENEWALS = { Insurance: { doc_type: 'Insurance', required: true }, 'F.C - expense': { doc_type: 'Fitness certificate', required: true }, 'Road tax': { doc_type: 'Road tax', required: false } };

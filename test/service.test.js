@@ -1254,3 +1254,16 @@ test('the Buses list carries the latest FC, insurance and road tax dates of each
   assert.deepEqual([two.fc_until, two.insurance_until, two.tax_until], ['', '', '']);
   assert.equal((await service.getBus('01')).facts.tax_until, '2027-03-30');
 });
+
+test('engine oil and brake oil are expenses entered under the Fuel expense tab and count as fuel', async () => {
+  const storage = memoryStorage({ Buses: [{ bus_no: '01', active: true, status: 'On route' }] });
+  const service = createService(storage, { today: () => '2026-12-01', user: 'test' });
+  assert.deepEqual((await service.getLists()).oil_expense_categories, ['Engine oil', 'Brake oil']);
+  await service.saveExpense({ bus_no: '01', report_date: '2026-11-20', category: 'Engine oil', amount: 1800 });
+  await service.saveExpense({ bus_no: '01', report_date: '2026-11-21', category: 'Brake oil', amount: 400 });
+  const one = (await service.getFleet()).buses[0];
+  assert.deepEqual([one.fuel_expense, one.driver_expense, one.bus_expense, one.spent_year], [2200, 0, 0, 2200]);
+  await assert.rejects(service.addExpenseCategory({ bus_no: '01', kind: 'fuel', name: 'engine oil' }), /already/); // a built-in name cannot be added again
+  const groups = (await service.getLists()).expense_groups;
+  assert.ok(!groups.some((g) => g.categories.includes('Engine oil'))); // not offered in the driver or insurance / tax tabs
+});
