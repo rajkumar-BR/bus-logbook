@@ -1381,7 +1381,7 @@ export function createService(storage, { readBill = null, today = localToday, us
       const listed = priceOn(prices, fuel_date);
       if (listed) { price = Number(listed.price_per_litre); amount = r2(litres * price); }
     }
-    if (type === 'Refuelling' && amount === null) throw new UserError(`No diesel price is saved for ${fuel_date}. Enter the price or the bill amount, or add the price under Diesel prices.`);
+    if (type === 'Refuelling' && amount === null) throw new UserError(`No diesel price is saved for ${fuel_date}. Enter the price or the bill amount.`);
     const text = (v, max) => String(v ?? '').trim().replace(/\s+/g, ' ').slice(0, max);
     return { record_type: type, full_tank: full, fuel_date, litres, odometer_km: odometer ?? '', bill_no: text(input.bill_no, 40), price_per_litre: price ?? '', amount: amount ?? '', station: text(input.station, 80) };
   }
@@ -1392,6 +1392,31 @@ export function createService(storage, { readBill = null, today = localToday, us
     expense_id: `X-${f.fuel_date}-${busNo}-${String(tx.read('Expense items').length + 1).padStart(4, '0')}`,
     bus_no: busNo, expense_date: f.fuel_date, category: 'Diesel', amount: f.amount, note: fuelNote(f), fuel_id: fuelId, record_status: 'Active', entered_by: user, entered_at: now,
   }]);
+
+  // The oil (and other fuel-kind) amounts typed with a refuelling: { 'Engine oil': 500, ... } becomes [[name, amount], ...].
+  // Allowed names: Engine oil, Brake oil and the names this bus added under Fuel expense (Add a category).
+  function fuelExtras(raw, f, busNo, categories) {
+    const entries = Object.entries(raw && typeof raw === 'object' ? raw : {}).filter(([, v]) => String(v ?? '').trim() !== '' && Number(v) !== 0);
+    if (!entries.length) return [];
+    if (f.record_type !== 'Refuelling') throw new UserError('Oil and other amounts go with a refuelling, not an interval record.');
+    const allowed = [...OIL_EXPENSE_CATEGORIES, ...categories.filter((c) => c.bus_no === busNo && c.kind === 'fuel' && c.record_status !== 'Removed').map((c) => c.name)];
+    return entries.map(([name, v]) => {
+      if (!allowed.includes(name)) throw new UserError(`"${name}" is not a fuel expense of this bus.`);
+      const amount = Number(String(v).trim());
+      if (!Number.isFinite(amount) || amount <= 0) throw new UserError(`Enter the amount for ${name} in rupees.`);
+      return [name, r2(amount)];
+    });
+  }
+  const appendFuelExtras = (tx, extras, f, busNo, fuelId, now) => {
+    for (const [category, amount] of extras) {
+      tx.append('Expense items', [{
+        expense_id: `X-${f.fuel_date}-${busNo}-${String(tx.read('Expense items').length + 1).padStart(4, '0')}`,
+        bus_no: busNo, expense_date: f.fuel_date, category, amount, note: fuelNote(f), fuel_id: fuelId, record_status: 'Active', entered_by: user, entered_at: now,
+      }]);
+    }
+  };
+  // what was saved with a fuel record besides the diesel: { category: amount }
+  const extrasOf = (items, fuelId) => Object.fromEntries(items.filter((x) => x.fuel_id === fuelId && x.category !== 'Diesel' && x.record_status !== 'Removed').map((x) => [x.category, Number(x.amount) || 0]));
 
   // Mileage between full-tank fills: km since the previous full tank / litres put in since then (partial fills included).
   function withMileage(rows) {
@@ -1429,6 +1454,7 @@ export function createService(storage, { readBill = null, today = localToday, us
     const bus = (await storage.read('Buses')).find((b) => b.bus_no === String(busNo) && b.active !== false);
     if (!bus) throw new UserError(`Bus ${busNo} is not active or does not exist.`, 404);
     const live = (await storage.read('Fuel records')).filter((r) => r.fuel_id && r.bus_no === bus.bus_no && r.record_status !== 'Removed');
+    const items = await storage.read('Expense items');
     const ordered = withMileage(live);
     const verified = ordered.filter((r) => r.mileage);
     const estimated = ordered.filter((r) => !r.mileage && r.est_mileage);
@@ -1439,7 +1465,7 @@ export function createService(storage, { readBill = null, today = localToday, us
     const litres = intervals.reduce((a, r) => a + (useVerified ? r.interval_litres : r.est_litres), 0);
     return {
       bus_no: bus.bus_no,
-      records: [...ordered].reverse(), // newest first
+      records: [...ordered].reverse().map((r) => ({ ...r, extras: extrasOf(items, r.fuel_id) })), // newest first, with the oil and other amounts saved with each
       summary: {
         records: ordered.length,
         litres: r2(purchases.reduce((a, r) => a + r.litres, 0)),
@@ -1505,9 +1531,10 @@ export function createService(storage, { readBill = null, today = localToday, us
       const f = fuelFields(input || {}, tx.read('Diesel prices'));
       const fuel_id = `F-${f.fuel_date}-${bus.bus_no}-${randomUUID().slice(0, 6)}`;
       tx.append('Fuel records', [{ fuel_id, bus_no: bus.bus_no, ...f, record_status: 'Active', entered_by: user, entered_at: now }]);
-      if (f.record_type === 'Refuelling') appendFuelExpense(tx, f, bus.bus_no, fuel_id, now);
+      const extras = fuelExtras(input.extras, f, bus.bus_no, tx.read('Expense categories'));
+      if (f.record_type === 'Refuelling') { appendFuelExpense(tx, f, bus.bus_no, fuel_id, now); appendFuelExtras(tx, extras, f, bus.bus_no, fuel_id, now); }
       tx.append('Change log', [{ timestamp: now, user, action: 'Added', tab: 'Fuel records', record_id: bus.bus_no, field: f.record_type, old_value: '', new_value: `${f.litres} L${f.amount !== '' ? `, ₹${f.amount}` : ''} on ${f.fuel_date}` }]);
-      return publicFuel({ fuel_id, bus_no: bus.bus_no, ...f });
+      return { ...publicFuel({ fuel_id, bus_no: bus.bus_no, ...f }), extras: Object.fromEntries(extras) };
     });
   }
 
@@ -1519,13 +1546,19 @@ export function createService(storage, { readBill = null, today = localToday, us
       const f = fuelFields(input || {}, tx.read('Diesel prices'));
       const before = publicFuel(cur);
       const changed = Object.keys(f).filter((k) => String(before[k] ?? '') !== String(f[k] ?? ''));
+      // oil and other amounts: left as they are unless the request carries them
+      const oldExtras = extrasOf(tx.read('Expense items'), fuelId);
+      const extras = input && 'extras' in input ? fuelExtras(input.extras, f, cur.bus_no, tx.read('Expense categories')) : (f.record_type === 'Refuelling' ? Object.entries(oldExtras) : []);
+      const newExtras = Object.fromEntries(extras);
+      const extrasText = (o) => Object.entries(o).sort().map(([k, v]) => `${k} ${v}`).join(', ');
+      if (extrasText(oldExtras) !== extrasText(newExtras)) changed.push('extras');
       if (changed.length) {
         tx.update('Fuel records', (r) => r.fuel_id === fuelId, f);
         tx.update('Expense items', (x) => x.fuel_id === fuelId && x.record_status !== 'Removed', { record_status: 'Removed' }); // re-posted below with the new figures
-        if (f.record_type === 'Refuelling') appendFuelExpense(tx, f, cur.bus_no, fuelId, now);
+        if (f.record_type === 'Refuelling') { appendFuelExpense(tx, f, cur.bus_no, fuelId, now); appendFuelExtras(tx, extras, f, cur.bus_no, fuelId, now); }
       }
-      for (const k of changed) tx.append('Change log', [{ timestamp: now, user, action: 'Edited', tab: 'Fuel records', record_id: cur.bus_no, field: k, old_value: String(before[k] ?? ''), new_value: String(f[k] ?? '') }]);
-      return { ...publicFuel({ ...cur, ...f }), changed: changed.length > 0 };
+      for (const k of changed) tx.append('Change log', [{ timestamp: now, user, action: 'Edited', tab: 'Fuel records', record_id: cur.bus_no, field: k, old_value: k === 'extras' ? extrasText(oldExtras) : String(before[k] ?? ''), new_value: k === 'extras' ? extrasText(newExtras) : String(f[k] ?? '') }]);
+      return { ...publicFuel({ ...cur, ...f }), extras: newExtras, changed: changed.length > 0 };
     });
   }
 

@@ -1028,7 +1028,7 @@ function addCategoryDialog(busNo) {
   document.body.append(dlg);
   dlg.addEventListener('close', () => dlg.remove());
   const q = (id) => $(`#${id}`, dlg);
-  const where = { driver: 'the Driver expense tab', fuel: 'the Fuel expense tab', insurance_tax: 'the Insurance / tax tab' };
+  const where = { driver: 'the Driver expense tab', fuel: 'the Fuel expense tab (as a box in Add a fuel record)', insurance_tax: 'the Insurance / tax tab' };
   const sync = () => { q('ac-hint').textContent = `The name will be offered in ${where[q('ac-kind').value]} of Bus ${busNo}.`; };
   q('ac-kind').addEventListener('change', sync);
   sync();
@@ -1252,16 +1252,6 @@ async function renderFuelTab(busNo, slot) {
       <div><div class="n">${s.estimated && s.last_mileage !== '' ? '≈ ' : ''}${mileage(s.last_mileage)}</div><div class="d">Latest mileage</div></div>
       <div><div class="n">${s.records}</div><div class="d">Fuel records</div></div>
     </div>
-    ${ownFuel.length ? `<div class="panel report-panel">
-      <div class="panel-h"><h2>Oil expense</h2><span class="hint">Engine oil, brake oil and names added with Add a category · added to this bus's expenses on the date</span></div>
-      <form class="trip-form" id="ofe-form" novalidate>
-        <div class="error full" id="ofe-error" hidden></div>
-        <div class="field"><label for="ofe-cat">Expense</label><select id="ofe-cat">${ownFuel.map((c) => `<option value="${esc(c)}">${esc(c)}</option>`).join('')}</select></div>
-        <div class="field"><label for="ofe-date">Date</label><input id="ofe-date" type="date" max="${esc(data.today)}" value="${esc(data.today)}"></div>
-        <div class="field"><label for="ofe-amount">Amount (₹)</label><input id="ofe-amount" type="number" min="0" step="0.01" inputmode="decimal"></div>
-        <div class="btns full"><button class="btn" type="submit">Save expense</button></div>
-      </form>
-    </div>` : ''}
     <div class="panel report-panel">
       <div class="panel-h"><h2 id="fu-title">Add a fuel record</h2><span class="hint">Each refuelling is added to this bus's expenses as Diesel</span></div>
       <form class="trip-form" id="fuel-form" novalidate>
@@ -1279,6 +1269,7 @@ async function renderFuelTab(busNo, slot) {
         <div class="field"><label for="fu-amount">Amount (₹)</label><input id="fu-amount" type="number" min="0" step="0.01" inputmode="decimal">
           <span class="hint" id="fu-amount-hint">Automatically calculated from dated diesel prices when covered. Enter the actual bill total to override.</span></div>
         <div class="field"><label for="fu-station">Petrol station (optional)</label><input id="fu-station" maxlength="80" autocomplete="off"></div>
+        ${ownFuel.map((name, i) => `<div class="field"><label for="fx-${i}">${esc(name)} (₹)</label><input id="fx-${i}" data-extra="${esc(name)}" type="number" min="0" step="0.01" inputmode="decimal"><span class="hint">Optional · added to this bus's expenses on the date</span></div>`).join('')}
         <div class="btns full"><button class="btn" type="submit" id="fu-save">Save fuel record</button> <button class="btn ghost" type="button" id="fu-cancel" hidden>Cancel edit</button></div>
       </form>
     </div>
@@ -1287,35 +1278,13 @@ async function renderFuelTab(busNo, slot) {
       <div class="tbl-wrap"><table><thead><tr><th>Date</th><th>Type</th><th>Litres</th><th>Odometer</th><th>₹ / L</th><th>Amount</th><th>Station / bill</th><th>Mileage</th><th class="mgr-only">Actions</th></tr></thead>
       <tbody>${data.records.map((r) => `<tr>
         <td>${fullDate(r.fuel_date)}</td><td>${esc(r.record_type)}${r.full_tank ? '<div class="hint">Full tank</div>' : ''}</td><td class="mono">${r.litres}</td><td class="mono">${r.odometer_km === '' ? '—' : Number(r.odometer_km).toLocaleString('en-IN')}</td>
-        <td class="mono">${r.price_per_litre === '' ? '—' : r.price_per_litre}</td><td class="mono">${r.amount === '' ? '—' : inr(r.amount)}${r.record_type === 'Interval' ? '<div class="hint">not an expense</div>' : ''}</td>
+        <td class="mono">${r.price_per_litre === '' ? '—' : r.price_per_litre}</td><td class="mono">${r.amount === '' ? '—' : inr(r.amount)}${r.record_type === 'Interval' ? '<div class="hint">not an expense</div>' : ''}${Object.entries(r.extras || {}).map(([k, v]) => `<div class="hint">+ ${esc(k)} ${inr(v)}</div>`).join('')}</td>
         <td>${esc(r.station || '—')}${r.bill_no ? `<div class="hint">Bill ${esc(r.bill_no)}</div>` : ''}</td>
         <td class="mono">${r.mileage ? `<b>${r.mileage} km/L</b><div class="hint">${Number(r.interval_km).toLocaleString('en-IN')} km on ${r.interval_litres} L</div>` : r.est_mileage ? `≈ ${r.est_mileage} km/L<div class="hint">estimate: ${Number(r.est_km).toLocaleString('en-IN')} km on ${r.est_litres} L, tank not full</div>` : '—'}</td>
         <td class="tt-acts mgr-only"><button type="button" class="icon-btn" data-fedit="${esc(r.fuel_id)}" aria-label="Edit this fuel record" title="Edit">${ICON_EDIT}</button><button type="button" class="icon-btn danger" data-fdel="${esc(r.fuel_id)}" aria-label="Delete this fuel record" title="Delete">${ICON_TRASH}</button></td>
       </tr>`).join('') || '<tr><td colspan="9" class="hint">No fuel records yet.</td></tr>'}</tbody></table></div>
     </div>
-    <div class="panel report-panel mgr-only">
-      <div class="panel-h"><h2>Diesel prices (₹ / L)</h2><span class="hint">A price applies from its date until the next one starts, for every bus. Saved fuel records keep the price they were worked out with</span></div>
-      <form class="trip-form" id="price-form" novalidate>
-        <div class="error full" id="price-error" hidden></div>
-        <div class="field"><label for="pr-date">Price starts on</label><input id="pr-date" type="date" value="${esc(data.today)}"></div>
-        <div class="field"><label for="pr-price">Price (₹ / L)</label><input id="pr-price" type="number" min="0" step="0.01" inputmode="decimal"></div>
-        <div class="btns full"><button class="btn ghost" type="submit">Save price</button></div>
-      </form>
-      <div class="tbl-wrap"><table><thead><tr><th>From</th><th>Price (₹ / L)</th><th></th></tr></thead>
-      <tbody>${data.prices.map((p) => `<tr><td>${fullDate(p.effective_from)}</td><td class="mono">${p.price_per_litre}</td><td class="tt-acts"><button type="button" class="icon-btn danger" data-pdel="${esc(p.effective_from)}" aria-label="Delete the price from ${esc(p.effective_from)}" title="Delete">${ICON_TRASH}</button></td></tr>`).join('') || '<tr><td colspan="3" class="hint">No prices yet. Add one so fuel amounts are worked out from the litres.</td></tr>'}</tbody></table></div>
-    </div>`;
-
-  $('#ofe-form', slot)?.addEventListener('submit', async (ev) => {
-    ev.preventDefault();
-    const err = $('#ofe-error', slot);
-    err.hidden = true;
-    try {
-      const date = $('#ofe-date', slot).value;
-      const saved = await postJSON('/api/reports/expense', { bus_no: busNo, report_date: date, category: $('#ofe-cat', slot).value, amount: $('#ofe-amount', slot).value, mode: 'add' });
-      toast(`Bus ${busNo}: ${saved.category} for ${date} is now ${inr(saved.expenses)}.`);
-      $('#ofe-amount', slot).value = '';
-    } catch (e) { err.textContent = e.message; err.hidden = false; }
-  });
+`;
 
   let editing = null;
   const form = $('#fuel-form', slot);
@@ -1334,11 +1303,11 @@ async function renderFuelTab(busNo, slot) {
       q('fu-price-hint').textContent = 'From the diesel price list for this date.';
     } else {
       q('fu-price').value = '';
-      q('fu-price-hint').textContent = 'Worked out automatically: enter the amount, or add the price below.';
+      q('fu-price-hint').textContent = 'Worked out automatically from the amount ÷ litres.';
     }
     q('fu-amount').placeholder = listed && litres > 0 ? (litres * listed.price_per_litre).toFixed(2) : '';
     q('fu-amount-hint').textContent = !listed && q('fu-type').value === 'Refuelling'
-      ? 'No diesel price covers this date: enter the price or the actual bill total, or add the price below.'
+      ? 'No diesel price is saved for this date: enter the actual bill total.'
       : 'Automatically calculated from dated diesel prices when covered. Enter the actual bill total to override.';
   };
   const syncType = () => {
@@ -1366,6 +1335,7 @@ async function renderFuelTab(busNo, slot) {
     const body = {
       record_type: q('fu-type').value, full_tank: q('fu-full').checked, fuel_date: q('fu-date').value, litres: q('fu-litres').value,
       odometer_km: q('fu-odo').value, bill_no: q('fu-bill').value, amount: q('fu-amount').value, station: q('fu-station').value,
+      extras: Object.fromEntries($$('[data-extra]', slot).map((el) => [el.dataset.extra, el.value])), // oil and other amounts
     };
     q('fu-save').disabled = true;
     try {
@@ -1391,6 +1361,7 @@ async function renderFuelTab(busNo, slot) {
     q('fu-bill').value = r.bill_no;
     q('fu-amount').value = r.amount;
     q('fu-station').value = r.station;
+    $$('[data-extra]', slot).forEach((el) => { el.value = (r.extras || {})[el.dataset.extra] ?? ''; });
     q('fu-title').textContent = `Edit the fuel record of ${fullDate(r.fuel_date)}`;
     q('fu-cancel').hidden = false;
     syncType();
@@ -1403,28 +1374,6 @@ async function renderFuelTab(busNo, slot) {
       await api(`/api/fuel/${encodeURIComponent(r.fuel_id)}`, { method: 'DELETE' });
       toast('Fuel record deleted.');
       listsCache = null;
-      await renderFuelTab(busNo, slot);
-    } catch (err) {
-      toast(err.message);
-    }
-  }));
-
-  $('#price-form', slot).addEventListener('submit', async (ev) => {
-    ev.preventDefault();
-    try {
-      await postJSON('/api/diesel-prices', { effective_from: $('#pr-date', slot).value, price_per_litre: $('#pr-price', slot).value });
-      toast('Diesel price saved.');
-      await renderFuelTab(busNo, slot);
-    } catch (err) {
-      $('#price-error', slot).textContent = err.message;
-      $('#price-error', slot).hidden = false;
-    }
-  });
-  $$('[data-pdel]', slot).forEach((b) => b.addEventListener('click', async () => {
-    if (!confirm(`Delete the diesel price that starts on ${fullDate(b.dataset.pdel)}? Fuel records already saved keep their amounts.`)) return;
-    try {
-      await api(`/api/diesel-prices/${encodeURIComponent(b.dataset.pdel)}`, { method: 'DELETE' });
-      toast('Price deleted.');
       await renderFuelTab(busNo, slot);
     } catch (err) {
       toast(err.message);

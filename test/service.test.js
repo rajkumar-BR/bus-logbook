@@ -1267,3 +1267,28 @@ test('engine oil and brake oil are expenses entered under the Fuel expense tab a
   const groups = (await service.getLists()).expense_groups;
   assert.ok(!groups.some((g) => g.categories.includes('Engine oil'))); // not offered in the driver or insurance / tax tabs
 });
+
+test('engine oil, brake oil and a bus\'s own fuel names are typed in the fuel record and saved with it', async () => {
+  const storage = memoryStorage({ Buses: [{ bus_no: '01', active: true, status: 'On route' }] });
+  const service = createService(storage, { today: () => '2026-12-01', user: 'test' });
+  await service.addExpenseCategory({ bus_no: '01', kind: 'fuel', name: 'AdBlue' });
+  const saved = await service.addFuel('01', { fuel_date: '2026-11-20', litres: 40, amount: 3600, extras: { 'Engine oil': '1800', 'Brake oil': '', AdBlue: 250 } });
+  assert.deepEqual(saved.extras, { 'Engine oil': 1800, AdBlue: 250 });
+  const items = () => storage.tables['Expense items'].filter((x) => x.record_status !== 'Removed');
+  assert.deepEqual(items().map((x) => [x.category, x.amount, x.fuel_id]).sort(), [['AdBlue', 250, saved.fuel_id], ['Diesel', 3600, saved.fuel_id], ['Engine oil', 1800, saved.fuel_id]]);
+  assert.deepEqual((await service.getFuel('01')).records[0].extras, { 'Engine oil': 1800, AdBlue: 250 });
+  // editing without sending the oil amounts leaves them as they were; sending new ones replaces them
+  await service.updateFuel(saved.fuel_id, { litres: 41, amount: 3700 });
+  assert.deepEqual(items().map((x) => [x.category, x.amount]).sort(), [['AdBlue', 250], ['Diesel', 3700], ['Engine oil', 1800]]);
+  const edited = await service.updateFuel(saved.fuel_id, { litres: 41, amount: 3700, extras: { 'Brake oil': 400 } });
+  assert.equal(edited.changed, true);
+  assert.deepEqual(items().map((x) => [x.category, x.amount]).sort(), [['Brake oil', 400], ['Diesel', 3700]]);
+  assert.ok(storage.tables['Change log'].some((x) => x.tab === 'Fuel records' && x.field === 'extras' && x.new_value === 'Brake oil 400'));
+  // refused: a name this bus does not have, a bad amount, oil with an interval record
+  await assert.rejects(service.addFuel('01', { fuel_date: '2026-11-21', litres: 10, amount: 900, extras: { Coolant: 50 } }), /not a fuel expense/);
+  await assert.rejects(service.addFuel('01', { fuel_date: '2026-11-21', litres: 10, amount: 900, extras: { 'Engine oil': 'abc' } }), /Enter the amount for Engine oil/);
+  await assert.rejects(service.addFuel('01', { record_type: 'Interval', fuel_date: '2026-11-21', litres: 10, odometer_km: 5000, extras: { 'Engine oil': 50 } }), /refuelling/);
+  // deleting the fuel record takes its oil off too
+  await service.removeFuel(saved.fuel_id);
+  assert.equal(items().length, 0);
+});
