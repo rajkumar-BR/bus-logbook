@@ -1241,3 +1241,16 @@ test('Add a category: a bus adds its own expense name under driver, fuel or insu
   for (const [input, re] of [[{ bus_no: '01', kind: 'fuel', name: 'adblue' }, /already/], [{ bus_no: '01', kind: 'driver', name: 'Driver beta' }, /already/], [{ bus_no: '01', kind: 'bills', name: 'Oil' }, /Choose Driver/], [{ bus_no: '01', kind: 'fuel', name: 'x' }, /2 to 40/], [{ bus_no: '09', kind: 'fuel', name: 'Oil' }, /active bus/]]) await assert.rejects(service.addExpenseCategory(input), re);
   assert.ok(storage.tables['Change log'].some((x) => x.tab === 'Expense categories' && x.new_value === 'Bus 01: AdBlue'));
 });
+
+test('the Buses list carries the latest FC, insurance and road tax dates of each bus', async () => {
+  const storage = memoryStorage({ Buses: [{ bus_no: '01', active: true, status: 'On route' }, { bus_no: '02', active: true, status: 'On route' }] });
+  const service = createService(storage, { today: () => '2026-12-01', user: 'test' });
+  await service.addBusDocument('01', { doc_type: 'Fitness certificate', valid_until: '2026-12-09' });
+  await service.addBusDocument('01', { doc_type: 'Insurance', valid_until: '2027-01-01' });
+  await service.addBusDocument('01', { doc_type: 'Insurance', valid_until: '2027-11-18' }); // the latest one counts
+  await service.addBusDocument('01', { doc_type: 'Road tax', valid_until: '2027-03-30' });
+  const [one, two] = await service.listBuses();
+  assert.deepEqual([one.fc_until, one.insurance_until, one.tax_until], ['2026-12-09', '2027-11-18', '2027-03-30']);
+  assert.deepEqual([two.fc_until, two.insurance_until, two.tax_until], ['', '', '']);
+  assert.equal((await service.getBus('01')).facts.tax_until, '2027-03-30');
+});

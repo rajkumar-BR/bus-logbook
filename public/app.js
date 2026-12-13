@@ -1816,6 +1816,8 @@ async function viewBus(busNo) {
     ['Repairs · 12 mo', f.repairs12],
     ['Fitness certificate', f.fitness_until ? `Valid till ${fullDate(f.fitness_until)}` : 'Not recorded'],
     ['Insurance', f.insurance_until ? `Valid till ${fullDate(f.insurance_until)}` : 'Not recorded'],
+    ['Road tax', f.tax_until ? `Valid till ${fullDate(f.tax_until)}` : 'Not recorded'],
+    ['Permit', f.permit_until ? `Valid till ${fullDate(f.permit_until)}` : 'Not recorded'],
   ];
   const sp = d.spending;
   const maxT = Math.max(1, ...sp.periods.map((p) => p.total));
@@ -2245,14 +2247,24 @@ async function entryForm(e, correctsId = null) {
 
 // ---------- Buses
 
+// A document's valid-until date in the Buses table: red once it has run out, amber in the last 30 days.
+function docCell(date) {
+  if (!date) return '<span class="hint">—</span>';
+  const days = Math.round((new Date(`${date}T00:00:00`) - new Date(`${new Date().toLocaleDateString('en-CA')}T00:00:00`)) / 86400000);
+  const text = fullDate(date);
+  if (days < 0) return `<span class="pill crit" title="Expired ${-days} day${days === -1 ? '' : 's'} ago"><i></i>${text}</span>`;
+  if (days <= 30) return `<span class="pill warn" title="Runs out in ${days} day${days === 1 ? '' : 's'}"><i></i>${text}</span>`;
+  return text;
+}
+
 async function viewBuses() {
   const buses = await api('/api/buses');
   if (userRole === 'driver' && !buses.length) { main.innerHTML = noBusHtml(); return; }
   main.innerHTML = `
     <div class="topbar"><div><h1>Buses</h1><p class="sub">The fleet the office tracks · service is due every 10,000 km or 90 days unless set per bus</p></div></div>
     ${buses.length ? `<div class="panel" style="margin-bottom:18px"><div class="tbl-wrap"><table>
-      <thead><tr><th>Bus</th><th>Route</th><th>Make / model</th><th>Registration</th><th>Year</th><th>Driver</th><th>Cleaner</th><th>In-charge</th><th>Last service</th><th>Next service</th><th>Status</th></tr></thead>
-      <tbody>${buses.map((b) => `<tr data-go="#bus/${encodeURIComponent(b.bus_no)}"><td><span class="busno">${esc(b.bus_no)}</span></td><td>${esc(b.route || '—')}</td><td>${esc(b.make_model || '—')}</td><td class="mono">${esc(b.reg_no || '—')}</td><td>${esc(b.year || '—')}</td><td>${esc(b.driver_name || '—')}</td><td>${esc(b.cleaner_name || '—')}</td><td>${esc(b.incharge_name || '—')}</td><td>${b.active === false ? '—' : fullDate(b.last_service)}</td><td>${b.active === false ? '<span class="hint">—</span>' : serviceCell(b.service, b.status)}</td><td>${b.active === false ? '<span class="hint">Retired</span>' : pill(b.status || 'On route')}</td></tr>`).join('')}</tbody>
+      <thead><tr><th>Bus</th><th>Route</th><th>Make / model</th><th>Registration</th><th>Year</th><th>Driver</th><th>Cleaner</th><th>In-charge</th><th>FC</th><th>Insurance</th><th>Tax</th><th>Last service</th><th>Next service</th><th>Status</th></tr></thead>
+      <tbody>${buses.map((b) => `<tr data-go="#bus/${encodeURIComponent(b.bus_no)}"><td><span class="busno">${esc(b.bus_no)}</span></td><td>${esc(b.route || '—')}</td><td>${esc(b.make_model || '—')}</td><td class="mono">${esc(b.reg_no || '—')}</td><td>${esc(b.year || '—')}</td><td>${esc(b.driver_name || '—')}</td><td>${esc(b.cleaner_name || '—')}</td><td>${esc(b.incharge_name || '—')}</td><td>${docCell(b.fc_until)}</td><td>${docCell(b.insurance_until)}</td><td>${docCell(b.tax_until)}</td><td>${b.active === false ? '—' : fullDate(b.last_service)}</td><td>${b.active === false ? '<span class="hint">—</span>' : serviceCell(b.service, b.status)}</td><td>${b.active === false ? '<span class="hint">Retired</span>' : pill(b.status || 'On route')}</td></tr>`).join('')}</tbody>
     </table></div></div>` : ''}
     <form class="panel" id="busform" novalidate>
       <div class="panel-h"><h2>Add a bus</h2></div>
