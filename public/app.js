@@ -2289,8 +2289,9 @@ async function viewAttendance(busArg = '') {
   const byStop = new Map(cur.stops.map((s) => [s, []]));
   const noStop = [];
   for (const s of mine) (byStop.get(s.stop) || noStop).push(s);
-  const stopPanel = (title, list) => `<div class="panel report-panel att-group"><div class="panel-h"><h2>${esc(title)}</h2><span class="hint att-count">${list.length} student${list.length === 1 ? '' : 's'}</span></div>
-    ${list.length ? `<div class="tbl-wrap"><table>${head(true)}<tbody>${list.map((s) => row(s, true)).join('')}</tbody></table></div>` : '<p class="hint" style="padding:12px 16px;margin:0">No students at this stop yet.</p>'}</div>`;
+  const cols = (canMark ? 1 : 0) + 4 + (canEdit ? 1 : 0);
+  const stopRows = (title, list) => `<tr class="att-village att-stop" data-stop-head><th colspan="${cols}">${esc(title)} · <span class="att-count">${list.length} student${list.length === 1 ? '' : 's'}</span></th></tr>`
+    + (list.length ? list.map((s) => row(s, true)).join('') : `<tr data-stop-empty><td colspan="${cols}" class="hint">No students at this stop yet.</td></tr>`);
   const villageRows = [];
   let lastVillage = null;
   for (const s of waiting) {
@@ -2317,9 +2318,7 @@ async function viewAttendance(busArg = '') {
       ${canEdit ? `<div><div class="n">${data.students.length - waiting.length}</div><div class="d">Students on a bus</div></div><div><div class="n">${waiting.length}</div><div class="d">Not on a bus yet</div></div>` : ''}
     </div>
     ${canMark && mine.length ? `<div class="att-bar"><button type="button" class="btn ghost" id="att-all">Mark all present</button> <button type="button" class="btn ghost" id="att-none">Clear</button> <button type="button" class="btn" id="att-save">Save attendance</button> <span class="hint" id="att-dirty"></span></div>` : ''}
-    ${cur.stops.map((s) => stopPanel(s, byStop.get(s))).join('')}
-    ${noStop.length ? stopPanel('No stop chosen yet', noStop) : ''}
-    ${!cur.stops.length && !noStop.length ? '<div class="panel report-panel"><p class="hint" style="padding:14px">This bus has no stops yet. Add its stops on the Timetable page.</p></div>' : ''}
+    ${cur.stops.length || noStop.length ? `<div class="panel report-panel att-group"><div class="tbl-wrap"><table>${head(true)}<tbody>${cur.stops.map((s) => stopRows(s, byStop.get(s))).join('')}${noStop.length ? stopRows('No stop chosen yet', noStop) : ''}</tbody></table></div></div>` : '<div class="panel report-panel"><p class="hint" style="padding:14px">This bus has no stops yet. Add its stops on the Timetable page.</p></div>'}
     ${canEdit && waiting.length ? `<div class="panel report-panel" id="att-waiting"><div class="panel-h"><h2>Not on a bus yet · ${waiting.length}</h2><span class="hint">Put a whole village on a bus at once, or open a student to choose the bus and stop</span></div>
       <div class="tbl-wrap"><table>${head(false)}<tbody>${villageRows.join('')}</tbody></table></div></div>` : ''}`;
 
@@ -2330,10 +2329,10 @@ async function viewAttendance(busArg = '') {
   const refresh = () => {
     const n = boxes().filter((b) => b.checked).length;
     if ($('#att-present')) $('#att-present').textContent = n;
-    $$('.att-group').forEach((g) => {
-      const all = $$('.att-present', g);
-      const c = g.querySelector('.att-count');
-      if (c && all.length) c.textContent = `${all.filter((b) => b.checked).length} of ${all.length} present`;
+    $$('tr[data-stop-head]').forEach((h) => {
+      const all = [];
+      for (let r = h.nextElementSibling; r && !r.matches('[data-stop-head]'); r = r.nextElementSibling) { const x = r.querySelector('.att-present'); if (x) all.push(x); }
+      if (all.length) h.querySelector('.att-count').textContent = `${all.filter((x) => x.checked).length} of ${all.length} present`;
     });
     if ($('#att-dirty')) $('#att-dirty').textContent = dirty ? 'Not saved yet' : '';
   };
@@ -2357,7 +2356,7 @@ async function viewAttendance(busArg = '') {
   $('#att-search').addEventListener('input', (e) => {
     const q = e.target.value.trim().toLowerCase();
     $$('tr[data-text]').forEach((tr) => { tr.hidden = Boolean(q) && !tr.dataset.text.includes(q); });
-    $$('tr[data-village-head]').forEach((tr) => { tr.hidden = Boolean(q); }); // the village headings step aside while searching
+    $$('tr[data-village-head], tr[data-stop-head], tr[data-stop-empty]').forEach((tr) => { tr.hidden = Boolean(q); }); // the village headings step aside while searching
   });
   $('#st-add')?.addEventListener('click', () => studentDialog(null, data, bus, again));
   $$('[data-sedit]').forEach((b) => b.addEventListener('click', () => studentDialog(data.students.find((s) => s.student_id === b.dataset.sedit), data, bus, again)));
