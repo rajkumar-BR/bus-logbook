@@ -4,7 +4,7 @@
 //               No edit or delete, and no Fleet page, Reports, Charts, Change log, Import or Users; a bus page shows no service history.
 //   driver      only the bus linked to the account: its timetable, adding fuel records and recording bus days. Nothing else.
 //   security    only the Outpasses page: looks at the outpasses and adds new ones.
-//   staff_in_charge  only the Timetable page, and there only the location of a stop can be changed.
+//   staff_in_charge  the Timetable page (only the location of a stop can be changed) and the Attendance page (marks who is present)
 // A login made before roles existed counts as management, so nobody loses access.
 
 export const ROLES = ['management', 'staff', 'security', 'staff_in_charge', 'driver'];
@@ -16,23 +16,26 @@ export const isManagement = (role) => normaliseRole(role) === 'management';
 
 const BUS = '[^/]+';
 const STAFF_GET = [
-  /^\/api\/(lists|account|buses|trip-plans|tyres|outpasses|users)$/, // staff see the list of users
+  /^\/api\/(lists|account|buses|trip-plans|tyres|outpasses|users|students|attendance)$/, // staff see the list of users, the students and their attendance
   new RegExp(`^/api/buses/${BUS}$`),
   new RegExp(`^/api/buses/${BUS}/(timetable|fuel|fees)$`),
 ];
 const STAFF_POST = [
-  /^\/api\/(entries|check-repeat|bills\/read|reports\/daily|reports\/expense|tyres|tyres\/retread-return|tyres\/move|outpasses|buses|users)$/, // staff add users (the server limits which roles)
+  /^\/api\/(entries|check-repeat|bills\/read|reports\/daily|reports\/expense|tyres|tyres\/retread-return|tyres\/move|outpasses|buses|users|students|students\/assign)$/, // staff add users (the server limits which roles) and students
   new RegExp(`^/api/buses/${BUS}/(fuel|fees|categories)$`),
   /^\/api\/outpasses\/[^/]+\/return$/,
 ];
 // staff may add and change timetable stops and trip km (deleting stays with management)
+// staff change a student's details and bus (assigning the students not yet on a bus); removing stays with management
+const STAFF_PUT_STUDENT = /^\/api\/students\/[^/]+$/;
 const STAFF_TIMETABLE = [new RegExp(`^/api/buses/${BUS}/stops$`), new RegExp(`^/api/buses/${BUS}/trips/[^/]+/km$`), /^\/api\/stops\/[^/]+$/];
 // security: look at the outpasses and add one (the list of buses is for the vehicle choice on the form)
 const SECURITY_GET = /^\/api\/(account|lists|outpasses)$/;
 // staff in charge: the timetable of any bus, and the location of a stop
-const INCHARGE_GET = [/^\/api\/(account|lists)$/, new RegExp(`^/api/buses/${BUS}/timetable$`)];
+const INCHARGE_GET = [/^\/api\/(account|lists|students|attendance)$/, new RegExp(`^/api/buses/${BUS}/timetable$`)]; // the students and their attendance: they mark who is present
+const ATTENDANCE = /^\/api\/attendance$/;
 const INCHARGE_PUT = /^\/api\/stops\/[^/]+\/location$/;
-const DRIVER_GET = [/^\/api\/(lists|account|buses|trip-plans)$/];
+const DRIVER_GET = [/^\/api\/(lists|account|buses|trip-plans|students)$/]; // students: the server returns only the driver's own bus
 const DRIVER_BUS_GET = new RegExp(`^/api/buses/(${BUS})(/(timetable|fuel|run))?$`);
 // a driver starts a trip of their own bus and then reports to it; the server checks the trip is of their bus
 const DRIVER_POST = [/^\/api\/reports\/daily$/, /^\/api\/runs\/[^/]+\/(end|events|positions)$/];
@@ -50,7 +53,7 @@ export function mayCall(user, method, path) {
     if (!api) return true; // the pages and bill/photo files
     if (read) return STAFF_GET.some((re) => re.test(path));
     if (method === 'POST') return STAFF_POST.some((re) => re.test(path)) || STAFF_TIMETABLE[0].test(path);
-    return method === 'PUT' && STAFF_TIMETABLE.slice(1).some((re) => re.test(path));
+    return method === 'PUT' && (STAFF_TIMETABLE.slice(1).some((re) => re.test(path)) || STAFF_PUT_STUDENT.test(path) || ATTENDANCE.test(path));
   }
   if (role === 'security') {
     if (!api) return !path.startsWith('/files/');
@@ -58,7 +61,7 @@ export function mayCall(user, method, path) {
   }
   if (role === 'staff_in_charge') {
     if (!api) return !path.startsWith('/files/');
-    return read ? INCHARGE_GET.some((re) => re.test(path)) : method === 'PUT' && INCHARGE_PUT.test(path);
+    return read ? INCHARGE_GET.some((re) => re.test(path)) : method === 'PUT' && (INCHARGE_PUT.test(path) || ATTENDANCE.test(path));
   }
   // driver
   if (!api) return !path.startsWith('/files/'); // the pages, but no bills or photos
@@ -78,13 +81,13 @@ export function mayCall(user, method, path) {
 export const ACCESS = {
   management: {
     summary: 'Everything: all pages and buses, edit and delete, Reports, Charts, Change log, Import and the Users page.',
-    pages: ['Fleet', 'Buses', 'Timetable', 'Outpasses', 'Tyres', 'Enter a bill', 'Reports', 'Charts', 'Change log', 'Import', 'Users'],
-    can: 'Add, edit and delete everything. Approve and manage users.',
+    pages: ['Fleet', 'Buses', 'Timetable', 'Attendance (mark present)', 'Outpasses', 'Tyres', 'Enter a bill', 'Reports', 'Charts', 'Change log', 'Import', 'Users'],
+    can: 'Add, edit and delete everything, including students. Approve and manage users.',
   },
   staff: {
     summary: 'Adds data, buses and users (admin staff and drivers), looks at buses and edits timetables (add and change stops and km). Cannot delete, edit or approve users or anything else, and cannot see the Fleet page, Reports, Charts or Change log.',
-    pages: ['Buses', 'Timetable', 'Outpasses', 'Tyres', 'Enter a bill', 'Bus pages without the service history'],
-    can: 'Edit timetables: add and change stops and trip km. Add: users (admin staff and drivers, a driver then waits for the approval of management), buses, bills, bus days, expenses, fuel, fees collected, tyres, outpasses (and mark them returned).',
+    pages: ['Buses', 'Timetable', 'Attendance (mark present)', 'Outpasses', 'Tyres', 'Enter a bill', 'Bus pages without the service history'],
+    can: 'Edit timetables: add and change stops and trip km. Add and edit students (put each on a bus and stop). Add: users (admin staff and drivers, a driver then waits for the approval of management), buses, bills, bus days, expenses, fuel, fees collected, tyres, outpasses (and mark them returned).',
   },
   security: {
     summary: 'Sees only the Outpasses page and adds new outpasses. Cannot mark them returned, edit or delete.',
@@ -92,13 +95,13 @@ export const ACCESS = {
     can: 'Add outpasses and print them.',
   },
   staff_in_charge: {
-    summary: 'Sees only the Timetable page, and there can change only the location of a stop.',
-    pages: ['Timetable (all buses, location only)'],
-    can: 'Set the location of a stop. Cannot add, edit or delete stops, times, students or km.',
+    summary: 'Sees the Timetable page, where only the location of a stop can be changed, and the Attendance page, where students are marked present.',
+    pages: ['Timetable (all buses, location only)', 'Attendance (all buses, mark present)'],
+    can: 'Set the location of a stop. Mark students present on a trip. Cannot add, edit or delete stops, times, km or students.',
   },
   driver: {
     summary: 'Sees only the bus linked to the account.',
-    pages: ['Buses (own bus only)', 'Timetable (own bus only)'],
+    pages: ['Buses (own bus only)', 'Timetable (own bus only)', 'Attendance (students of the own bus, view only)'],
     can: 'Add fuel records and record bus days for the own bus.',
   },
 };

@@ -99,6 +99,19 @@ test('each role reaches only what it should, on the real server', opts, async ()
     for (const p of ['/api/lists', '/api/buses', '/api/tyres', '/api/outpasses', '/api/buses/01/timetable', '/api/buses/02/fuel', '/api/buses/02/fees']) assert.equal((await call(stf, 'GET', p)).status, 200, p);
     const staffBus = (await call(stf, 'GET', '/api/buses/01')).json;
     assert.deepEqual([staffBus.limited, staffBus.bus.bus_no, 'entries' in staffBus, 'facts' in staffBus, 'spending' in staffBus, 'findings' in staffBus], [true, '01', false, false, false, false]);
+    // students: staff add and assign, a driver sees only the students of their own bus, nobody but management removes
+    const st1 = await call(stf, 'POST', '/api/students', { name: 'Anu S', admission_no: 'MS1', class_sec: 'I - A', village: 'Kurur' });
+    const st2 = await call(stf, 'POST', '/api/students', { name: 'Babu R', admission_no: 'MS2', class_sec: 'II - B', village: 'Kurur', bus_no: '02' });
+    assert.deepEqual([st1.status, st2.status], [200, 200]);
+    assert.equal((await call(stf, 'PUT', `/api/students/${st1.json.student_id}`, { bus_no: '01' })).status, 200);
+    assert.equal((await call(stf, 'POST', '/api/students/assign', { village: 'Nowhere', bus_no: '01' })).status, 404);
+    assert.deepEqual((await call(stf, 'GET', '/api/students')).json.students.map((x) => [x.admission_no, x.bus_no]).sort(), [['MS1', '01'], ['MS2', '02']]);
+    assert.deepEqual((await call(drv, 'GET', '/api/students')).json.students.map((x) => x.admission_no), ['MS1']); // the driver's bus is 01: Babu is on 02
+    assert.deepEqual((await call(drv, 'GET', '/api/students?bus_no=02')).json.students.map((x) => x.admission_no), ['MS1']); // asking for another bus changes nothing
+    for (const [m, pth, b] of [['POST', '/api/students', { name: 'X Y', admission_no: 'MS3' }], ['PUT', `/api/students/${st1.json.student_id}`, { bus_no: '02' }], ['DELETE', `/api/students/${st1.json.student_id}`]]) assert.equal((await call(drv, m, pth, b)).status, 403, `driver ${m} ${pth}`);
+    assert.equal((await call(stf, 'DELETE', `/api/students/${st2.json.student_id}`)).status, 403);
+    for (const [m, pth, body] of [['GET', '/api/attendance?bus_no=01&date=2026-12-01&session=Morning'], ['PUT', '/api/attendance', { bus_no: '01', date: '2026-12-01', session: 'Morning', present: [] }]]) assert.equal((await call(drv, m, pth, body)).status, 403, `driver ${m} attendance`); // a driver cannot mark
+    assert.equal((await call(mgr, 'DELETE', `/api/students/${st2.json.student_id}`)).status, 200);
     // staff add data
     assert.equal((await call(stf, 'POST', '/api/buses/01/fuel', { fuel_date: '2026-11-30', litres: 40, amount: 3600 })).status, 200);
     assert.equal((await call(stf, 'POST', '/api/buses/01/fees', { collected_date: '2026-11-30', amount: 5000 })).status, 200);
@@ -171,6 +184,19 @@ test('each role reaches only what it should, on the real server', opts, async ()
     assert.deepEqual([addedSecurity.status, addedCharge.status], [200, 200]);
     const sec = (await login('9000000011', 'long enough pw')).cookie;
     const chg = (await login('9000000012', 'long enough pw')).cookie;
+    // attendance: management, admin staff and staff in charge mark who was present on a trip; a driver and security cannot
+    const trip = { bus_no: '01', date: '2026-12-01', session: 'Morning' };
+    assert.equal((await call(stf, 'PUT', '/api/attendance', { ...trip, present: [st1.json.student_id] })).status, 200);
+    assert.deepEqual((await call(chg, 'GET', '/api/attendance?bus_no=01&date=2026-12-01&session=Morning')).json.present, [st1.json.student_id]); // a staff in charge sees it
+    assert.equal((await call(chg, 'PUT', '/api/attendance', { ...trip, present: [] })).status, 200); // and marks it
+    assert.deepEqual((await call(mgr, 'GET', '/api/attendance?bus_no=01&date=2026-12-01&session=Morning')).json.present, []);
+    assert.equal((await call(mgr, 'PUT', '/api/attendance', { ...trip, session: 'Evening', present: [st1.json.student_id] })).status, 200);
+    assert.equal((await call(stf, 'PUT', '/api/attendance', { ...trip, present: [st2.json.student_id] })).status, 400); // Babu is on bus 02, not 01
+    assert.equal((await call(chg, 'GET', '/api/students')).status, 200); // a staff in charge sees the students but cannot change them
+    assert.equal((await call(chg, 'PUT', `/api/students/${st1.json.student_id}`, { bus_no: '02' })).status, 403);
+    for (const [m, pth, b] of [['GET', '/api/attendance?bus_no=01&date=2026-12-01&session=Morning'], ['PUT', '/api/attendance', { ...trip, present: [] }]]) {
+      assert.equal((await call(sec, m, pth, b)).status, 403, `security ${m}`);
+    }
     assert.equal((await call(sec, 'GET', '/api/account')).json.role, 'security');
     assert.equal((await call(sec, 'GET', '/api/outpasses')).status, 200);
     assert.equal((await call(sec, 'POST', '/api/outpasses', { out_date: '2026-12-02', out_time: '10:00', reason: 'Service', return_date: '2026-12-02', other_vehicle: 'TN 01 AB 1234' })).status, 200);

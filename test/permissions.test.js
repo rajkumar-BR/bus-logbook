@@ -114,3 +114,15 @@ test('adding a category is for management and staff, not drivers, security or st
   assert.equal(mayCall({ role: 'management' }, 'POST', '/api/buses/01/categories'), true);
   for (const r of ['driver', 'security', 'staff_in_charge']) assert.equal(mayCall({ role: r, bus_no: '01' }, 'POST', '/api/buses/01/categories'), false, r);
 });
+
+test('students and attendance: management and admin staff see, add and edit; a staff in charge sees and marks; a driver only sees students (the server limits them to their bus); security nothing; only management removes', () => {
+  for (const [r, m, p, ok] of [
+    ['management', 'GET', '/api/students', true], ['management', 'DELETE', '/api/students/ST-1', true],
+    ['staff', 'GET', '/api/students', true], ['staff', 'POST', '/api/students', true], ['staff', 'POST', '/api/students/assign', true], ['driver', 'POST', '/api/students/assign', false], ['staff', 'PUT', '/api/students/ST-1', true], ['staff', 'DELETE', '/api/students/ST-1', false],
+    ['driver', 'GET', '/api/students', true], ['driver', 'POST', '/api/students', false], ['driver', 'PUT', '/api/students/ST-1', false], ['driver', 'DELETE', '/api/students/ST-1', false],
+    ['security', 'GET', '/api/students', false], ['staff_in_charge', 'GET', '/api/students', true], ['security', 'PUT', '/api/students/ST-1', false], ['staff_in_charge', 'POST', '/api/students', false], ['staff_in_charge', 'PUT', '/api/students/ST-1', false], ['staff_in_charge', 'POST', '/api/students/assign', false], ['staff_in_charge', 'DELETE', '/api/students/ST-1', false],
+    // marking who is present: management, admin staff and staff in charge; not a driver or security
+    ['management', 'GET', '/api/attendance', true], ['management', 'PUT', '/api/attendance', true], ['staff', 'GET', '/api/attendance', true], ['staff', 'PUT', '/api/attendance', true], ['staff_in_charge', 'GET', '/api/attendance', true], ['staff_in_charge', 'PUT', '/api/attendance', true],
+    ['driver', 'GET', '/api/attendance', false], ['driver', 'PUT', '/api/attendance', false], ['security', 'GET', '/api/attendance', false], ['security', 'PUT', '/api/attendance', false], ['staff_in_charge', 'POST', '/api/attendance', false], ['staff', 'DELETE', '/api/attendance', false],
+  ]) assert.equal(mayCall({ role: r, bus_no: '01' }, m, p), ok, `${r} ${m} ${p}`);
+});

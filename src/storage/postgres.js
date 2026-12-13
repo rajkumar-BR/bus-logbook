@@ -17,7 +17,7 @@
 // Bills and photos are kept by the file store (src/storage/files.js): local disk or an S3 bucket.
 
 import pg from 'pg';
-import { TABS, LIVE_TABS, columnsOf, typeOf } from '../schema.js';
+import { TABS, LIVE_TABS, EXTRA_INDEXES, columnsOf, typeOf } from '../schema.js';
 
 const ALL_TABS = { ...TABS, ...LIVE_TABS }; // every table; only TABS are loaded into a transaction
 import { createFiles } from './files.js';
@@ -69,6 +69,8 @@ export function createPostgresStorage(env = process.env) {
         await pool.query(`ALTER TABLE ${table(tab)} ADD COLUMN IF NOT EXISTS ${ident(col)} ${SQL_TYPE[type]}`);
       }
       if (!haveIndexes.has(`${name}_school`)) await pool.query(`CREATE INDEX IF NOT EXISTS ${ident(`${name}_school`)} ON ${table(tab)} (school_id)`);
+      const extra = EXTRA_INDEXES[tab];
+      if (extra && !haveIndexes.has(`${name}_lookup`)) await pool.query(`CREATE INDEX IF NOT EXISTS ${ident(`${name}_lookup`)} ON ${table(tab)} (${extra.map(ident).join(', ')})`);
     }
     await files.init();
   }
@@ -156,7 +158,11 @@ export function createPostgresStorage(env = process.env) {
       const conds = [];
       const params = [];
       if (scoped) { params.push(schoolId); conds.push(`school_id = $${start + params.length}`); }
-      for (const [col, v] of Object.entries(equals)) { params.push(toDb(normalise(tab, col, v))); conds.push(`${liveCol(tab, col)} = $${start + params.length}`); }
+      for (const [col, v] of Object.entries(equals)) {
+        // a list of values matches any of them
+        if (Array.isArray(v)) { params.push(v.map((x) => toDb(normalise(tab, col, x)))); conds.push(`${liveCol(tab, col)} = ANY($${start + params.length})`); continue; }
+        params.push(toDb(normalise(tab, col, v))); conds.push(`${liveCol(tab, col)} = $${start + params.length}`);
+      }
       if (after) { params.push(after[1]); conds.push(`${liveCol(tab, after[0])} > $${start + params.length}`); }
       return { sql: conds.length ? ` WHERE ${conds.join(' AND ')}` : '', params };
     }

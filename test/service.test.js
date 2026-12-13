@@ -5,7 +5,7 @@ import { createService } from '../src/service.js';
 function memoryStorage(initial = {}) {
   const tables = Object.fromEntries([
     'Buses', 'Routes', 'Route assignments', 'Daily reports', 'Trips', 'Entries', 'Parts changed',
-    'Workshops', 'Lists', 'Settings', 'Bus documents', 'Change log', 'Tyres', 'Tyre fitments', 'Tyre retreads', 'Trip settings', 'Expense items', 'Bill lines', 'Bus stops', 'Bus trips', 'Fuel records', 'Diesel prices', 'Outpasses', 'Fee collections', 'Expense categories',
+    'Workshops', 'Lists', 'Settings', 'Bus documents', 'Change log', 'Tyres', 'Tyre fitments', 'Tyre retreads', 'Trip settings', 'Expense items', 'Bill lines', 'Bus stops', 'Bus trips', 'Fuel records', 'Diesel prices', 'Outpasses', 'Fee collections', 'Expense categories', 'Students',
   ].map((tab) => [tab, initial[tab] || []]));
   return {
     tables,
@@ -1345,4 +1345,52 @@ test('a Permit expense is in the Insurance / tax group and, with a valid-until d
   await service.saveExpense({ bus_no: '01', report_date: '2026-11-21', category: 'Permit', amount: 2500, valid_until: '2031-11-21', doc_number: 'P-77' });
   assert.deepEqual(storage.tables['Bus documents'].map((x) => [x.doc_type, x.valid_until, x.doc_number]), [['Permit', '2031-11-21', 'P-77']]);
   assert.equal((await service.getBus('01')).facts.permit_until, '2031-11-21');
+});
+
+test('students: added one by one or in bulk, placed on a bus and a timetable stop, listed by bus, edited and removed', async () => {
+  const storage = memoryStorage({ Buses: [{ bus_no: '01', active: true, status: 'On route' }, { bus_no: '02', active: true, status: 'On route' }, { bus_no: '11', active: true, school_trips: false, status: 'On route' }] });
+  const service = createService(storage, { today: () => '2026-12-01', user: 'test' });
+  await service.loadTimetable('01', [{ stops: [{ stop: 'Valaiyur', pickup_time: '07:00', drop_time: '16:00', students: 5 }, { stop: 'Kurur', pickup_time: '07:10', drop_time: '15:50', students: 3 }] }]);
+  // the one-time import: one on a bus and stop, one on a bus only, one not on a bus yet; a repeat and a nameless row are skipped
+  const r = await service.addStudents([
+    { name: 'AADHARSH.M', admission_no: 'MS4005', class_sec: 'I - A', village: 'Kurur', bus_no: '01', stop: 'kurur' },
+    { name: 'BHAVADHARANI.K', admission_no: 'MS3959', class_sec: 'I - A', village: 'Valaiyur', bus_no: '01' },
+    { name: 'AATHIRA.D', admission_no: 'MS3940', class_sec: 'II - B', village: 'Nattarmangalam' },
+    { name: 'AADHARSH.M', admission_no: 'ms4005' },
+    { name: '', admission_no: 'MS1' },
+  ]);
+  assert.deepEqual([r.added, r.on_a_bus, r.not_on_a_bus, r.skipped.map((x) => x.reason)], [3, 2, 1, ['already there', 'Enter the name of the student.']]);
+  const all = await service.getStudents();
+  assert.equal(all.students.length, 3);
+  assert.equal(all.unassigned, 1);
+  assert.deepEqual(all.buses.map((b) => [b.bus_no, b.count, b.stops]), [['01', 2, ['Valaiyur', 'Kurur']], ['02', 0, []]]); // a vehicle with no school trips is not listed
+  assert.equal(all.students.find((s) => s.admission_no === 'MS4005').stop, 'Kurur'); // the stop takes the timetable's spelling
+  assert.deepEqual((await service.getStudents('01')).students.map((s) => s.admission_no).sort(), ['MS3959', 'MS4005']); // one bus only
+  // the office puts the student who was not on a bus onto a bus and stop
+  const id = all.students.find((s) => s.admission_no === 'MS3940').student_id;
+  await assert.rejects(service.updateStudent(id, { bus_no: '01', stop: 'Nowhere' }), /not a stop of Bus 01/);
+  await assert.rejects(service.updateStudent(id, { bus_no: '09' }), /not active or does not exist/);
+  await assert.rejects(service.updateStudent(id, { stop: 'Kurur' }), /Choose a bus/);
+  const moved = await service.updateStudent(id, { bus_no: '01', stop: 'Valaiyur' });
+  assert.deepEqual([moved.bus_no, moved.stop, moved.changed], ['01', 'Valaiyur', true]);
+  assert.equal((await service.getStudents()).unassigned, 0);
+  // moving to another bus clears the old stop; no change writes nothing
+  assert.equal((await service.updateStudent(id, { bus_no: '02' })).stop, '');
+  assert.equal((await service.updateStudent(id, { bus_no: '02' })).changed, false);
+  // a village at a time: everyone from it who is not on a bus goes onto one bus and stop
+  await service.addStudents([{ name: 'Ravi', admission_no: 'V1', village: 'Nattar-Mangalam' }, { name: 'Gopi', admission_no: 'V2', village: 'nattarmangalam' }, { name: 'Sita', admission_no: 'V3', village: 'Other' }]);
+  await assert.rejects(service.assignVillage({ village: 'Nattarmangalam', bus_no: '01', stop: 'Nowhere' }), /not a stop/);
+  await assert.rejects(service.assignVillage({ village: 'Nowhere' , bus_no: '01' }), /no students from/);
+  const bulk = await service.assignVillage({ village: 'Nattarmangalam', bus_no: '01', stop: 'Kurur' });
+  assert.deepEqual([bulk.assigned, bulk.bus_no, bulk.stop], [2, '01', 'Kurur']);
+  assert.deepEqual((await service.getStudents()).students.filter((s) => ['V1', 'V2'].includes(s.admission_no)).map((s) => s.bus_no), ['01', '01']);
+  assert.equal((await service.getStudents()).unassigned, 1); // Sita is still waiting
+  // one by one: admission numbers are unique, any case
+  await assert.rejects(service.addStudent({ name: 'Another', admission_no: 'MS3940' }), /already belongs to AATHIRA.D/);
+  const one = await service.addStudent({ name: 'New Student', admission_no: 'MS9', class_sec: 'III - A', bus_no: '01', stop: 'Kurur' });
+  assert.equal((await service.getStudents('01')).students.length, 5);
+  await service.removeStudent(one.student_id);
+  assert.equal((await service.getStudents()).students.length, 6);
+  await assert.rejects(service.removeStudent(one.student_id), /not found/);
+  assert.ok(storage.tables['Change log'].some((x) => x.tab === 'Students' && x.field === 'bus_no' && x.new_value === '01'));
 });

@@ -11,6 +11,7 @@ import multer from 'multer';
 import { createPostgresStorage } from './src/storage/postgres.js';
 import { createService } from './src/service.js';
 import { createLive } from './src/live.js';
+import { createAttendance } from './src/attendance.js';
 import { createAccounts } from './src/accounts.js';
 import { contentTypeFor, isSafeLink } from './src/storage/files.js';
 import { createBillReader, UserError } from './src/ai.js';
@@ -249,6 +250,7 @@ app.use(async (req, res, next) => {
     }
     // every request gets a service that can only see its own organisation's data
     req.service = createService(storage.forSchool(req.user.school_id), { readBill, user: req.user.identifier });
+    req.attendance = createAttendance(storage.forSchool(req.user.school_id), { user: req.user.identifier }); // who was on a bus on a trip
     req.live = createLive(storage.forSchool(req.user.school_id), { user: req.user.identifier }); // the driver's phone app: trips, stops reached, bus positions
     return next();
   } catch (err) {
@@ -407,6 +409,21 @@ app.get('/api/runs/:runId/trail', wrap((req) => req.live.getTrail(req.params.run
 app.delete('/api/fuel/:fuelId', wrap((req) => req.service.removeFuel(req.params.fuelId)));
 app.post('/api/diesel-prices', wrap((req) => req.service.addDieselPrice(req.body || {})));
 app.delete('/api/diesel-prices/:date', wrap((req) => req.service.removeDieselPrice(req.params.date)));
+// ---------- Students (the attendance page): management and admin staff see, add and edit; a driver sees only the students of their own bus; only management removes
+app.get('/api/students', wrap((req) => {
+  if (isDriver(req)) {
+    if (!req.user.bus_no) throw new UserError('Your account is not linked to a bus.', 403);
+    return req.service.getStudents(req.user.bus_no);
+  }
+  return req.service.getStudents(String(req.query.bus_no || ''));
+}));
+// ---------- Attendance: who was on a bus on a trip (management, admin staff and staff in charge mark it)
+app.get('/api/attendance', wrap((req) => req.attendance.getAttendance({ bus_no: req.query.bus_no, date: req.query.date, session: req.query.session })));
+app.put('/api/attendance', wrap((req) => req.attendance.saveAttendance(req.body || {})));
+app.post('/api/students/assign', wrap((req) => req.service.assignVillage(req.body || {})));
+app.post('/api/students', wrap((req) => req.service.addStudent(req.body || {})));
+app.put('/api/students/:studentId', wrap((req) => req.service.updateStudent(req.params.studentId, req.body || {})));
+app.delete('/api/students/:studentId', wrap((req) => req.service.removeStudent(req.params.studentId)));
 app.get('/api/buses/:busNo/timetable', wrap((req) => req.service.getTimetable(req.params.busNo)));
 app.post('/api/buses/:busNo/stops', wrap((req) => req.service.addStop(req.params.busNo, req.body || {})));
 app.put('/api/buses/:busNo/trips/:tripNo/km', wrap((req) => req.service.setTripKm(req.params.busNo, req.params.tripNo, req.body || {})));

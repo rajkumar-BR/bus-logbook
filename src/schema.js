@@ -80,6 +80,12 @@ export const TABS = {
     ['school_id', 'text'], ['category_id', 'text'], ['bus_no', 'text'], ['name', 'text'], ['kind', 'text'],
     ['record_status', 'text'], ['entered_by', 'text'], ['entered_at', 'datetime'],
   ],
+  // Who rides which bus. bus_no is blank until the office assigns the student; stop is one of that bus's timetable stops.
+  Students: [
+    ['school_id', 'text'], ['student_id', 'text'], ['name', 'text'], ['admission_no', 'text'], ['class_sec', 'text'],
+    ['village', 'text'], ['bus_no', 'text'], ['stop', 'text'],
+    ['record_status', 'text'], ['entered_by', 'text'], ['entered_at', 'datetime'],
+  ],
   'Fuel records': [
     ['school_id', 'text'], ['fuel_id', 'text'], ['bus_no', 'text'], ['record_type', 'text'], ['full_tank', 'bool'], ['fuel_date', 'date'],
     ['litres', 'number'], ['odometer_km', 'number'], ['bill_no', 'text'], ['price_per_litre', 'number'], ['amount', 'number'], ['station', 'text'],
@@ -191,6 +197,9 @@ export const DEFAULT_SETTINGS = [
 
 // Tables for the driver's phone app. They are read and written one query at a time (storage.live), not loaded with every
 // transaction, because bus positions come in every few seconds. Times here are UTC ISO strings like 2026-12-02T03:45:10Z.
+// extra indexes (besides school_id) for the tables that grow every day: a page asks for one bus on one date
+export const EXTRA_INDEXES = { Attendance: ['school_id', 'att_date', 'bus_no'] };
+
 export const LIVE_TABS = {
   // one trip driven by a driver: kept for good
   'Trip runs': [
@@ -203,6 +212,11 @@ export const LIVE_TABS = {
     ['stop_id', 'text'], ['stop', 'text'], ['stop_order', 'number'], ['planned_time', 'text'],
     ['arrived_at', 'datetime'], ['left_at', 'datetime'], ['arrived_source', 'text'], ['left_source', 'text'],
     ['latitude', 'number'], ['longitude', 'number'], ['accuracy_m', 'number'], ['recorded_by', 'text'],
+  ],
+  // who was on the bus on a trip (morning or evening) of a day: one row per student marked present, kept for good
+  Attendance: [
+    ['school_id', 'text'], ['attendance_id', 'text'], ['student_id', 'text'], ['bus_no', 'text'], ['att_date', 'date'], ['session', 'text'],
+    ['marked_by', 'text'], ['marked_at', 'datetime'], ['status', 'text'],
   ],
   // where the bus was: removed after POSITION_DAYS days
   'Bus positions': [

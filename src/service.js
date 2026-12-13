@@ -1765,6 +1765,144 @@ export function createService(storage, { readBill = null, today = localToday, us
     });
   }
 
+  // ---------- Students: who rides which bus (the roster the attendance page shows). A student with no bus yet is "not on a bus".
+
+  const publicStudent = (r) => ({ student_id: r.student_id, name: r.name, admission_no: r.admission_no, class_sec: r.class_sec, village: r.village || '', bus_no: r.bus_no || '', stop: r.stop || '' });
+  const liveStudents = (rows) => rows.filter((r) => r.student_id && r.record_status !== 'Removed');
+  // a bus's stop names in route order (a stop used by two trips is listed once)
+  const stopNamesOf = (stopRows, busNo) => {
+    const seen = new Set();
+    return liveStops(stopRows, busNo)
+      .sort((a, b) => (tripOf(a) - tripOf(b)) || ((Number(a.stop_order) || 0) - (Number(b.stop_order) || 0)))
+      .map((s) => s.stop).filter((n) => { const k = n.toLowerCase(); if (seen.has(k)) return false; seen.add(k); return true; });
+  };
+
+  // The roster: every student, the buses with their stops (in route order), and how many students are not on a bus.
+  // busNo limits it to one bus (a driver gets only their own).
+  async function getStudents(busNo = '') {
+    const [studentRows, stopRows, busRows] = await Promise.all([storage.read('Students'), storage.read('Bus stops'), storage.read('Buses')]);
+    const all = liveStudents(studentRows).map(publicStudent);
+    const buses = busRows.filter((b) => b.bus_no && b.active !== false && b.school_trips !== false && (!busNo || b.bus_no === String(busNo)));
+    const students = busNo ? all.filter((s) => s.bus_no === String(busNo)) : all;
+    return {
+      students,
+      buses: buses.map((b) => ({ bus_no: b.bus_no, make_model: b.make_model || '', stops: stopNamesOf(stopRows, b.bus_no), count: all.filter((s) => s.bus_no === b.bus_no).length })),
+      unassigned: busNo ? 0 : all.filter((s) => !s.bus_no).length,
+    };
+  }
+
+  const text = (v, max) => String(v ?? '').trim().replace(/\s+/g, ' ').slice(0, max);
+  // Checks a bus and stop against the timetable: the bus must be active and the stop one of its stops (case ignored).
+  function placement(tx, busIn, stopIn) {
+    const bus_no = text(busIn, 10);
+    const stop = text(stopIn, 80);
+    if (!bus_no) { if (stop) throw new UserError('Choose a bus before choosing a stop.'); return { bus_no: '', stop: '' }; }
+    const bus = tx.read('Buses').find((b) => b.bus_no === bus_no && b.active !== false);
+    if (!bus) throw new UserError(`Bus ${bus_no} is not active or does not exist.`);
+    if (!stop) return { bus_no, stop: '' };
+    const known = stopNamesOf(tx.read('Bus stops'), bus_no).find((n) => n.toLowerCase() === stop.toLowerCase());
+    if (!known) throw new UserError(`"${stop}" is not a stop of Bus ${bus_no}. Add it on the Timetable page first.`);
+    return { bus_no, stop: known };
+  }
+  const studentFields = (input) => {
+    const name = text(input.name, 80);
+    const admission_no = text(input.admission_no, 20);
+    if (name.length < 2) throw new UserError('Enter the name of the student.');
+    if (!admission_no) throw new UserError('Enter the admission number.');
+    return { name, admission_no, class_sec: text(input.class_sec, 20), village: text(input.village, 60) };
+  };
+
+  async function addStudent(input = {}) {
+    const f = studentFields(input);
+    const now = localNow();
+    return storage.transact((tx) => {
+      const taken = liveStudents(tx.read('Students')).find((s) => s.admission_no.toLowerCase() === f.admission_no.toLowerCase());
+      if (taken) throw new UserError(`Admission number ${f.admission_no} already belongs to ${taken.name}.`);
+      const place = placement(tx, input.bus_no, input.stop);
+      const student_id = `ST-${randomUUID().slice(0, 8)}`;
+      tx.append('Students', [{ student_id, ...f, ...place, record_status: 'Active', entered_by: user, entered_at: now }]);
+      tx.append('Change log', [{ timestamp: now, user, action: 'Added', tab: 'Students', record_id: f.admission_no, field: '', old_value: '', new_value: `${f.name}${place.bus_no ? `, Bus ${place.bus_no}` : ', no bus yet'}` }]);
+      return publicStudent({ student_id, ...f, ...place });
+    });
+  }
+
+  async function updateStudent(studentId, input = {}) {
+    const now = localNow();
+    return storage.transact((tx) => {
+      const cur = liveStudents(tx.read('Students')).find((s) => s.student_id === studentId);
+      if (!cur) throw new UserError('That student was not found.', 404);
+      const f = studentFields({ name: 'name' in input ? input.name : cur.name, admission_no: 'admission_no' in input ? input.admission_no : cur.admission_no, class_sec: 'class_sec' in input ? input.class_sec : cur.class_sec, village: 'village' in input ? input.village : cur.village });
+      const clash = liveStudents(tx.read('Students')).find((s) => s.student_id !== studentId && s.admission_no.toLowerCase() === f.admission_no.toLowerCase());
+      if (clash) throw new UserError(`Admission number ${f.admission_no} already belongs to ${clash.name}.`);
+      // changing the bus without naming a stop clears the stop (it belonged to the old bus)
+      const busIn = 'bus_no' in input ? input.bus_no : cur.bus_no;
+      const stopIn = 'stop' in input ? input.stop : (text(busIn, 10) === cur.bus_no ? cur.stop : '');
+      const place = placement(tx, busIn, stopIn);
+      const next = { ...f, ...place };
+      const changed = Object.keys(next).filter((k) => String(cur[k] ?? '') !== String(next[k] ?? ''));
+      if (changed.length) {
+        tx.update('Students', (r) => r.student_id === studentId, next);
+        for (const k of changed) tx.append('Change log', [{ timestamp: now, user, action: 'Edited', tab: 'Students', record_id: cur.admission_no, field: k, old_value: String(cur[k] ?? ''), new_value: String(next[k] ?? '') }]);
+      }
+      return { ...publicStudent({ ...cur, ...next }), changed: changed.length > 0 };
+    });
+  }
+
+  async function removeStudent(studentId) {
+    const now = localNow();
+    return storage.transact((tx) => {
+      const cur = liveStudents(tx.read('Students')).find((s) => s.student_id === studentId);
+      if (!cur) throw new UserError('That student was not found.', 404);
+      tx.update('Students', (r) => r.student_id === studentId, { record_status: 'Removed' });
+      tx.append('Change log', [{ timestamp: now, user, action: 'Removed', tab: 'Students', record_id: cur.admission_no, field: '', old_value: `${cur.name}${cur.bus_no ? `, Bus ${cur.bus_no}` : ''}`, new_value: '' }]);
+      return { removed: 1 };
+    });
+  }
+
+  // Puts every student who is not yet on a bus and whose village is `village` on one bus and stop: the office does a village at a time.
+  async function assignVillage(input = {}) {
+    const key = (v) => text(v, 60).toLowerCase().replace(/[^a-z0-9]/g, '');
+    const village = text(input.village, 60);
+    if (!key(village)) throw new UserError('Choose the village.');
+    const now = localNow();
+    return storage.transact((tx) => {
+      const place = placement(tx, input.bus_no, input.stop);
+      if (!place.bus_no) throw new UserError('Choose the bus.');
+      const hit = liveStudents(tx.read('Students')).filter((s) => !s.bus_no && key(s.village) === key(village));
+      if (!hit.length) throw new UserError(`There are no students from ${village} waiting for a bus.`, 404);
+      const ids = new Set(hit.map((s) => s.student_id));
+      tx.update('Students', (r) => ids.has(r.student_id), place);
+      tx.append('Change log', [{ timestamp: now, user, action: 'Edited', tab: 'Students', record_id: village, field: 'bus_no', old_value: '', new_value: `${hit.length} students from ${village} put on Bus ${place.bus_no}${place.stop ? `, ${place.stop}` : ''}` }]);
+      return { assigned: hit.length, bus_no: place.bus_no, stop: place.stop };
+    });
+  }
+
+  // A whole list at once (the one-time import). Rows with no name or admission number, or an admission number already there, are skipped and reported.
+  async function addStudents(list = []) {
+    if (!Array.isArray(list) || !list.length) throw new UserError('There are no students to add.');
+    const now = localNow();
+    return storage.transact((tx) => {
+      const have = new Set(liveStudents(tx.read('Students')).map((s) => s.admission_no.toLowerCase()));
+      const added = [];
+      const skipped = [];
+      const placed = new Map(); // one check per bus and stop
+      for (const [i, input] of list.entries()) {
+        let f;
+        try { f = studentFields(input); } catch (err) { skipped.push({ row: i + 1, reason: err.message }); continue; }
+        if (have.has(f.admission_no.toLowerCase())) { skipped.push({ row: i + 1, admission_no: f.admission_no, reason: 'already there' }); continue; }
+        const key = `${input.bus_no || ''}|${input.stop || ''}`;
+        if (!placed.has(key)) placed.set(key, placement(tx, input.bus_no, input.stop));
+        have.add(f.admission_no.toLowerCase());
+        added.push({ student_id: `ST-${randomUUID().slice(0, 8)}`, ...f, ...placed.get(key), record_status: 'Active', entered_by: user, entered_at: now });
+      }
+      if (added.length) {
+        tx.append('Students', added);
+        tx.append('Change log', [{ timestamp: now, user, action: 'Added', tab: 'Students', record_id: 'import', field: '', old_value: '', new_value: `${added.length} students (${added.filter((s) => s.bus_no).length} on a bus, ${added.filter((s) => !s.bus_no).length} not yet)` }]);
+      }
+      return { added: added.length, on_a_bus: added.filter((s) => s.bus_no).length, not_on_a_bus: added.filter((s) => !s.bus_no).length, skipped };
+    });
+  }
+
   // ---------- Timetable: a bus's trips, each with its stops (pickup time, drop time, students) and its morning and evening km
 
   const TIME_OF_DAY = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -2194,5 +2332,5 @@ export function createService(storage, { readBill = null, today = localToday, us
     return I.buildTemplate({ kinds: lists.entry_kinds, systems: lists.systems });
   }
 
-  return { getLists, getFleet, getBus, getBusBasic, getEntry, getRepeats, getDailyReport, getMonthlyExpenses, getExpenseDetail, getFees, addFee, updateFee, removeFee, listOutpasses, addOutpass, updateOutpass, returnOutpass, removeOutpass, getFuel, getFuelReport, addFuel, updateFuel, removeFuel, addDieselPrice, removeDieselPrice, getTimetable, loadTimetable, addStop, updateStop, updateStopLocation, removeStop, setTripKm, removeTrip, saveDailyReport, saveExpense, addExpenseCategory, setTripTimes, updateTrip, getTyres, addTyres, moveTyres, returnRetread, updateTyreCosts, getTripPlans, checkRepeat, readBillFields, addBusDocument, removeBusDocument, saveEntry, voidEntry, addBus, updateBus, listBuses, getChangeLog, importWorkbook, importTemplate };
+  return { getLists, getFleet, getBus, getBusBasic, getEntry, getRepeats, getDailyReport, getMonthlyExpenses, getExpenseDetail, getFees, addFee, updateFee, removeFee, listOutpasses, addOutpass, updateOutpass, returnOutpass, removeOutpass, getFuel, getFuelReport, addFuel, updateFuel, removeFuel, addDieselPrice, removeDieselPrice, getStudents, addStudent, updateStudent, removeStudent, addStudents, assignVillage, getTimetable, loadTimetable, addStop, updateStop, updateStopLocation, removeStop, setTripKm, removeTrip, saveDailyReport, saveExpense, addExpenseCategory, setTripTimes, updateTrip, getTyres, addTyres, moveTyres, returnRetread, updateTyreCosts, getTripPlans, checkRepeat, readBillFields, addBusDocument, removeBusDocument, saveEntry, voidEntry, addBus, updateBus, listBuses, getChangeLog, importWorkbook, importTemplate };
 }
