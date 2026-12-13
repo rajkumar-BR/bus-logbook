@@ -1774,7 +1774,7 @@ export function createService(storage, { readBill = null, today = localToday, us
     const seen = new Set();
     return liveStops(stopRows, busNo)
       .sort((a, b) => (tripOf(a) - tripOf(b)) || ((Number(a.stop_order) || 0) - (Number(b.stop_order) || 0)))
-      .map((s) => s.stop).filter((n) => { const k = n.toLowerCase(); if (seen.has(k)) return false; seen.add(k); return true; });
+      .map((s) => s.stop).filter((n) => { const k = n.toLowerCase(); if (k === 'school' || seen.has(k)) return false; seen.add(k); return true; });
   };
 
   // The roster: every student, the buses with their stops (in route order), and how many students are not on a bus.
