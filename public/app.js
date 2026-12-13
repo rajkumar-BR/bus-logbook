@@ -2263,8 +2263,8 @@ async function viewBuses() {
   main.innerHTML = `
     <div class="topbar"><div><h1>Buses</h1><p class="sub">The fleet the office tracks · service is due every 10,000 km or 90 days unless set per bus</p></div></div>
     ${buses.length ? `<div class="panel" style="margin-bottom:18px"><div class="tbl-wrap"><table>
-      <thead><tr><th>Bus</th><th>Route</th><th>Make / model</th><th>Registration</th><th>Year</th><th>Driver</th><th>Cleaner</th><th>In-charge</th><th>FC</th><th>Insurance</th><th>Tax</th><th>Last service</th><th>Next service</th><th>Status</th></tr></thead>
-      <tbody>${buses.map((b) => `<tr data-go="#bus/${encodeURIComponent(b.bus_no)}"><td><span class="busno">${esc(b.bus_no)}</span></td><td>${esc(b.route || '—')}</td><td>${esc(b.make_model || '—')}</td><td class="mono">${esc(b.reg_no || '—')}</td><td>${esc(b.year || '—')}</td><td>${esc(b.driver_name || '—')}</td><td>${esc(b.cleaner_name || '—')}</td><td>${esc(b.incharge_name || '—')}</td><td>${docCell(b.fc_until)}</td><td>${docCell(b.insurance_until)}</td><td>${docCell(b.tax_until)}</td><td>${b.active === false ? '—' : fullDate(b.last_service)}</td><td>${b.active === false ? '<span class="hint">—</span>' : serviceCell(b.service, b.status)}</td><td>${b.active === false ? '<span class="hint">Retired</span>' : pill(b.status || 'On route')}</td></tr>`).join('')}</tbody>
+      <thead><tr><th>Bus</th><th>Route</th><th>Make / model</th><th>Registration</th><th>Year</th><th>Driver</th><th>In-charge</th><th>FC</th><th>Insurance</th><th>Tax</th><th>Last service</th><th>Next service</th><th>Status</th></tr></thead>
+      <tbody>${buses.map((b) => `<tr data-go="#bus/${encodeURIComponent(b.bus_no)}"><td><span class="busno">${esc(b.bus_no)}</span></td><td>${esc(b.route || '—')}</td><td>${esc(b.make_model || '—')}</td><td class="mono">${esc(b.reg_no || '—')}</td><td>${esc(b.year || '—')}</td><td>${esc(b.driver_name || '—')}</td><td>${esc(b.incharge_name || '—')}</td><td>${docCell(b.fc_until)}</td><td>${docCell(b.insurance_until)}</td><td>${docCell(b.tax_until)}</td><td>${b.active === false ? '—' : fullDate(b.last_service)}</td><td>${b.active === false ? '<span class="hint">—</span>' : serviceCell(b.service, b.status)}</td><td>${b.active === false ? '<span class="hint">Retired</span>' : pill(b.status || 'On route')}</td></tr>`).join('')}</tbody>
     </table></div></div>` : ''}
     <form class="panel" id="busform" novalidate>
       <div class="panel-h"><h2>Add a bus</h2></div>
@@ -2277,7 +2277,6 @@ async function viewBuses() {
         <div class="field"><label for="b-year">Year</label><input id="b-year" inputmode="numeric" placeholder="2018"></div>
         <div class="field"><label for="b-seats">Seats</label><input id="b-seats" inputmode="numeric" placeholder="40"></div>
         <div class="field"><label for="b-driver">Driver</label><input id="b-driver"></div>
-        <div class="field"><label for="b-cleaner">Cleaner</label><input id="b-cleaner"></div>
         <div class="field"><label for="b-incharge">Bus in-charge</label><input id="b-incharge"></div>
         <div class="field"><label for="b-km">Service every (km)</label><input id="b-km" inputmode="numeric" placeholder="10000"></div>
         <div class="btns"><button class="btn" type="submit">Add bus</button></div>
@@ -2286,7 +2285,7 @@ async function viewBuses() {
     <p class="ann">To change a bus (driver, cleaner, in-charge, registration, route, or retiring it), open the bus and choose <b>Edit bus</b>. Every change is recorded in the change log.</p>`;
   $('#busform').addEventListener('submit', async (ev) => {
     ev.preventDefault();
-    const body = { bus_no: $('#b-no').value.trim(), route_name: $('#b-route').value, make_model: $('#b-model').value, reg_no: $('#b-reg').value, year: $('#b-year').value, seats: $('#b-seats').value, driver_name: $('#b-driver').value, cleaner_name: $('#b-cleaner').value, incharge_name: $('#b-incharge').value, service_every_km: $('#b-km').value };
+    const body = { bus_no: $('#b-no').value.trim(), route_name: $('#b-route').value, make_model: $('#b-model').value, reg_no: $('#b-reg').value, year: $('#b-year').value, seats: $('#b-seats').value, driver_name: $('#b-driver').value, incharge_name: $('#b-incharge').value, service_every_km: $('#b-km').value };
     try {
       const r = await postJSON('/api/buses', body);
       toast(`Added Bus ${r.bus_no}.`);
