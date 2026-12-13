@@ -182,10 +182,9 @@ export function createService(storage, { readBill = null, today = localToday, us
     const t = today();
     const year = t.slice(0, 4);
     // a tyre change is a tyre taken off the bus for repair, retreading or scrap (moving it to another wheel is not one)
-    const fitments = await storage.read('Tyre fitments');
+    const [fitments, stopRows] = await (storage.readMany ? storage.readMany(['Tyre fitments', 'Bus stops']) : Promise.all([storage.read('Tyre fitments'), storage.read('Bus stops')]));
     const tyreChanges = (busNo) => fitments.filter((f) => f.bus_no === busNo && f.removed_date && f.removed_to && f.removed_to !== 'Position changed').length;
     // the students a bus carries: the total of its timetable's stops
-    const stopRows = await storage.read('Bus stops');
     const studentsOf = (busNo) => liveStops(stopRows, busNo).reduce((a, s) => a + (Number(s.students) || 0), 0);
     // this year's spending on each bus: fuel (diesel), driver (driver and cleaner salary and beta); the rest is the bus expense
     const fuelOf = {};
@@ -1454,10 +1453,10 @@ export function createService(storage, { readBill = null, today = localToday, us
   }
 
   async function getFuel(busNo) {
-    const bus = (await storage.read('Buses')).find((b) => b.bus_no === String(busNo) && b.active !== false);
+    const [busRows, fuelRows, items, priceRows] = await (storage.readMany ? storage.readMany(['Buses', 'Fuel records', 'Expense items', 'Diesel prices']) : Promise.all(['Buses', 'Fuel records', 'Expense items', 'Diesel prices'].map((t) => storage.read(t))));
+    const bus = busRows.find((b) => b.bus_no === String(busNo) && b.active !== false);
     if (!bus) throw new UserError(`Bus ${busNo} is not active or does not exist.`, 404);
-    const live = (await storage.read('Fuel records')).filter((r) => r.fuel_id && r.bus_no === bus.bus_no && r.record_status !== 'Removed');
-    const items = await storage.read('Expense items');
+    const live = fuelRows.filter((r) => r.fuel_id && r.bus_no === bus.bus_no && r.record_status !== 'Removed');
     const ordered = withMileage(live);
     const verified = ordered.filter((r) => r.mileage);
     const estimated = ordered.filter((r) => !r.mileage && r.est_mileage);
@@ -1478,7 +1477,7 @@ export function createService(storage, { readBill = null, today = localToday, us
         estimated: !useVerified && estimated.length > 0, // true when the figures come from readings that are not both full tanks
         intervals: intervals.length,
       },
-      prices: livePrices(await storage.read('Diesel prices')).map((p) => ({ effective_from: p.effective_from, price_per_litre: Number(p.price_per_litre) })),
+      prices: livePrices(priceRows).map((p) => ({ effective_from: p.effective_from, price_per_litre: Number(p.price_per_litre) })),
       today: today(),
     };
   }
@@ -1780,7 +1779,7 @@ export function createService(storage, { readBill = null, today = localToday, us
   // The roster: every student, the buses with their stops (in route order), and how many students are not on a bus.
   // busNo limits it to one bus (a driver gets only their own).
   async function getStudents(busNo = '') {
-    const [studentRows, stopRows, busRows] = await Promise.all([storage.read('Students'), storage.read('Bus stops'), storage.read('Buses')]);
+    const [studentRows, stopRows, busRows] = await (storage.readMany ? storage.readMany(['Students', 'Bus stops', 'Buses']) : Promise.all(['Students', 'Bus stops', 'Buses'].map((t) => storage.read(t)))); // one round trip
     const all = liveStudents(studentRows).map(publicStudent);
     const buses = busRows.filter((b) => b.bus_no && b.active !== false && b.school_trips !== false && (!busNo || b.bus_no === String(busNo)));
     const students = busNo ? all.filter((s) => s.bus_no === String(busNo)) : all;
@@ -1999,8 +1998,7 @@ export function createService(storage, { readBill = null, today = localToday, us
     const d = await load();
     const bus = activeBuses(d).find((b) => b.bus_no === String(busNo));
     if (!bus) throw new UserError(`Bus ${busNo} is not active or does not exist.`, 404);
-    const stopRows = await storage.read('Bus stops');
-    const tripRows = await storage.read('Bus trips');
+    const [stopRows, tripRows] = await (storage.readMany ? storage.readMany(['Bus stops', 'Bus trips']) : Promise.all([storage.read('Bus stops'), storage.read('Bus trips')]));
     const trips = tripNumbers(stopRows, tripRows, bus.bus_no).map((n) => {
       const row = liveTrips(tripRows, bus.bus_no).find((r) => Number(r.trip_number) === n) || {};
       const stops = stopsInTrip(stopRows, bus.bus_no, n).map(publicStop);

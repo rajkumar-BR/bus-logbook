@@ -131,3 +131,25 @@ test('postgres: a table is read and written in one query each, and thousands of 
     assert.equal((await storage.readMany(['Entries']))[0].length, 7000); // a single table too
   } finally { await storage.drop(); }
 });
+
+test('postgres: a save is two round trips (read, then all writes and the commit), and awkward text is stored as typed', opts, async () => {
+  const storage = await freshStorage();
+  try {
+    const awkward = `O'Brien \\ "quoted" ; DROP TABLE buses; -- ünï 日本 $1 \n second line`;
+    await storage.transact((tx) => tx.append('Buses', [{ bus_no: '08', driver_name: awkward, year: 2020, active: true }, { bus_no: '09', active: false }]));
+    let back = await storage.read('Buses');
+    assert.equal(back[0].driver_name, awkward);
+    assert.deepEqual([back[0].year, back[0].active, back[1].active, back[1].driver_name], [2020, true, false, '']);
+    // an update and an insert together, counted on the connection the save uses
+    const seen = [];
+    const connect = storage.pool.connect.bind(storage.pool);
+    storage.pool.connect = async (...a) => { const c = await connect(...a); if (!a.length && !c.counted) { c.counted = true; const q = c.query.bind(c); c.query = (...b) => { seen.push(String(b[0]).slice(0, 12)); return q(...b); }; } return c; };
+    await storage.transact((tx) => { tx.update('Buses', (r) => r.bus_no === '08', { driver_name: "Ravi's", year: '' }); tx.append('Buses', [{ bus_no: '10' }]); });
+    assert.equal(seen.length, 2);
+    back = await storage.read('Buses');
+    assert.deepEqual(back.map((b) => [b.bus_no, b.driver_name, b.year]), [['08', "Ravi's", ''], ['09', '', ''], ['10', '', '']]);
+    // a failing write rolls the whole save back
+    await assert.rejects(() => storage.transact((tx) => { tx.update('Buses', (r) => r.bus_no === '09', { driver_name: 'changed' }); tx.append('Buses', [{ bus_no: 'x\u0000y' }]); }));
+    assert.equal((await storage.read('Buses'))[1].driver_name, '');
+  } finally { await storage.drop(); }
+});

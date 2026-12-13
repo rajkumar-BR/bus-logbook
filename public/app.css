@@ -476,3 +476,9 @@ body:not(.is-manager):not(.is-staff):not(.is-incharge) .tt-loc{display:none!impo
 /* attendance: the Present tick column and the save bar */
 .att-tick{width:70px;text-align:center}.att-tick input{width:20px;height:20px}
 .att-bar{position:sticky;top:0;z-index:5;display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:10px 0;background:var(--bg,#f2f2ee)}
+
+/* attendance: students not on a bus yet are red */
+#att-waiting{border:1px solid var(--crit);border-left-width:4px}
+#att-waiting .panel-h h2{color:var(--crit)}
+#att-waiting .att-village th{background:var(--crit-soft);color:var(--crit)}
+#att-waiting tbody tr:not(.att-village){background:color-mix(in srgb,var(--crit-soft) 35%,transparent)}

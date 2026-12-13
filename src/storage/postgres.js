@@ -40,6 +40,9 @@ export function createPostgresStorage(env = process.env) {
   // poolers such as Supabase's refuse unknown startup options.
   const pool = new pg.Pool({
     connectionString: env.DATABASE_URL,
+    // keep a few connections open between requests: a new one to a faraway database costs several round trips (TCP, TLS, login)
+    idleTimeoutMillis: 5 * 60 * 1000,
+    keepAlive: true,
     ssl: String(env.DATABASE_SSL || '').toLowerCase() === 'require' ? { rejectUnauthorized: false } : undefined,
     options: schema === 'public' ? undefined : `-c search_path=${schema}`,
   });
@@ -136,12 +139,15 @@ export function createPostgresStorage(env = process.env) {
 
         const result = await fn(tx);
 
+        // every write and the commit go out as ONE query (two round trips for the whole save: the read above and this)
+        const script = [];
         for (const tab of Object.keys(TABS)) {
           const added = mem[tab].filter((row) => row[ROW_ID] === null);
-          if (added.length) await insertRows(client, tab, added); // one query for all the new rows of a table
-          for (const row of mem[tab]) if (row[ROW_ID] !== null && row[DIRTY]) await updateRow(client, tab, row);
+          if (added.length) script.push(...insertScript(client, tab, added));
+          for (const row of mem[tab]) if (row[ROW_ID] !== null && row[DIRTY]) script.push(updateScript(client, tab, row));
         }
-        await client.query('COMMIT');
+        script.push('COMMIT');
+        await client.query(script.join(';\n'));
         return result;
       } catch (err) {
         await client.query('ROLLBACK').catch(() => {});
@@ -252,30 +258,30 @@ function tracked(obj, id) {
   return obj;
 }
 
-// Many rows in one INSERT (in chunks, because a query can carry at most 65,535 values).
-async function insertRows(client, tab, rows) {
+// The writes of a save are sent as plain text in one query, so the values are written into the text with the driver's own
+// escaping (escapeLiteral); a number or true/false is written as itself, an empty value as NULL.
+const literal = (client, v) => {
+  const x = toDb(v);
+  if (x === null) return 'NULL';
+  if (typeof x === 'number') return Number.isFinite(x) ? String(x) : 'NULL';
+  if (typeof x === 'boolean') return x ? 'TRUE' : 'FALSE';
+  return client.escapeLiteral(String(x));
+};
+
+// Many rows in one INSERT per chunk of 500 rows.
+function insertScript(client, tab, rows) {
   const cols = columnsOf(tab);
-  const perChunk = Math.max(1, Math.floor(60000 / cols.length));
-  for (let i = 0; i < rows.length; i += perChunk) {
-    const chunk = rows.slice(i, i + perChunk);
-    const values = [];
-    const tuples = chunk.map((row) => `(${cols.map((c) => { values.push(toDb(row[c])); return `$${values.length}`; }).join(', ')})`);
-    await client.query(`INSERT INTO ${ident(tableName(tab))} (${cols.map(ident).join(', ')}) VALUES ${tuples.join(', ')}`, values);
+  const out = [];
+  for (let i = 0; i < rows.length; i += 500) {
+    const tuples = rows.slice(i, i + 500).map((row) => `(${cols.map((c) => literal(client, row[c])).join(', ')})`);
+    out.push(`INSERT INTO ${ident(tableName(tab))} (${cols.map(ident).join(', ')}) VALUES ${tuples.join(', ')}`);
   }
+  return out;
 }
 
-async function insertRow(client, tab, row) {
-  const cols = columnsOf(tab);
-  const values = cols.map((c) => toDb(row[c]));
-  const marks = cols.map((_, i) => `$${i + 1}`);
-  await client.query(`INSERT INTO ${ident(tableName(tab))} (${cols.map(ident).join(', ')}) VALUES (${marks.join(', ')})`, values);
-}
-
-async function updateRow(client, tab, row) {
-  const cols = columnsOf(tab);
-  const sets = cols.map((c, i) => `${ident(c)} = $${i + 1}`);
-  const values = cols.map((c) => toDb(row[c]));
-  await client.query(`UPDATE ${ident(tableName(tab))} SET ${sets.join(', ')} WHERE _id = $${cols.length + 1}`, [...values, row[ROW_ID]]);
+function updateScript(client, tab, row) {
+  const sets = columnsOf(tab).map((c) => `${ident(c)} = ${literal(client, row[c])}`);
+  return `UPDATE ${ident(tableName(tab))} SET ${sets.join(', ')} WHERE _id = ${Number(row[ROW_ID])}`;
 }
 
 // database row -> app row ('' for empty)
