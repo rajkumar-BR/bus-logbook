@@ -22,6 +22,22 @@ test('the mailer needs both settings, sends through the email service with the s
   assert.equal(calls[1].body.from, 'transportreminders@buslogbook.com');
 });
 
+test('a Gmail account made for the app works as the sender, with the school name and reply-to; the app password may be typed with spaces', async () => {
+  assert.equal(createMailer({ SMTP_USER: 'a@gmail.com' }), null); // both are needed
+  assert.throws(() => createMailer({ SMTP_USER: 'not an address', SMTP_PASS: 'x' }), /SMTP_USER/);
+  let config;
+  const mails = [];
+  const m = createMailer({ SMTP_USER: 'buslogbook.reminders@gmail.com', SMTP_PASS: 'abcd efgh ijkl mnop' }, null, (c) => { config = c; return { sendMail: async (x) => { mails.push(x); } }; });
+  assert.deepEqual([config.host, config.port, config.secure, config.auth.user, config.auth.pass], ['smtp.gmail.com', 465, true, 'buslogbook.reminders@gmail.com', 'abcdefghijklmnop']);
+  assert.equal(m.from, 'buslogbook.reminders@gmail.com');
+  await m.send({ to: 'x@y.org', subject: 'S', text: 'T', fromName: 'Little Flower School', replyTo: 'office@school.org' });
+  assert.deepEqual([mails[0].from, mails[0].replyTo], [{ name: 'Little Flower School', address: 'buslogbook.reminders@gmail.com' }, 'office@school.org']);
+  await m.send({ to: 'x@y.org', subject: 'S', text: 'T' });
+  assert.deepEqual([mails[1].from, mails[1].replyTo], ['buslogbook.reminders@gmail.com', undefined]);
+  // Resend wins when both are set
+  assert.equal(createMailer({ RESEND_API_KEY: 'k', MAIL_FROM: 'r@buslogbook.com', SMTP_USER: 'a@gmail.com', SMTP_PASS: 'x' }, async () => ({ ok: true, json: async () => ({}) })).from, 'r@buslogbook.com');
+});
+
 test('each school has its own reply-to address and sends under its own name; only the address is stored', opts, async () => {
   const storage = await freshStorage();
   try {

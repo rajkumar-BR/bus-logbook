@@ -39,7 +39,7 @@ const PAYMENT_URL = /^https:\/\//.test(process.env.PAYMENT_URL || '') ? process.
 const PAYMENT_NOTE = (process.env.PAYMENT_NOTE || '').trim();
 const SUPPORT_EMAIL = (process.env.SUPPORT_EMAIL || '').trim();
 const readBill = createBillReader(process.env.ANTHROPIC_API_KEY);
-// Renewal reminder emails (insurance, road tax, permit): one sender address for the whole app (RESEND_API_KEY and MAIL_FROM), each school's
+// Renewal reminder emails (insurance, road tax, permit): one sender address for the whole app (a Gmail account: SMTP_USER and SMTP_PASS; or Resend: RESEND_API_KEY and MAIL_FROM), each school's
 // name shown as the sender and its own reply-to address set on the Users page. REMINDER_KEY lets a daily scheduler start the check.
 const mailer = createMailer(process.env);
 const REMINDER_KEY = (process.env.REMINDER_KEY || '').trim();
@@ -551,7 +551,7 @@ app.listen(PORT, HOST, () => {
   console.log(`  Files:                   ${files}`);
   console.log(`  Signup:                  ${!SIGNUP_ENABLED ? 'closed' : SIGNUP_CODE ? 'needs a signup code' : 'open to anyone'}`);
   console.log(`  AI bill reading:         ${process.env.ANTHROPIC_API_KEY ? 'on' : 'off (add ANTHROPIC_API_KEY to .env)'}`);
-  console.log(`  Renewal reminders:       ${mailer ? `on, sent from ${mailer.from}` : 'off (add RESEND_API_KEY and MAIL_FROM)'}${REMINDER_KEY ? '' : '; add REMINDER_KEY so a daily scheduler can start the check'}`);
+  console.log(`  Renewal reminders:       ${mailer ? `on, sent from ${mailer.from}` : 'off (add SMTP_USER and SMTP_PASS, or RESEND_API_KEY and MAIL_FROM)'}${REMINDER_KEY ? '' : '; add REMINDER_KEY so a daily scheduler can start the check'}`);
   console.log('\n  Press Ctrl+C to stop.\n');
   // While the server is awake, also check once a day after 8 am (India time). Each reminder is sent once, so a restart does no harm.
   if (mailer) {

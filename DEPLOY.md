@@ -69,12 +69,14 @@ The app emails each management user who has an email address (Users page) when a
 
 All schools send from one sender address of the app, for example `transportreminders@yourdomain.com`. The email shows the school's name as the sender, and a reply goes to the address the school sets under **Reminder emails** on its Users page (optional). No mailbox or password is needed for any school.
 
-One-time setup:
+One-time setup, with either of these:
 
-1. Own a domain for the app (any registrar). In [Resend](https://resend.com) (free for about 100 emails a day) choose **Domains, Add domain**, and add the DNS records it shows at your registrar. Wait until it says Verified.
-2. In Resend create an **API key**.
-3. In Render add `RESEND_API_KEY` (that key), `MAIL_FROM` (the sender address on the verified domain, such as `transportreminders@yourdomain.com`) and `REMINDER_KEY` (a long random text).
-4. The free Render plan sleeps, so something must wake it once a day. In cron-job.org (free) add a job at about 8:00 India time: `POST https://<your-app>.onrender.com/api/reminders/run` with the header `Authorization: Bearer <REMINDER_KEY>`. It checks every school. Add `?dry=1` to the address to see what would be sent without sending.
-5. Management of each school can press **Send a test email** on the Users page.
+**A. A Gmail account made for the app (free, ready today).** Create a neutral account such as `buslogbook.reminders@gmail.com` (not one named after a school, and not a personal account). In Google Account, Security, turn on 2-Step Verification, then create an **App password** (search "App passwords"). In Render add `SMTP_USER` (the Gmail address) and `SMTP_PASS` (the 16-character app password, not the normal password). Gmail allows about 500 emails a day.
 
-To try it before you have a domain, Resend lets you send from `onboarding@resend.dev`, but only to the email address of your own Resend account.
+**B. Your own domain through Resend.** In [Resend](https://resend.com) (free for about 100 emails a day) add and verify your domain, create an API key, and in Render add `RESEND_API_KEY` and `MAIL_FROM` (an address on that domain, such as `transportreminders@yourdomain.com`). If both A and B are set, B is used. To try B before you have a domain, `MAIL_FROM=onboarding@resend.dev` delivers only to the address of your own Resend account.
+
+Then, for both:
+
+1. In Render add `REMINDER_KEY`: a long random text (`openssl rand -hex 24` makes one).
+2. The free Render plan sleeps, so something must wake it once a day. In cron-job.org (free) add a job at about 8:00 India time: `POST https://<your-app>.onrender.com/api/reminders/run` with the header `Authorization: Bearer <REMINDER_KEY>`. It checks every school. Add `?dry=1` to the address to see what would be sent without sending.
+3. Management of each school can press **Send a test email** on the Users page, and set the address replies go to.

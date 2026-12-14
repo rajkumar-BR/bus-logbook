@@ -69,7 +69,7 @@ export async function runReminders({ storage, accounts, mailer = null, today = i
     result.schools.push(entry);
     if (!items.length || dryRun) { if (dryRun) entry.items = items; continue; }
     if (!to.length) { entry.note = 'no management user has an email address'; continue; }
-    if (!mailer) { entry.note = 'the server has no email service set up (RESEND_API_KEY and MAIL_FROM)'; continue; }
+    if (!mailer) { entry.note = 'the server has no email sender set up (SMTP_USER and SMTP_PASS)'; continue; }
     const mail = emailFor(school.school_name || school.school_id, items);
     const sender = createEmailSettings(own, { mailer });
     try { for (const address of to) await sender.send({ to: address, ...mail }); } catch (err) { entry.note = `the email could not be sent: ${String(err.message || err).slice(0, 200)}`; log(`Reminder email for ${school.school_id} failed: ${entry.note}`); continue; } // the other schools still go out; this one is tried again at the next check
