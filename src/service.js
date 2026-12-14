@@ -1765,6 +1765,8 @@ export function createService(storage, { readBill = null, today = localToday, us
   }
 
   // ---------- Students: who rides which bus (the roster the attendance page shows). A student with no bus yet is "not on a bus".
+  // "Outbus" is a choice of its own for students who come by other public or private transport: it is kept in the bus_no column but is no bus.
+  const OUTBUS = 'Outbus';
 
   const publicStudent = (r) => ({ student_id: r.student_id, name: r.name, admission_no: r.admission_no, class_sec: r.class_sec, village: r.village || '', bus_no: r.bus_no || '', stop: r.stop || '' });
   const liveStudents = (rows) => rows.filter((r) => r.student_id && r.record_status !== 'Removed');
@@ -1787,6 +1789,7 @@ export function createService(storage, { readBill = null, today = localToday, us
       students,
       buses: buses.map((b) => ({ bus_no: b.bus_no, make_model: b.make_model || '', stops: stopNamesOf(stopRows, b.bus_no), count: all.filter((s) => s.bus_no === b.bus_no).length })),
       unassigned: busNo ? 0 : all.filter((s) => !s.bus_no).length,
+      outbus: busNo ? 0 : all.filter((s) => s.bus_no === OUTBUS).length,
     };
   }
 
@@ -1795,6 +1798,7 @@ export function createService(storage, { readBill = null, today = localToday, us
   function placement(tx, busIn, stopIn) {
     const bus_no = text(busIn, 10);
     const stop = text(stopIn, 80);
+    if (bus_no.toLowerCase() === OUTBUS.toLowerCase()) return { bus_no: OUTBUS, stop: '' }; // no stop: they do not use a school bus
     if (!bus_no) { if (stop) throw new UserError('Choose a bus before choosing a stop.'); return { bus_no: '', stop: '' }; }
     const bus = tx.read('Buses').find((b) => b.bus_no === bus_no && b.active !== false);
     if (!bus) throw new UserError(`Bus ${bus_no} is not active or does not exist.`);
@@ -1856,6 +1860,29 @@ export function createService(storage, { readBill = null, today = localToday, us
       tx.append('Change log', [{ timestamp: now, user, action: 'Removed', tab: 'Students', record_id: cur.admission_no, field: '', old_value: `${cur.name}${cur.bus_no ? `, Bus ${cur.bus_no}` : ''}`, new_value: '' }]);
       return { removed: 1 };
     });
+  }
+
+  // The students report: for each village, how many students there are, how many come by school bus, by outbus (their own transport),
+  // and how many have not been placed yet. Villages are matched ignoring capitals, spaces and dots.
+  async function getStudentReport() {
+    const rows = liveStudents(await storage.read('Students'));
+    const key = (v) => text(v, 60).toLowerCase().replace(/[^a-z0-9]/g, '');
+    const groups = new Map();
+    for (const s of rows) {
+      const k = key(s.village);
+      const g = groups.get(k) || { names: new Map(), total: 0, bus: 0, outbus: 0, pending: 0 };
+      const name = text(s.village, 60);
+      if (name) g.names.set(name, (g.names.get(name) || 0) + 1);
+      g.total++;
+      if (s.bus_no === OUTBUS) g.outbus++; else if (s.bus_no) g.bus++; else g.pending++;
+      groups.set(k, g);
+    }
+    const villages = [...groups.values()].map((g) => ({
+      village: [...g.names].sort((a, z) => z[1] - a[1] || a[0].localeCompare(z[0]))[0]?.[0] || '',
+      total: g.total, bus: g.bus, outbus: g.outbus, pending: g.pending,
+    })).sort((a, z) => (a.village === '') - (z.village === '') || z.total - a.total || a.village.localeCompare(z.village));
+    const sum = (f) => villages.reduce((n, v) => n + v[f], 0);
+    return { villages, totals: { villages: villages.filter((v) => v.village).length, total: sum('total'), bus: sum('bus'), outbus: sum('outbus'), pending: sum('pending') } };
   }
 
   // Puts every student who is not yet on a bus and whose village is `village` on one bus and stop: the office does a village at a time.
@@ -1920,6 +1947,8 @@ export function createService(storage, { readBill = null, today = localToday, us
       if (!Number.isInteger(students) || students < 0 || students > 500) throw new UserError('Students must be a whole number from 0 to 500.');
     }
     const fields = { stop, pickup_time: time(input.pickup_time, 'Pickup time'), drop_time: time(input.drop_time, 'Drop time'), students };
+    // the village the stop is in: only when the form sends it, so callers that do not know it leave it alone
+    if ('village' in input) fields.village = String(input.village ?? '').trim().replace(/\s+/g, ' ').slice(0, 80);
     // the stop's place on the map: only when the form sends it, so older callers leave it alone
     if ('latitude' in input || 'longitude' in input || 'radius_m' in input) {
       const num = (v, label, lo, hi) => {
@@ -1952,7 +1981,7 @@ export function createService(storage, { readBill = null, today = localToday, us
   // Trip numbers of a bus: those that have a km record or at least one stop.
   const tripNumbers = (stopRows, tripRows, busNo) => [...new Set([...liveTrips(tripRows, busNo).map((r) => Number(r.trip_number)), ...liveStops(stopRows, busNo).map(tripOf)])].sort((a, b) => a - b);
   const numOrBlank = (v) => (v === '' || v === null || v === undefined ? '' : Number(v));
-  const publicStop = (r) => ({ stop_id: r.stop_id, bus_no: r.bus_no, trip_number: tripOf(r), stop_order: Number(r.stop_order) || 0, stop: r.stop, pickup_time: r.pickup_time || '', drop_time: r.drop_time || '', students: r.students === '' || r.students === null || r.students === undefined ? '' : Number(r.students), latitude: numOrBlank(r.latitude), longitude: numOrBlank(r.longitude), radius_m: numOrBlank(r.radius_m) });
+  const publicStop = (r) => ({ stop_id: r.stop_id, bus_no: r.bus_no, trip_number: tripOf(r), stop_order: Number(r.stop_order) || 0, stop: r.stop, village: r.village || '', pickup_time: r.pickup_time || '', drop_time: r.drop_time || '', students: r.students === '' || r.students === null || r.students === undefined ? '' : Number(r.students), latitude: numOrBlank(r.latitude), longitude: numOrBlank(r.longitude), radius_m: numOrBlank(r.radius_m) });
   // Give stops the order 1, 2, 3... in the order of the ids given.
   const renumber = (tx, ids) => ids.forEach((id, i) => tx.update('Bus stops', (r) => r.stop_id === id && Number(r.stop_order) !== i + 1, { stop_order: i + 1 }));
   const position = (wanted, count) => {
@@ -2330,5 +2359,5 @@ export function createService(storage, { readBill = null, today = localToday, us
     return I.buildTemplate({ kinds: lists.entry_kinds, systems: lists.systems });
   }
 
-  return { getLists, getFleet, getBus, getBusBasic, getEntry, getRepeats, getDailyReport, getMonthlyExpenses, getExpenseDetail, getFees, addFee, updateFee, removeFee, listOutpasses, addOutpass, updateOutpass, returnOutpass, removeOutpass, getFuel, getFuelReport, addFuel, updateFuel, removeFuel, addDieselPrice, removeDieselPrice, getStudents, addStudent, updateStudent, removeStudent, addStudents, assignVillage, getTimetable, loadTimetable, addStop, updateStop, updateStopLocation, removeStop, setTripKm, removeTrip, saveDailyReport, saveExpense, addExpenseCategory, setTripTimes, updateTrip, getTyres, addTyres, moveTyres, returnRetread, updateTyreCosts, getTripPlans, checkRepeat, readBillFields, addBusDocument, removeBusDocument, saveEntry, voidEntry, addBus, updateBus, listBuses, getChangeLog, importWorkbook, importTemplate };
+  return { getLists, getFleet, getBus, getBusBasic, getEntry, getRepeats, getDailyReport, getMonthlyExpenses, getExpenseDetail, getFees, addFee, updateFee, removeFee, listOutpasses, addOutpass, updateOutpass, returnOutpass, removeOutpass, getFuel, getFuelReport, addFuel, updateFuel, removeFuel, addDieselPrice, removeDieselPrice, getStudents, getStudentReport, addStudent, updateStudent, removeStudent, addStudents, assignVillage, getTimetable, loadTimetable, addStop, updateStop, updateStopLocation, removeStop, setTripKm, removeTrip, saveDailyReport, saveExpense, addExpenseCategory, setTripTimes, updateTrip, getTyres, addTyres, moveTyres, returnRetread, updateTyreCosts, getTripPlans, checkRepeat, readBillFields, addBusDocument, removeBusDocument, saveEntry, voidEntry, addBus, updateBus, listBuses, getChangeLog, importWorkbook, importTemplate };
 }
