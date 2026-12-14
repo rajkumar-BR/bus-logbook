@@ -48,10 +48,16 @@ button,input,select,textarea{font:inherit;color:inherit}
 .nav button[aria-current="page"]{opacity:1;background:rgba(255,255,255,.1);box-shadow:inset 3px 0 0 var(--accent)}
 .nav button:focus-visible{outline:2px solid var(--accent)}
 .nav svg{width:18px;height:18px;flex:none}
-.side .foot{margin-top:auto;font-size:12px;opacity:.75;line-height:1.5;overflow-wrap:anywhere}
-.side .foot a{color:inherit;text-decoration:underline;cursor:pointer}
+/* who is logged in and Log out: the top right of the page */
+.content{min-width:0}
+.userbar{position:sticky;top:0;z-index:4;display:flex;justify-content:flex-end;align-items:center;gap:10px;padding:10px 28px;font-size:13px;background:var(--bg)}
+.userbar .hint{opacity:.8}
+.userbar .hint::before{content:'·';margin-right:10px}
+.userbar a{color:var(--ink);font-weight:600;text-decoration:none;border:1px solid var(--line);border-radius:6px;padding:5px 12px;cursor:pointer}
+.userbar a:hover{background:var(--surface-2)}
+body.booting .userbar{visibility:hidden}
 
-main{padding:22px 28px 48px;min-width:0}
+main{padding:12px 28px 48px;min-width:0}
 .topbar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:18px}
 h1{font-family:var(--display);font-stretch:80%;font-weight:750;font-size:30px;line-height:1.05;margin:0;text-wrap:balance}
 h2{font-family:var(--display);font-stretch:85%;font-weight:700;font-size:18px;margin:0}
@@ -256,8 +262,7 @@ fieldset{border:1px solid var(--line);border-radius:8px;padding:12px;margin:0}
   .brand{padding:6px 9px;flex:none}.brand b{font-size:16px}.brand span{margin-top:2px;font-size:10px;white-space:nowrap;max-width:150px;overflow:hidden;text-overflow:ellipsis}
   .nav{flex-direction:row;gap:2px}.nav-group{display:contents}.nav-title{display:none} /* on a phone the menu is one row: no headings */
   .nav button{white-space:nowrap;padding:7px 9px}
-  .side .foot{margin:0;white-space:nowrap;flex:none;opacity:.85}
-  .side .foot div{display:none}
+  .userbar{position:static;padding:8px 16px 0}
   main{padding:18px 16px 40px}
   .strip{grid-template-columns:repeat(2,minmax(0,1fr))}
   .detail{grid-template-columns:1fr}
@@ -438,7 +443,7 @@ dialog.dlg .btns{display:flex;gap:10px;margin-top:18px}
 .slip-sign{display:grid;grid-template-columns:repeat(3,1fr);gap:24px;margin-top:56px;font-size:13px;color:#444;text-align:center}
 .slip-sign i{display:block;border-top:1px solid #111;margin-bottom:6px}
 @media print{
-  .side,.toast,.no-print,.tip{display:none!important}
+  .side,.userbar,.toast,.no-print,.tip{display:none!important}
   body,.app,main{background:#fff!important;padding:0!important;margin:0!important;display:block!important}
   .slip{border:0;max-width:none;padding:0}
 }
@@ -496,3 +501,6 @@ body:not(.is-manager):not(.is-staff):not(.is-incharge) .tt-loc{display:none!impo
 .att-nostop th{background:var(--warn-soft);color:var(--warn)}
 .att-nostop-row td{background:color-mix(in srgb,var(--warn-soft) 35%,transparent)}
 .att-nostop-row td:first-child{box-shadow:inset 3px 0 0 var(--warn)}
+
+/* the sticky save bar of the Attendance page sits under the top bar with Log out */
+@media (min-width:901px){.att-bar{top:48px}}
