@@ -58,7 +58,7 @@ function toast(msg) {
   toast.timer = setTimeout(() => { t.hidden = true; }, 3500);
 }
 
-let listsCache = null; listsAge = 0;
+let listsCache = null;
 let listsAge = 0; // when the lists were fetched (0 = they must be fetched again)
 const LISTS_FRESH_MS = 60 * 1000;
 // What a vehicle is called on screen: "Bus 04" for a bus; a car, auto or van that runs no school trips goes by its model.
