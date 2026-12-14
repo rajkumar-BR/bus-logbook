@@ -160,7 +160,10 @@ async function showAccount() {
       await fetch('/api/logout', { method: 'POST', credentials: 'same-origin' }).catch(() => {});
       window.location.href = '/login.html';
     });
-    foot.append(who, roleLine, out);
+    const info = document.createElement('div'); // the name with the role under it
+    info.className = 'who';
+    info.append(who, roleLine);
+    foot.append(info, out);
   } catch {
     $('.brand span').textContent = 'Transport office';
   } finally {
