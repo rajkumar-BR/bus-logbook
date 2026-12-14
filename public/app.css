@@ -482,3 +482,8 @@ body:not(.is-manager):not(.is-staff):not(.is-incharge) .tt-loc{display:none!impo
 #att-waiting .panel-h h2{color:var(--crit)}
 #att-waiting .att-village th{background:var(--crit-soft);color:var(--crit)}
 #att-waiting tbody tr:not(.att-village){background:color-mix(in srgb,var(--crit-soft) 35%,transparent)}
+
+/* reports: the two sections (Bus reports, Students report) sit above the tabs of the bus reports */
+.rtabs-main{margin-bottom:6px}
+.rtabs-main a{font-size:16px;padding:10px 20px}
+.rtabs-main + .rtabs a{font-size:14px;padding:7px 14px}

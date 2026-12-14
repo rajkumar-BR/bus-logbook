@@ -1394,3 +1394,44 @@ test('students: added one by one or in bulk, placed on a bus and a timetable sto
   await assert.rejects(service.removeStudent(one.student_id), /not found/);
   assert.ok(storage.tables['Change log'].some((x) => x.tab === 'Students' && x.field === 'bus_no' && x.new_value === '01'));
 });
+
+test('a timetable stop has a village of its own, kept when only the location is changed', async () => {
+  const storage = memoryStorage({ Buses: [{ bus_no: '01', active: true, status: 'On route' }] });
+  const service = createService(storage, { today: () => '2026-11-19', user: 'test' });
+  const a = await service.addStop('01', { stop: 'Bus stand', village: '  Valaiyur  ', pickup_time: '07:40' });
+  assert.equal(a.village, 'Valaiyur');
+  const b = await service.addStop('01', { stop: 'Temple', pickup_time: '07:50' });
+  assert.equal(b.village, '');
+  await service.updateStopLocation(a.stop_id, { latitude: 10.5, longitude: 78.5, radius_m: 100 });
+  assert.equal((await service.getTimetable('01')).trips[0].stops[0].village, 'Valaiyur'); // not blanked by a location change
+  await service.updateStop(a.stop_id, { stop: 'Bus stand', village: 'Perahambi' });
+  assert.equal((await service.getTimetable('01')).trips[0].stops[0].village, 'Perahambi');
+  const log = (await storage.read('Change log')).filter((r) => r.field === 'village');
+  assert.deepEqual(log.map((r) => [r.old_value, r.new_value]), [['Valaiyur', 'Perahambi']]);
+});
+
+test('students: Outbus is a choice of its own (no school bus, no stop), and the students report counts each village', async () => {
+  const storage = memoryStorage({ Buses: [{ bus_no: '01', active: true, status: 'On route' }] });
+  const service = createService(storage, { today: () => '2026-12-01', user: 'test' });
+  await service.loadTimetable('01', [{ stops: [{ stop: 'Kurur', pickup_time: '07:10', drop_time: '15:50' }] }]);
+  await service.addStudents([
+    { name: 'Anu', admission_no: 'A1', village: 'Kurur', bus_no: '01', stop: 'Kurur' },
+    { name: 'Babu', admission_no: 'A2', village: 'KURUR.' , bus_no: 'outbus', stop: 'Kurur' },
+    { name: 'Chitra', admission_no: 'A3', village: 'Kurur' },
+    { name: 'Devi', admission_no: 'A4', village: 'Puthur' },
+    { name: 'Esha', admission_no: 'A5', village: '' },
+  ]);
+  const all = await service.getStudents();
+  const babu = all.students.find((s) => s.admission_no === 'A2');
+  assert.deepEqual([babu.bus_no, babu.stop], ['Outbus', '']);
+  assert.deepEqual([all.unassigned, all.outbus], [3, 1]); // Outbus students are decided, so they are not "not on a bus yet"
+  assert.deepEqual(all.buses.map((b) => b.bus_no), ['01']); // and Outbus is not a bus
+  const chitra = all.students.find((s) => s.admission_no === 'A3');
+  assert.equal((await service.updateStudent(chitra.student_id, { bus_no: 'Outbus' })).bus_no, 'Outbus');
+  const moved = await service.assignVillage({ village: 'Puthur', bus_no: 'Outbus' });
+  assert.deepEqual([moved.assigned, moved.bus_no], [1, 'Outbus']);
+  const r = await service.getStudentReport();
+  assert.deepEqual(r.villages.map((v) => [v.village, v.total, v.bus, v.outbus, v.pending]), [['Kurur', 3, 1, 2, 0], ['Puthur', 1, 0, 1, 0], ['', 1, 0, 0, 1]]);
+  assert.deepEqual(r.totals, { villages: 2, total: 5, bus: 1, outbus: 3, pending: 1 });
+  assert.equal((await service.getStudents('01')).students.length, 1); // a bus's own list has no Outbus students
+});

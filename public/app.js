@@ -61,6 +61,7 @@ let listsCache = null;
 // What a vehicle is called on screen: "Bus 04" for a bus; a car, auto or van that runs no school trips goes by its model.
 function busName(no) {
   const b = (listsCache?.buses || []).find((x) => x.bus_no === String(no));
+  if (no === 'Outbus') return 'Outbus'; // students who come by other transport: not a bus
   return b && b.school_trips === false && b.model ? b.model : `Bus ${no}`;
 }
 
@@ -76,19 +77,20 @@ async function getLists(force = false) {
 const billTabs = (active) => `<nav class="rtabs" aria-label="Bills">${[['new', 'Bus repair bill'], ['tyrebill', 'Tyre repair bill']].map(([k, l]) => `<a href="#${k}" ${k === active ? 'aria-current="page"' : ''}>${l}</a>`).join('')}</nav>`;
 
 // Daily report, Tyre report and Repeat repairs live under one "Reports" item in the menu; these tabs move between them.
-const reportTabs = (active) => `<nav class="rtabs" aria-label="Reports">${[['monthlyyearlyreport', 'Monthly / Yearly report'], ['fuelreport', 'Fuel & mileage report'], ['latereport', 'Late & extra km report'], ['tyrereport', 'Tyre report'], ['repeats', 'Repeat repairs']].map(([k, l]) => `<a href="#${k}" ${k === active ? 'aria-current="page"' : ''}>${l}</a>`).join('')}</nav>`;
+// Two reports sections: the bus reports (all the earlier reports) and the students report. The bus reports have their own tabs underneath.
+const reportTabs = (active) => `<nav class="rtabs rtabs-main" aria-label="Report sections"><a href="#monthlyyearlyreport" ${active !== 'studentreport' ? 'aria-current="page"' : ''}>Bus reports</a><a href="#studentreport" ${active === 'studentreport' ? 'aria-current="page"' : ''}>Students report</a></nav>${active === 'studentreport' ? '' : `<nav class="rtabs" aria-label="Bus reports">${[['monthlyyearlyreport', 'Monthly / Yearly report'], ['fuelreport', 'Fuel & mileage report'], ['latereport', 'Late & extra km report'], ['tyrereport', 'Tyre report'], ['repeats', 'Repeat repairs']].map(([k, l]) => `<a href="#${k}" ${k === active ? 'aria-current="page"' : ''}>${l}</a>`).join('')}</nav>`}`;
 
 // ---------- router
 
-const views = { attendance: viewAttendance, drive: () => viewDrive({ api, postJSON, main, esc, toast, getLists, role: userRole, bus: userBus }), approvals: viewApprovals, users: viewUsers, fleet: viewFleet, outpasses: viewOutpasses, outpassprint: viewOutpassPrint, timetable: viewTimetable, charts: viewCharts, monthlyyearlyreport: viewMonthlyYearlyReport, fuelreport: viewFuelReport, expensedetail: viewExpenseDetail, incomereport: viewMonthlyYearlyReport, latereport: viewLateReport, bus: viewBus, repeats: viewRepeats, new: viewNew, correct: viewCorrect, buses: viewBuses, import: viewImport, editbus: viewEditBus, changelog: viewChangeLog, tyres: viewTyres, tyrereport: viewTyreReport, tyrebill: viewTyreBill };
-const NAV_FOR = { attendance: '#attendance', drive: '#drive', approvals: '#approvals', users: '#users', fleet: '#fleet', outpasses: '#outpasses', outpassprint: '#outpasses', timetable: '#timetable', charts: '#charts', monthlyyearlyreport: '#monthlyyearlyreport', fuelreport: '#monthlyyearlyreport', expensedetail: '#monthlyyearlyreport', incomereport: '#monthlyyearlyreport', latereport: '#monthlyyearlyreport', bus: '#fleet', repeats: '#monthlyyearlyreport', new: '#new', correct: '#new', buses: '#buses', import: '#import', editbus: '#fleet', changelog: '#changelog', tyres: '#tyres', tyrereport: '#monthlyyearlyreport', tyrebill: '#new' };
+const views = { attendance: viewAttendance, drive: () => viewDrive({ api, postJSON, main, esc, toast, getLists, role: userRole, bus: userBus }), approvals: viewApprovals, users: viewUsers, fleet: viewFleet, outpasses: viewOutpasses, outpassprint: viewOutpassPrint, timetable: viewTimetable, charts: viewCharts, studentreport: viewStudentReport, monthlyyearlyreport: viewMonthlyYearlyReport, fuelreport: viewFuelReport, expensedetail: viewExpenseDetail, incomereport: viewMonthlyYearlyReport, latereport: viewLateReport, bus: viewBus, repeats: viewRepeats, new: viewNew, correct: viewCorrect, buses: viewBuses, import: viewImport, editbus: viewEditBus, changelog: viewChangeLog, tyres: viewTyres, tyrereport: viewTyreReport, tyrebill: viewTyreBill };
+const NAV_FOR = { attendance: '#attendance', drive: '#drive', approvals: '#approvals', users: '#users', fleet: '#fleet', outpasses: '#outpasses', outpassprint: '#outpasses', timetable: '#timetable', charts: '#charts', studentreport: '#monthlyyearlyreport', monthlyyearlyreport: '#monthlyyearlyreport', fuelreport: '#monthlyyearlyreport', expensedetail: '#monthlyyearlyreport', incomereport: '#monthlyyearlyreport', latereport: '#monthlyyearlyreport', bus: '#fleet', repeats: '#monthlyyearlyreport', new: '#new', correct: '#new', buses: '#buses', import: '#import', editbus: '#fleet', changelog: '#changelog', tyres: '#tyres', tyrereport: '#monthlyyearlyreport', tyrebill: '#new' };
 
 // Who is logged in. Management sees and edits everything; staff add data; a driver sees only their own bus (see src/permissions.js).
 // Until the account is known, assume the least access.
 let isManager = false;
 let userRole = 'driver';
 let userBus = '';
-const MANAGER_ONLY = new Set(['fleet', 'charts', 'monthlyyearlyreport', 'fuelreport', 'expensedetail', 'incomereport', 'latereport', 'repeats', 'tyrereport', 'changelog', 'import', 'correct', 'editbus', 'approvals']); // staff may open Users (see and add), drivers may not
+const MANAGER_ONLY = new Set(['fleet', 'charts', 'studentreport', 'monthlyyearlyreport', 'fuelreport', 'expensedetail', 'incomereport', 'latereport', 'repeats', 'tyrereport', 'changelog', 'import', 'correct', 'editbus', 'approvals']); // staff may open Users (see and add), drivers may not
 const DRIVER_BLOCKED = new Set(['outpasses', 'outpassprint', 'tyres', 'tyrebill', 'new', 'users']);
 // security and staff in charge each have only their own page(s)
 const ROLE_PAGES = { security: ['outpasses', 'outpassprint'], staff_in_charge: ['timetable', 'attendance'] };
@@ -357,8 +359,8 @@ async function viewTimetable(busNo = '') {
   const bus = buses.some((b) => b.bus_no === busNo) ? busNo : buses[0].bus_no;
   const tt = await api(`/api/buses/${encodeURIComponent(bus)}/timetable`);
   const kmLabel = (v) => (v === '' ? '—' : `${Number(v).toLocaleString('en-IN')} km`);
-  const rowHtml = (x) => `<tr data-stop="${esc(x.stop_id)}" data-text="${esc(x.stop.toLowerCase())}">
-        <td>${x.stop_order}</td><td>${esc(x.stop)}</td><td class="mono"><b>${esc(x.pickup_time || '—')}</b></td><td class="mono"><b>${esc(x.drop_time || '—')}</b></td><td class="mono">${x.students === '' ? '—' : x.students}</td>
+  const rowHtml = (x) => `<tr data-stop="${esc(x.stop_id)}" data-text="${esc(`${x.stop} ${x.village || ''}`.toLowerCase())}">
+        <td>${x.stop_order}</td><td>${esc(x.stop)}</td><td>${esc(x.village || '—')}</td><td class="mono"><b>${esc(x.pickup_time || '—')}</b></td><td class="mono"><b>${esc(x.drop_time || '—')}</b></td><td class="mono">${x.students === '' ? '—' : x.students}</td>
         <td>${x.latitude === '' ? '<span class="hint">not set</span>' : `<a href="https://www.google.com/maps?q=${x.latitude},${x.longitude}" target="_blank" rel="noopener" title="${x.latitude}, ${x.longitude} · ${x.radius_m} m">On map</a>`}</td>
         <td class="tt-acts tt-loc"><button type="button" class="icon-btn" data-edit="${esc(x.stop_id)}" aria-label="Edit ${esc(x.stop)}" title="Edit">${ICON_EDIT}</button><button type="button" class="icon-btn danger mgr-only" data-del="${esc(x.stop_id)}" aria-label="Delete ${esc(x.stop)}" title="Delete">${ICON_TRASH}</button></td>
       </tr>`;
@@ -366,8 +368,8 @@ async function viewTimetable(busNo = '') {
       <div class="panel-h"><div><h2>Trip ${t.trip_number}</h2>
         <p class="hint tt-km">Morning trip total: <b>${kmLabel(t.morning_km)}</b> · Evening trip total: <b>${kmLabel(t.evening_km)}</b> · ${t.stops.length} stop${t.stops.length === 1 ? '' : 's'} · ${t.students.toLocaleString('en-IN')} students</p></div>
         <span class="tt-trip-acts tt-edit"><button type="button" class="btn ghost" data-km="${t.trip_number}">Edit km</button> <button type="button" class="btn ghost" data-add-to="${t.trip_number}">+ Add stop</button> <button type="button" class="btn ghost danger mgr-only" data-del-trip="${t.trip_number}">Delete trip</button></span></div>
-      <div class="tbl-wrap"><table><thead><tr><th>Order</th><th>Stop</th><th>Morning pickup time</th><th>Evening drop time</th><th>Students</th><th>Location</th><th class="tt-loc">Actions</th></tr></thead>
-      <tbody>${t.stops.map(rowHtml).join('') || '<tr><td colspan="7" class="hint">No stops in this trip yet.</td></tr>'}</tbody></table></div>
+      <div class="tbl-wrap"><table><thead><tr><th>Order</th><th>Stop</th><th>Village</th><th>Morning pickup time</th><th>Evening drop time</th><th>Students</th><th>Location</th><th class="tt-loc">Actions</th></tr></thead>
+      <tbody>${t.stops.map(rowHtml).join('') || '<tr><td colspan="8" class="hint">No stops in this trip yet.</td></tr>'}</tbody></table></div>
     </div>`;
 
   main.innerHTML = `
@@ -396,6 +398,7 @@ async function viewTimetable(busNo = '') {
       <div class="field"><label for="tt-trip">Trip</label><select id="tt-trip">${tripOptions(chosen)}</select></div>
       <div class="field"><label for="tt-order">Order in the trip</label><input id="tt-order" type="number" min="1" step="1" value="${x ? x.stop_order : nextOrderIn(chosen)}"></div>
       <div class="field"><label for="tt-stop">Stop<span class="req">*</span></label><input id="tt-stop" maxlength="80" value="${esc(x?.stop || '')}" required></div>
+      <div class="field"><label for="tt-village">Village</label><input id="tt-village" maxlength="80" value="${esc(x?.village || '')}"></div>
       <div class="field"><label for="tt-pick">Morning pickup time</label><input id="tt-pick" type="time" value="${esc(x?.pickup_time || '')}"></div>
       <div class="field"><label for="tt-drop">Evening drop time</label><input id="tt-drop" type="time" value="${esc(x?.drop_time || '')}"></div>
       <div class="field"><label for="tt-students">Students</label><input id="tt-students" type="number" min="0" max="500" step="1" value="${esc(x?.students ?? '')}"></div>
@@ -430,7 +433,7 @@ async function viewTimetable(busNo = '') {
     });
     $('#tt-form').addEventListener('submit', async (ev) => {
       ev.preventDefault();
-      const body = { trip_number: $('#tt-trip').value, stop: $('#tt-stop').value, stop_order: $('#tt-order').value, pickup_time: $('#tt-pick').value, drop_time: $('#tt-drop').value, students: $('#tt-students').value, latitude: $('#tt-lat').value, longitude: $('#tt-lng').value, radius_m: $('#tt-rad').value };
+      const body = { trip_number: $('#tt-trip').value, stop: $('#tt-stop').value, village: $('#tt-village').value, stop_order: $('#tt-order').value, pickup_time: $('#tt-pick').value, drop_time: $('#tt-drop').value, students: $('#tt-students').value, latitude: $('#tt-lat').value, longitude: $('#tt-lng').value, radius_m: $('#tt-rad').value };
       try {
         if (x) { const r = onlyLocation ? await putJSON(`/api/stops/${encodeURIComponent(x.stop_id)}/location`, { latitude: body.latitude, longitude: body.longitude, radius_m: body.radius_m }) : await putJSON(`/api/stops/${encodeURIComponent(x.stop_id)}`, body); toast(r.changed ? 'Stop saved.' : 'Nothing was changed.'); }
         else { await postJSON(`/api/buses/${encodeURIComponent(tt.bus_no)}/stops`, body); toast('Stop added.'); }
@@ -882,6 +885,32 @@ async function viewFuelReport(arg = '') {
 }
 
 // ---------- Late & extra km report
+
+// Students report: for each village, the students there and how they come to school.
+async function viewStudentReport() {
+  const r = await api('/api/reports/students');
+  const t = r.totals;
+  const n = (v) => Number(v).toLocaleString('en-IN');
+  main.innerHTML = `
+    ${reportTabs('studentreport')}<div class="topbar"><div><h1>Students report</h1><p class="sub">Each village: its students, how many come in a school bus, how many by outbus (other public or private transport), and how many are not placed yet · choose the bus or Outbus on the <a href="#attendance">Attendance page</a></p></div></div>
+    <div class="strip">
+      <div><div class="n">${n(t.total)}</div><div class="d">Students</div></div>
+      <div><div class="n">${n(t.villages)}</div><div class="d">Villages</div></div>
+      <div><div class="n">${n(t.bus)}</div><div class="d">In a school bus</div></div>
+      <div><div class="n">${n(t.outbus)}</div><div class="d">By outbus</div></div>
+      <div><div class="n">${n(t.pending)}</div><div class="d">Not placed yet</div></div>
+    </div>
+    <div class="panel report-panel">
+      <div class="panel-h"><h2>By village</h2><input type="search" id="sr-search" placeholder="Search villages…" aria-label="Search villages"></div>
+      <div class="tbl-wrap"><table><thead><tr><th>Village</th><th class="num">Students</th><th class="num">School bus</th><th class="num">Outbus</th><th class="num">Not placed yet</th></tr></thead>
+      <tbody>${r.villages.map((v) => `<tr data-text="${esc(v.village.toLowerCase())}"><td><b>${esc(v.village || 'No village')}</b></td><td class="num mono">${n(v.total)}</td><td class="num mono">${n(v.bus)}</td><td class="num mono">${n(v.outbus)}</td><td class="num mono">${v.pending ? `<span class="pill warn"><i></i>${n(v.pending)}</span>` : '0'}</td></tr>`).join('') || '<tr><td colspan="5" class="hint">No students yet.</td></tr>'}</tbody>
+      <tfoot><tr><th>Total</th><th class="num mono">${n(t.total)}</th><th class="num mono">${n(t.bus)}</th><th class="num mono">${n(t.outbus)}</th><th class="num mono">${n(t.pending)}</th></tr></tfoot></table></div>
+    </div>`;
+  $('#sr-search').addEventListener('input', (e) => {
+    const q = e.target.value.trim().toLowerCase();
+    $$('tr[data-text]').forEach((tr) => { tr.hidden = Boolean(q) && !tr.dataset.text.includes(q); });
+  });
+}
 
 async function viewLateReport(range = '') {
   const todayDate = new Date().toLocaleDateString('en-CA');
@@ -2273,12 +2302,14 @@ async function viewAttendance(busArg = '') {
   const canMark = canEdit || userRole === 'staff_in_charge'; // ticks who was present
   const buses = data.buses;
   if (!buses.length) { main.innerHTML = `<div class="topbar"><h1>Attendance</h1></div><div class="panel empty"><b>No bus to show</b><span>${userRole === 'driver' ? 'Ask management to link your account to your bus on the Users page.' : 'Add a bus and its timetable first.'}</span></div>`; return; }
-  const bus = buses.some((b) => b.bus_no === busArg) ? busArg : buses[0].bus_no;
-  const cur = buses.find((b) => b.bus_no === bus);
+  const isOut = busArg === 'Outbus' && userRole !== 'driver'; // students who come by other transport: a list only, nobody rides a school bus to be ticked
+  const bus = isOut ? 'Outbus' : buses.some((b) => b.bus_no === busArg) ? busArg : buses[0].bus_no;
+  const cur = isOut ? { bus_no: 'Outbus', stops: [] } : buses.find((b) => b.bus_no === bus);
+  const label = isOut ? 'Outbus' : busName(bus);
   const todayStr = new Date().toLocaleDateString('en-CA');
   if (!attState.date) attState.date = todayStr;
   if (!attState.session) attState.session = new Date().getHours() < 12 ? 'Morning' : 'Evening'; // the trip that is likely running now
-  const marked = canMark ? new Set((await api(`/api/attendance?bus_no=${encodeURIComponent(bus)}&date=${attState.date}&session=${attState.session}`)).present) : new Set();
+  const marked = canMark && !isOut ? new Set((await api(`/api/attendance?bus_no=${encodeURIComponent(bus)}&date=${attState.date}&session=${attState.session}`)).present) : new Set();
   const mine = data.students.filter((s) => s.bus_no === bus);
   const waiting = data.students.filter((s) => !s.bus_no).sort((a, b) => (a.village || '~').toLowerCase().localeCompare((b.village || '~').toLowerCase()) || a.name.localeCompare(b.name));
   const searchText = (s) => esc(`${s.name} ${s.admission_no} ${s.class_sec} ${s.village}`.toLowerCase());
@@ -2294,6 +2325,16 @@ async function viewAttendance(busArg = '') {
     + (list.length ? list.map((s) => row(s, true)).join('') : `<tr data-stop-empty><td colspan="${cols}" class="hint">No students at this stop yet.</td></tr>`);
   const villageRows = [];
   let lastVillage = null;
+  const outRows = [];
+  if (isOut) {
+    const sorted = [...mine].sort((a, z) => (a.village || '~').toLowerCase().localeCompare((z.village || '~').toLowerCase()) || a.name.localeCompare(z.name));
+    let last = null;
+    for (const s of sorted) {
+      const v = s.village || '';
+      if (v !== last) { const n = sorted.filter((x) => (x.village || '') === v).length; outRows.push(`<tr class="att-village" data-village-head="${esc(v)}"><th colspan="${4 + (canEdit ? 1 : 0)}">${esc(v || 'No village')} · ${n} student${n === 1 ? '' : 's'}</th></tr>`); last = v; }
+      outRows.push(row(s, false));
+    }
+  }
   for (const s of waiting) {
     const v = s.village || '';
     if (v !== lastVillage) {
@@ -2306,19 +2347,19 @@ async function viewAttendance(busArg = '') {
   const tripName = { Morning: 'Morning trip (to school)', Evening: 'Evening trip (home)' };
 
   main.innerHTML = `
-    <div class="topbar"><div><h1>Attendance</h1><p class="sub">${userRole === 'driver' ? 'The students on your bus, by stop' : canMark ? 'Tick the students who were on the bus for a trip, then save · the students not on a bus yet are at the bottom' : 'The students on each bus, by stop'}</p></div>
+    <div class="topbar"><div><h1>Attendance</h1><p class="sub">${userRole === 'driver' ? 'The students on your bus, by stop' : isOut ? 'Students who come by other public or private transport instead of a school bus, by village' : canMark ? 'Tick the students who were on the bus for a trip, then save · the students not on a bus yet are at the bottom' : 'The students on each bus, by stop'}</p></div>
       ${canEdit ? '<button class="btn" type="button" id="st-add">+ Add a student</button>' : ''}</div>
-    <div class="panel tt-head"><div class="fgroup"><label for="att-bus">Bus</label>${userRole === 'driver' ? `<b>${esc(busName(bus))}</b>` : `<select id="att-bus">${buses.map((b) => `<option value="${esc(b.bus_no)}" ${b.bus_no === bus ? 'selected' : ''}>${esc(busName(b.bus_no))} · ${b.count} student${b.count === 1 ? '' : 's'}</option>`).join('')}</select>`}</div>
-      ${canMark ? `<div class="fgroup"><label for="att-date">Date</label><input type="date" id="att-date" max="${todayStr}" value="${esc(attState.date)}"></div>
+    <div class="panel tt-head"><div class="fgroup"><label for="att-bus">Bus</label>${userRole === 'driver' ? `<b>${esc(busName(bus))}</b>` : `<select id="att-bus">${buses.map((b) => `<option value="${esc(b.bus_no)}" ${b.bus_no === bus ? 'selected' : ''}>${esc(busName(b.bus_no))} · ${b.count} student${b.count === 1 ? '' : 's'}</option>`).join('')}<option value="Outbus" ${isOut ? 'selected' : ''}>Outbus · ${data.outbus} student${data.outbus === 1 ? '' : 's'}</option></select>`}</div>
+      ${canMark && !isOut ? `<div class="fgroup"><label for="att-date">Date</label><input type="date" id="att-date" max="${todayStr}" value="${esc(attState.date)}"></div>
       <div class="fgroup"><label for="att-session">Trip</label><select id="att-session">${['Morning', 'Evening'].map((t) => `<option value="${t}" ${t === attState.session ? 'selected' : ''}>${tripName[t]}</option>`).join('')}</select></div>` : ''}
       <input type="search" id="att-search" placeholder="Search students…" aria-label="Search students"></div>
     <div class="strip">
-      <div><div class="n" id="att-total">${mine.length}</div><div class="d">Students on ${esc(busName(bus))}</div></div>
-      ${canMark ? `<div><div class="n" id="att-present">${mine.filter((s) => marked.has(s.student_id)).length}</div><div class="d">Present · ${esc(tripName[attState.session])}</div></div>` : ''}
+      <div><div class="n" id="att-total">${mine.length}</div><div class="d">Students on ${esc(label)}</div></div>
+      ${canMark && !isOut ? `<div><div class="n" id="att-present">${mine.filter((s) => marked.has(s.student_id)).length}</div><div class="d">Present · ${esc(tripName[attState.session])}</div></div>` : ''}
       ${canEdit ? `<div><div class="n">${data.students.length - waiting.length}</div><div class="d">Students on a bus</div></div><div><div class="n">${waiting.length}</div><div class="d">Not on a bus yet</div></div>` : ''}
     </div>
-    ${canMark && mine.length ? `<div class="att-bar"><button type="button" class="btn ghost" id="att-all">Mark all present</button> <button type="button" class="btn ghost" id="att-none">Clear</button> <button type="button" class="btn" id="att-save">Save attendance</button> <span class="hint" id="att-dirty"></span></div>` : ''}
-    ${cur.stops.length || noStop.length ? `<div class="panel report-panel att-group"><div class="tbl-wrap"><table>${head(true)}<tbody>${cur.stops.map((s) => stopRows(s, byStop.get(s))).join('')}${noStop.length ? stopRows('No stop chosen yet', noStop) : ''}</tbody></table></div></div>` : '<div class="panel report-panel"><p class="hint" style="padding:14px">This bus has no stops yet. Add its stops on the Timetable page.</p></div>'}
+    ${canMark && !isOut && mine.length ? `<div class="att-bar"><button type="button" class="btn ghost" id="att-all">Mark all present</button> <button type="button" class="btn ghost" id="att-none">Clear</button> <button type="button" class="btn" id="att-save">Save attendance</button> <span class="hint" id="att-dirty"></span></div>` : ''}
+    ${isOut ? (outRows.length ? `<div class="panel report-panel"><div class="tbl-wrap"><table>${head(false)}<tbody>${outRows.join('')}</tbody></table></div></div>` : '<div class="panel report-panel"><p class="hint" style="padding:14px">No student is on Outbus yet. Choose Outbus when you edit a student, or for a whole village under Not on a bus yet.</p></div>') : cur.stops.length || noStop.length ? `<div class="panel report-panel att-group"><div class="tbl-wrap"><table>${head(true)}<tbody>${cur.stops.map((s) => stopRows(s, byStop.get(s))).join('')}${noStop.length ? stopRows('No stop chosen yet', noStop) : ''}</tbody></table></div></div>` : '<div class="panel report-panel"><p class="hint" style="padding:14px">This bus has no stops yet. Add its stops on the Timetable page.</p></div>'}
     ${canEdit && waiting.length ? `<div class="panel report-panel" id="att-waiting"><div class="panel-h"><h2>Not on a bus yet · ${waiting.length}</h2><span class="hint">Put a whole village on a bus at once, or open a student to choose the bus and stop</span></div>
       <div class="tbl-wrap"><table>${head(false)}<tbody>${villageRows.join('')}</tbody></table></div></div>` : ''}`;
 
@@ -2365,7 +2406,7 @@ async function viewAttendance(busArg = '') {
 
 // The bus and stop choice used by both dialogs: choosing a bus fills the stop list with that bus's stops.
 function busStopFields(data, busNo, stop, prefix) {
-  return `<div class="field"><label for="${prefix}-bus">Bus</label><select id="${prefix}-bus"><option value="">Not on a bus yet</option>${data.buses.map((b) => `<option value="${esc(b.bus_no)}" ${b.bus_no === busNo ? 'selected' : ''}>${esc(busName(b.bus_no))}</option>`).join('')}</select></div>
+  return `<div class="field"><label for="${prefix}-bus">Bus</label><select id="${prefix}-bus"><option value="">Not on a bus yet</option>${data.buses.map((b) => `<option value="${esc(b.bus_no)}" ${b.bus_no === busNo ? 'selected' : ''}>${esc(busName(b.bus_no))}</option>`).join('')}<option value="Outbus" ${busNo === 'Outbus' ? 'selected' : ''}>Outbus (other transport)</option></select></div>
     <div class="field"><label for="${prefix}-stop">Stop</label><select id="${prefix}-stop"></select></div>`;
 }
 function wireBusStop(dlg, data, prefix, stop) {
