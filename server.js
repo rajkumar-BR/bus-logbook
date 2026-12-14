@@ -1,4 +1,4 @@
-// Bus Logbook web server.
+// JourneyHub web server.
 // Serves the screens in public/ and a JSON API. Data is in Postgres, files are in a folder or an S3 bucket,
 // and every request runs as a signed-in user of one organisation.
 
@@ -463,7 +463,7 @@ app.get('/api/import/template', async (req, res, next) => {
   try {
     res.set({
       'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-      'Content-Disposition': 'attachment; filename="Bus Logbook import template.xlsx"',
+      'Content-Disposition': 'attachment; filename="JourneyHub import template.xlsx"',
     });
     res.send(await req.service.importTemplate());
   } catch (err) {
@@ -523,7 +523,7 @@ app.use((err, req, res, next) => { // eslint-disable-line no-unused-vars
 
 app.listen(PORT, HOST, () => {
   const files = storage.files.kind === 's3' ? `S3 bucket ${storage.files.bucket}` : `folder ${storage.files.root}`;
-  console.log(`\n  Bus Logbook is running:  http://localhost:${PORT}`);
+  console.log(`\n  JourneyHub is running:  http://localhost:${PORT}`);
   console.log('  Database:                Postgres');
   console.log(`  Files:                   ${files}`);
   console.log(`  Signup:                  ${!SIGNUP_ENABLED ? 'closed' : SIGNUP_CODE ? 'needs a signup code' : 'open to anyone'}`);

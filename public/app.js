@@ -1,4 +1,4 @@
-// Bus Logbook screens. Plain JavaScript, no build step.
+// JourneyHub screens. Plain JavaScript, no build step.
 // Each screen fetches from the local API and renders into <main>.
 
 import { viewDrive } from './drive.js';
@@ -30,7 +30,7 @@ async function api(url, opts) {
   try {
     res = await fetch(url, { ...(opts || {}), credentials: 'same-origin' });
   } catch {
-    throw new Error('Cannot reach the Bus Logbook server. Check that its terminal window is still running.');
+    throw new Error('Cannot reach the JourneyHub server. Check that its terminal window is still running.');
   }
   let body = {};
   try { body = await res.json(); } catch { /* empty body */ }
@@ -144,7 +144,7 @@ async function showAccount() {
     $$('.nav-group').forEach((g) => { g.hidden = !$$('button', g).some((b) => b.style.display !== 'none'); }); // a heading with nothing under it is hidden
     if (isManager) setApprovalBadge(account.pending_approvals || 0);
     $('.brand span').textContent = account.organisation || 'Transport office';
-    if (account.organisation) document.title = `${account.organisation} · Bus Logbook`;
+    if (account.organisation) document.title = `${account.organisation} · JourneyHub`;
     const foot = $('#foot');
     foot.textContent = '';
     const who = document.createElement('div');

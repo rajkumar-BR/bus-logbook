@@ -21,7 +21,7 @@ export async function startTracking({ onFix, onProblem }) {
     let watcher;
     try {
       watcher = await BG.addWatcher({
-        backgroundTitle: 'Bus Logbook: trip in progress',
+        backgroundTitle: 'JourneyHub: trip in progress',
         backgroundMessage: 'Recording the stops this bus reaches.',
         requestPermissions: true,
         stale: false,
@@ -29,7 +29,7 @@ export async function startTracking({ onFix, onProblem }) {
       }, (location, error) => {
         if (error) {
           if (error.code === 'NOT_AUTHORIZED') {
-            onProblem('Location is not allowed. Open the phone Settings, choose Apps, Bus Logbook, Permissions, Location and allow it.');
+            onProblem('Location is not allowed. Open the phone Settings, choose Apps, JourneyHub, Permissions, Location and allow it.');
             if (window.confirm('This app needs the location to record the trip. Open the settings now?')) BG.openSettings();
           } else onProblem(`Location problem: ${error.message || error.code}`);
           return;

@@ -12,10 +12,10 @@ def androidxJunitVersion = rootProject.ext.androidxJunitVersion
 def androidxEspressoCoreVersion = rootProject.ext.androidxEspressoCoreVersion
 
 android {
-    namespace = "com.buslogbook.driver"
+    namespace = "com.journeyhub.driver"
     compileSdk = rootProject.ext.compileSdkVersion
     defaultConfig {
-        applicationId "com.buslogbook.driver"
+        applicationId "com.journeyhub.driver"
         minSdkVersion rootProject.ext.minSdkVersion
         // each build gets a higher number from the build server (-PappVersionCode=...), which Android needs to install it over the old one
         versionCode = appVersionCodeValue

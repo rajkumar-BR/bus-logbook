@@ -1,4 +1,4 @@
-package com.buslogbook.driver;
+package com.journeyhub.driver;
 
 import android.os.Bundle;
 import androidx.activity.EdgeToEdge;

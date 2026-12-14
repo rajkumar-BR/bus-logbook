@@ -466,7 +466,7 @@ export async function buildTemplate({ kinds, systems }) {
   const help = wb.addWorksheet('Read me');
   help.columns = [{ width: 110 }];
   [
-    'Bus Logbook import template',
+    'JourneyHub import template',
     '',
     'Fill in the sheets you need and import the file from the Import page. Leave a sheet empty if you do not need it.',
     `Keep the heading row as it is. Dates can be written as ${exampleDate()}. Amounts are plain numbers in rupees.`,
