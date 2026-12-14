@@ -1697,31 +1697,25 @@ async function viewUsers() {
   if (mail) wireEmailPanel(mail);
 }
 
-// The mailbox this school's reminder emails (insurance, road tax and permit running out) are sent from.
+// This school's reminder emails (insurance, road tax and permit running out): who they appear to come from and where replies go.
 function emailPanel(m) {
-  const state = m.configured ? '<span class="pill ok"><i></i>Set up</span>' : m.uses_server_mailbox ? '<span class="pill warn"><i></i>Using the server mailbox</span>' : '<span class="pill crit"><i></i>Not set up: no reminders are sent</span>';
+  const state = m.configured ? `<span class="pill ok"><i></i>On</span> Sent as <b>${esc(m.school_name || 'your school')}</b> from ${esc(m.sender_address)}` : '<span class="pill crit"><i></i>Off</span> The server has no email service set up yet, so no reminders are sent';
   return `<div class="panel report-panel" id="mail-panel">
     <div class="panel-h"><h2>Reminder emails</h2><span class="hint">Management users who have an email address get a reminder 30 days and 7 days before, and on the day, insurance, road tax or a permit runs out</span></div>
     <form id="mail-form" class="op-bar" style="flex-wrap:wrap;align-items:flex-end;gap:12px" novalidate>
-      <div class="field"><label for="mail-from">Sender email</label><input id="mail-from" type="email" maxlength="120" placeholder="office@yourschool.org" value="${esc(m.from_email)}"></div>
-      <div class="field"><label for="mail-name">Sender name <span class="hint">(optional)</span></label><input id="mail-name" maxlength="80" placeholder="Little Flower School" value="${esc(m.from_name)}"></div>
-      <div class="field"><label for="mail-host">Mail server</label><input id="mail-host" maxlength="100" placeholder="smtp.gmail.com" value="${esc(m.smtp_host)}"></div>
-      <div class="field"><label for="mail-port">Port</label><select id="mail-port">${[465, 587].map((p) => `<option ${Number(m.smtp_port) === p ? 'selected' : ''}>${p}</option>`).join('')}</select></div>
-      <div class="field"><label for="mail-user">Username <span class="hint">(blank = the sender email)</span></label><input id="mail-user" maxlength="120" autocomplete="off" value="${esc(m.smtp_user === m.from_email ? '' : m.smtp_user)}"></div>
-      <div class="field"><label for="mail-pass">Password</label><input id="mail-pass" type="password" autocomplete="new-password" placeholder="${m.has_password ? 'Saved. Leave blank to keep it' : 'App password'}"></div>
+      <div class="field"><label for="mail-reply">Replies go to <span class="hint">(optional)</span></label><input id="mail-reply" type="email" maxlength="120" placeholder="office@yourschool.org" value="${esc(m.reply_to)}"></div>
       <div><button class="btn" type="submit" id="mail-save">Save</button> <button class="btn ghost" type="button" id="mail-test" ${m.configured ? '' : 'disabled'}>Send a test email</button></div>
     </form>
-    <p class="hint" style="padding:0 16px 14px">${state} · For Gmail use smtp.gmail.com, port 465, and an <b>app password</b> (Google account → Security → App passwords), not the normal password.${m.can_store_password ? '' : ' <b>This server cannot keep a password yet: SECRETS_KEY is not set.</b>'}${m.updated_at ? ` Last changed by ${esc(m.updated_by)}.` : ''}</p>
+    <p class="hint" style="padding:0 16px 14px">${state}.${m.updated_at ? ` Reply address last changed by ${esc(m.updated_by)}.` : ''}</p>
   </div>`;
 }
 function wireEmailPanel() {
-  const val = (id) => $(`#${id}`).value;
   $('#mail-form').addEventListener('submit', async (ev) => {
     ev.preventDefault();
     $('#mail-save').disabled = true;
     try {
-      await putJSON('/api/email-settings', { from_email: val('mail-from'), from_name: val('mail-name'), smtp_host: val('mail-host'), smtp_port: val('mail-port'), smtp_user: val('mail-user'), smtp_pass: val('mail-pass') });
-      toast('Saved. Press "Send a test email" to check it.');
+      await putJSON('/api/email-settings', { reply_to: $('#mail-reply').value });
+      toast('Saved.');
       router();
     } catch (err) { toast(err.message); $('#mail-save').disabled = false; }
   });

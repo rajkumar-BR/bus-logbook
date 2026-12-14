@@ -14,6 +14,7 @@ import { createLive } from './src/live.js';
 import { createAttendance } from './src/attendance.js';
 import { createAccounts } from './src/accounts.js';
 import { createEmailSettings } from './src/email-settings.js';
+import { createMailer } from './src/mailer.js';
 import { runReminders, indiaToday } from './src/reminders.js';
 import { contentTypeFor, isSafeLink } from './src/storage/files.js';
 import { createBillReader, UserError } from './src/ai.js';
@@ -38,8 +39,9 @@ const PAYMENT_URL = /^https:\/\//.test(process.env.PAYMENT_URL || '') ? process.
 const PAYMENT_NOTE = (process.env.PAYMENT_NOTE || '').trim();
 const SUPPORT_EMAIL = (process.env.SUPPORT_EMAIL || '').trim();
 const readBill = createBillReader(process.env.ANTHROPIC_API_KEY);
-// Renewal reminder emails (insurance, road tax, permit). Each school sets its own sender mailbox on the Users page; its password is kept
-// encrypted with SECRETS_KEY. REMINDER_KEY lets a daily scheduler start the check. SMTP_* is only a fallback for a school with no mailbox of its own.
+// Renewal reminder emails (insurance, road tax, permit): one sender address for the whole app (RESEND_API_KEY and MAIL_FROM), each school's
+// name shown as the sender and its own reply-to address set on the Users page. REMINDER_KEY lets a daily scheduler start the check.
+const mailer = createMailer(process.env);
 const REMINDER_KEY = (process.env.REMINDER_KEY || '').trim();
 
 const upload = multer({
@@ -256,7 +258,7 @@ app.use(async (req, res, next) => {
     // every request gets a service that can only see its own organisation's data
     req.service = createService(storage.forSchool(req.user.school_id), { readBill, user: req.user.identifier });
     req.attendance = createAttendance(storage.forSchool(req.user.school_id), { user: req.user.identifier }); // who was on a bus on a trip
-    req.emailSettings = createEmailSettings(storage.forSchool(req.user.school_id), { user: req.user.identifier });
+    req.emailSettings = createEmailSettings(storage.forSchool(req.user.school_id), { user: req.user.identifier, mailer });
     req.live = createLive(storage.forSchool(req.user.school_id), { user: req.user.identifier }); // the driver's phone app: trips, stops reached, bus positions
     return next();
   } catch (err) {
@@ -271,7 +273,7 @@ app.post('/api/reminders/run', async (req, res, next) => {
     const given = Buffer.from(String(req.get('authorization') || '').replace(/^Bearer\s+/i, ''));
     const want = Buffer.from(REMINDER_KEY);
     if (!REMINDER_KEY || given.length !== want.length || !crypto.timingSafeEqual(given, want)) return res.status(401).json({ error: 'Not allowed.' });
-    res.json(await runReminders({ storage, accounts, dryRun: req.query.dry === '1', log: console.log }));
+    res.json(await runReminders({ storage, accounts, mailer, dryRun: req.query.dry === '1', log: console.log }));
   } catch (err) {
     next(err);
   }
@@ -549,17 +551,17 @@ app.listen(PORT, HOST, () => {
   console.log(`  Files:                   ${files}`);
   console.log(`  Signup:                  ${!SIGNUP_ENABLED ? 'closed' : SIGNUP_CODE ? 'needs a signup code' : 'open to anyone'}`);
   console.log(`  AI bill reading:         ${process.env.ANTHROPIC_API_KEY ? 'on' : 'off (add ANTHROPIC_API_KEY to .env)'}`);
-  console.log(`  Renewal reminders:       each school's own mailbox${process.env.SECRETS_KEY ? '' : ' (add SECRETS_KEY so passwords can be saved)'}${REMINDER_KEY ? '' : '; add REMINDER_KEY so a daily scheduler can start the check'}`);
+  console.log(`  Renewal reminders:       ${mailer ? `on, sent from ${mailer.from}` : 'off (add RESEND_API_KEY and MAIL_FROM)'}${REMINDER_KEY ? '' : '; add REMINDER_KEY so a daily scheduler can start the check'}`);
   console.log('\n  Press Ctrl+C to stop.\n');
   // While the server is awake, also check once a day after 8 am (India time). Each reminder is sent once, so a restart does no harm.
-  {
+  if (mailer) {
     let checkedOn = '';
     const check = async () => {
       const day = indiaToday();
       const hour = Number(new Date().toLocaleString('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', hour12: false }));
       if (checkedOn === day || hour < 8) return;
       checkedOn = day;
-      try { await runReminders({ storage, accounts, today: day, log: console.log }); } catch (err) { checkedOn = ''; console.error('Reminder check failed:', err.message); }
+      try { await runReminders({ storage, accounts, mailer, today: day, log: console.log }); } catch (err) { checkedOn = ''; console.error('Reminder check failed:', err.message); }
     };
     setTimeout(check, 30 * 1000).unref();
     setInterval(check, 30 * 60 * 1000).unref();

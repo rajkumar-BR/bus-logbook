@@ -218,10 +218,9 @@ export const LIVE_TABS = {
     ['school_id', 'text'], ['attendance_id', 'text'], ['student_id', 'text'], ['bus_no', 'text'], ['att_date', 'date'], ['session', 'text'],
     ['marked_by', 'text'], ['marked_at', 'datetime'], ['status', 'text'],
   ],
-  // the mailbox a school sends its reminder emails from (one row per school); the password is kept encrypted, see src/secrets.js
+  // a school's reminder email settings (one row per school): where replies go
   'Email settings': [
-    ['school_id', 'text'], ['smtp_host', 'text'], ['smtp_port', 'number'], ['smtp_user', 'text'], ['smtp_pass', 'text'],
-    ['from_email', 'text'], ['from_name', 'text'], ['updated_by', 'text'], ['updated_at', 'datetime'],
+    ['school_id', 'text'], ['reply_to', 'text'], ['updated_by', 'text'], ['updated_at', 'datetime'],
   ],
   // the renewal reminder emails already sent, so each one goes out once: one row per bus, document, valid-until date and stage
   'Reminders sent': [

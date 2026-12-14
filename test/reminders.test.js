@@ -45,7 +45,7 @@ test('each reminder goes out once, to management users with an email, and a new 
     const accounts = { listSchools: async () => [{ school_id: 'school-t', school_name: 'Test School', status: 'approved' }, { school_id: 'school-w', school_name: 'Waiting', status: 'pending' }], listSchoolUsers: async () => users };
     const sent = [];
     const mailer = { send: async (m) => { sent.push(m); } };
-    const run = (today, extra = {}) => runReminders({ storage, accounts, mailerFor: () => mailer, today, ...extra });
+    const run = (today, extra = {}) => runReminders({ storage, accounts, mailer, today, ...extra });
 
     let r = await run('2026-12-14', { dryRun: true });
     assert.equal(sent.length, 0);
@@ -56,6 +56,7 @@ test('each reminder goes out once, to management users with an email, and a new 
     assert.equal(sent.length, 1);
     assert.equal(sent[0].to, 'boss@school.org');
     assert.match(sent[0].subject, /Test School: 2 bus documents/);
+    assert.equal(sent[0].fromName, ''); // this test school has no name row; real ones send under the school's name
 
     await run('2026-12-14'); // the same day again, and the next day: still the same stages, nothing new
     await run('2026-12-15');

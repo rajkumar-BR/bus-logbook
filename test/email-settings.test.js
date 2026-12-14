@@ -1,58 +1,49 @@
-// Each school's own sender mailbox for the reminder emails.
+// The app's one sender address, and each school's reply-to address.
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createMailer } from '../src/mailer.js';
 import { createEmailSettings } from '../src/email-settings.js';
-import { encrypt, decrypt } from '../src/secrets.js';
 import { opts, freshStorage } from './helpers/pg-storage.js';
 
-test('a password is stored as unreadable text and comes back only with the same key', () => {
-  const a = encrypt('abcd efgh', 'key-one');
-  assert.ok(!a.includes('abcd'));
-  assert.notEqual(a, encrypt('abcd efgh', 'key-one')); // a fresh random start each time
-  assert.equal(decrypt(a, 'key-one'), 'abcd efgh');
-  assert.equal(decrypt(a, 'key-two'), '');
-  assert.equal(decrypt('rubbish', 'key-one'), '');
-  assert.throws(() => encrypt('x', ''));
+test('the mailer needs both settings, sends through the email service with the school name and reply-to, and reports its errors', async () => {
+  assert.equal(createMailer({}), null);
+  assert.equal(createMailer({ RESEND_API_KEY: 'k' }), null);
+  assert.throws(() => createMailer({ RESEND_API_KEY: 'k', MAIL_FROM: 'not an address' }), /MAIL_FROM/);
+  const calls = [];
+  const fetchFn = async (url, init) => { calls.push({ url, ...init, body: JSON.parse(init.body) }); return calls.length === 1 ? { ok: true, json: async () => ({ id: 'e1' }) } : { ok: false, status: 403, json: async () => ({ message: 'The domain is not verified' }) }; };
+  const m = createMailer({ RESEND_API_KEY: 'secret-key', MAIL_FROM: 'transportreminders@buslogbook.com' }, fetchFn);
+  await m.send({ to: 'a@b.org', subject: 'S', text: 'T', html: '<p>T</p>', fromName: 'Little "Flower" <School>', replyTo: 'office@school.org' });
+  assert.equal(calls[0].url, 'https://api.resend.com/emails');
+  assert.equal(calls[0].headers.Authorization, 'Bearer secret-key');
+  assert.deepEqual([calls[0].body.from, calls[0].body.to, calls[0].body.reply_to], ['Little Flower School <transportreminders@buslogbook.com>', ['a@b.org'], 'office@school.org']);
+  await assert.rejects(() => m.send({ to: 'a@b.org', subject: 'S', text: 'T' }), /domain is not verified/);
+  assert.equal(calls[1].body.reply_to, undefined);
+  assert.equal(calls[1].body.from, 'transportreminders@buslogbook.com');
 });
 
-test('each school keeps its own mailbox; the password is never shown; a blank password keeps the old one', opts, async () => {
+test('each school has its own reply-to address and sends under its own name; only the address is stored', opts, async () => {
   const storage = await freshStorage();
   try {
-    const a = createEmailSettings(storage.forSchool('school-a'), { secret: 'k', user: 'amy', fallback: () => null });
-    const b = createEmailSettings(storage.forSchool('school-b'), { secret: 'k', user: 'bob', fallback: () => null });
-    assert.equal((await a.get()).configured, false);
-    assert.equal(await a.mailer(), null);
-    const good = { smtp_host: 'SMTP.Gmail.com', smtp_port: 465, from_email: 'Office@A.org', from_name: 'School "A"', smtp_pass: 'secret pass' };
-    const saved = await a.save(good);
-    assert.deepEqual([saved.smtp_host, saved.from_email, saved.from_name, saved.smtp_user, saved.has_password, saved.configured], ['smtp.gmail.com', 'office@a.org', 'School A', 'office@a.org', true, true]);
-    assert.ok(!JSON.stringify(saved).includes('secret pass'));
-    const own = storage.forSchool('school-a');
-    const raw = (await own.live.find('Email settings'))[0];
-    assert.ok(!raw.smtp_pass.includes('secret pass'));
-    assert.equal((await a.mailer()).from, 'office@a.org');
-    assert.equal((await b.get()).configured, false); // another school sees nothing of it
-    await a.save({ ...good, smtp_host: 'smtp.zoho.in', smtp_pass: '' }); // blank = keep
-    const rows = await own.live.find('Email settings');
-    assert.equal(rows.length, 1);
-    assert.equal(rows[0].smtp_pass, raw.smtp_pass);
-    assert.equal((await a.get()).smtp_host, 'smtp.zoho.in');
-    await b.save({ ...good, from_email: 'office@b.org' });
-    assert.equal((await b.mailer()).from, 'office@b.org');
-    assert.equal((await a.mailer()).from, 'office@a.org');
-  } finally { await storage.drop(); }
-});
-
-test('mailbox settings are checked', opts, async () => {
-  const storage = await freshStorage();
-  try {
-    const s = createEmailSettings(storage.forSchool('school-a'), { secret: 'k', fallback: () => null });
-    const ok = { smtp_host: 'smtp.gmail.com', smtp_port: 465, from_email: 'o@a.org', smtp_pass: 'p' };
-    const cases = [[{ smtp_host: '' }, /mail server/], [{ smtp_host: 'localhost' }, /public name/], [{ smtp_host: '10.0.0.5' }, /public name/], [{ smtp_host: '169.254.169.254' }, /public name/], [{ smtp_host: 'db.internal' }, /public name/], [{ smtp_port: 5432 }, /port/], [{ from_email: 'nope' }, /sender email/], [{ smtp_pass: '' }, /password/]];
-    for (const [bad, why] of cases) await assert.rejects(() => s.save({ ...ok, ...bad }), why);
-    const noKey = createEmailSettings(storage.forSchool('school-a'), { secret: '', fallback: () => null });
-    await assert.rejects(() => noKey.save(ok), /SECRETS_KEY/);
-    assert.equal((await s.get()).configured, false);
-    await assert.rejects(() => s.sendTest('x@y.org'), /Save the mailbox/);
+    const sent = [];
+    const mailer = { from: 'transportreminders@buslogbook.com', send: async (m) => { sent.push(m); } };
+    const mk = (id) => createEmailSettings(storage.forSchool(id), { user: id, mailer });
+    await storage.forSchool('school-a').transact((tx) => tx.append('Schools', [{ school_name: 'School A', status: 'approved' }]));
+    await storage.forSchool('school-b').transact((tx) => tx.append('Schools', [{ school_name: 'School B', status: 'approved' }]));
+    const a = mk('school-a');
+    const b = mk('school-b');
+    assert.deepEqual(await a.get(), { reply_to: '', school_name: 'School A', sender_address: 'transportreminders@buslogbook.com', configured: true, updated_by: '', updated_at: '' });
+    await assert.rejects(() => a.save({ reply_to: 'nope' }), /valid email/);
+    assert.equal((await a.save({ reply_to: ' Office@A.org ' })).reply_to, 'office@a.org');
+    await a.save({ reply_to: 'front@a.org' }); // a second save changes the same row
+    assert.equal((await storage.forSchool('school-a').live.find('Email settings')).length, 1);
+    await a.send({ to: 'x@y.org', subject: 'S', text: 'T' });
+    await b.send({ to: 'x@y.org', subject: 'S', text: 'T' });
+    assert.deepEqual(sent.map((m) => [m.fromName, m.replyTo]), [['School A', 'front@a.org'], ['School B', '']]);
+    assert.deepEqual(await b.sendTest('me@y.org'), { sent_to: 'me@y.org', from: 'transportreminders@buslogbook.com' });
+    await assert.rejects(() => b.sendTest('bad'), /address to send the test to/);
+    const off = createEmailSettings(storage.forSchool('school-a'), { mailer: null });
+    assert.equal((await off.get()).configured, false);
+    await assert.rejects(() => off.sendTest('me@y.org'), /cannot send email/);
   } finally { await storage.drop(); }
 });

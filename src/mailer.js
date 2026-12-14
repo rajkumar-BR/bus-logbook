@@ -1,26 +1,33 @@
-// Sends email through an SMTP mailbox (Gmail with an app password, Zoho, Brevo, your host's mail...).
-// Each school sets its own mailbox on the Users page (src/email-settings.js). The server's SMTP_* settings are only a fallback for
-// schools that have not set one: SMTP_HOST, SMTP_PORT (587 or 465), SMTP_USER, SMTP_PASS, MAIL_FROM.
+// Sends email through Resend (resend.com), with one sender address for the whole app, for example transportreminders@buslogbook.com.
+// The domain of that address is verified once in Resend (a few DNS records); after that no mailbox or password is needed.
+// Settings of the server:  RESEND_API_KEY  (from the Resend dashboard)   MAIL_FROM  (the sender address, on the verified domain)
+// Without both, the app sends no email.
 
-import nodemailer from 'nodemailer';
+const isEmail = (v) => /^[^@\s,;<>]+@[^@\s,;<>]+\.[^@\s,;<>]+$/.test(v);
 
-// config: { host, port, user, pass, from_email, from_name }. Returns null when there is no host.
-export function createMailer({ host, port, user, pass, from_email, from_name } = {}) {
-  if (!host) return null;
-  const p = Number(port) || 587;
-  const from = String(from_email || user || '').trim();
-  if (!from) throw new Error('There is no sender address.');
-  const transport = nodemailer.createTransport({
-    host, port: p, secure: p === 465,
-    auth: user ? { user, pass: pass || '' } : undefined,
-    connectionTimeout: 15000, greetingTimeout: 15000, socketTimeout: 20000,
-  });
-  const sender = from_name ? { name: String(from_name), address: from } : from;
-  return { from, send: ({ to, subject, text, html }) => transport.sendMail({ from: sender, to, subject, text, html }) };
-}
-
-export function mailerFromEnv(env = process.env) {
-  if (!env.SMTP_HOST) return null;
-  const m = String(env.MAIL_FROM || '').match(/^\s*(?:"?([^"<]*?)"?\s*)?<([^>]+)>\s*$/);
-  return createMailer({ host: env.SMTP_HOST, port: env.SMTP_PORT, user: env.SMTP_USER, pass: env.SMTP_PASS, from_email: m ? m[2] : (env.MAIL_FROM || env.SMTP_USER), from_name: m ? (m[1] || '') : '' });
+export function createMailer(env = process.env, fetchFn = fetch) {
+  const key = String(env.RESEND_API_KEY || '').trim();
+  const address = String(env.MAIL_FROM || '').trim();
+  if (!key || !address) return null;
+  if (!isEmail(address)) throw new Error('MAIL_FROM must be just an email address, like transportreminders@buslogbook.com.');
+  return {
+    from: address,
+    // fromName is shown as the sender (the school's name); replyTo is where a reply goes (the school's own address)
+    async send({ to, subject, text, html, replyTo = '', fromName = '' }) {
+      const name = String(fromName).replace(/[<>"\r\n]/g, '').trim();
+      const body = { from: name ? `${name} <${address}>` : address, to: [to], subject, text, html };
+      if (replyTo) body.reply_to = replyTo;
+      const res = await fetchFn('https://api.resend.com/emails', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(20000),
+      });
+      if (!res.ok) {
+        const info = await res.json().catch(() => ({}));
+        throw new Error(info.message || `The email service answered ${res.status}.`);
+      }
+      return res.json().catch(() => ({}));
+    },
+  };
 }

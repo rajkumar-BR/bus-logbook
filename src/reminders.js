@@ -8,7 +8,8 @@
 // A stage that was missed (the server was asleep) is still sent the next time the check runs. The newest stage reached is the one sent.
 // A reminder stops by itself when the new valid-until date is added: the old date no longer counts as the latest one.
 //
-// The check goes to every approved organisation and emails its management users who have an email address.
+// The check goes to every approved organisation and emails each of its management users who has an email address (one email each).
+// All emails leave from the app's one sender address, showing the school's name; replies go to the address the school chose.
 
 import { createService } from './service.js';
 import { createEmailSettings } from './email-settings.js';
@@ -52,8 +53,8 @@ export function emailFor(school, items) {
 }
 
 // Checks every approved organisation and emails what is due. dryRun lists what would be sent and sends nothing.
-// mailerFor(schoolStorage) gives the mailer of that school (tests pass their own); by default each school's own mailbox is used.
-export async function runReminders({ storage, accounts, mailerFor = (own) => createEmailSettings(own).mailer(), today = indiaToday(), dryRun = false, log = () => {} }) {
+// mailer is the app's sender (src/mailer.js); null when the server has no email service set up.
+export async function runReminders({ storage, accounts, mailer = null, today = indiaToday(), dryRun = false, log = () => {} }) {
   const result = { today, sent: 0, schools: [] };
   const schools = (await accounts.listSchools()).filter((s) => s.status === 'approved');
   for (const school of schools) {
@@ -68,10 +69,10 @@ export async function runReminders({ storage, accounts, mailerFor = (own) => cre
     result.schools.push(entry);
     if (!items.length || dryRun) { if (dryRun) entry.items = items; continue; }
     if (!to.length) { entry.note = 'no management user has an email address'; continue; }
-    const mailer = await mailerFor(own);
-    if (!mailer) { entry.note = 'this school has not set up its sender email'; continue; }
+    if (!mailer) { entry.note = 'the server has no email service set up (RESEND_API_KEY and MAIL_FROM)'; continue; }
     const mail = emailFor(school.school_name || school.school_id, items);
-    try { await mailer.send({ to: to.join(', '), ...mail }); } catch (err) { entry.note = `the email could not be sent: ${String(err.message || err).slice(0, 200)}`; log(`Reminder email for ${school.school_id} failed: ${entry.note}`); continue; } // the other schools still go out; this one is tried again at the next check
+    const sender = createEmailSettings(own, { mailer });
+    try { for (const address of to) await sender.send({ to: address, ...mail }); } catch (err) { entry.note = `the email could not be sent: ${String(err.message || err).slice(0, 200)}`; log(`Reminder email for ${school.school_id} failed: ${entry.note}`); continue; } // the other schools still go out; this one is tried again at the next check
     const stamp = new Date().toISOString().replace(/\.\d{3}Z$/, 'Z');
     await own.live.append('Reminders sent', items.map((i) => ({ bus_no: i.bus_no, doc_type: i.doc_type, valid_until: i.valid_until, stage: i.stage, sent_at: stamp, sent_to: to.join(', ') })));
     entry.sent = true;
