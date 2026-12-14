@@ -198,7 +198,7 @@ export const DEFAULT_SETTINGS = [
 // Tables for the driver's phone app. They are read and written one query at a time (storage.live), not loaded with every
 // transaction, because bus positions come in every few seconds. Times here are UTC ISO strings like 2026-12-02T03:45:10Z.
 // extra indexes (besides school_id) for the tables that grow every day: a page asks for one bus on one date
-export const EXTRA_INDEXES = { Attendance: ['school_id', 'att_date', 'bus_no'] };
+export const EXTRA_INDEXES = { Attendance: ['school_id', 'att_date', 'bus_no'], 'Reminders sent': ['school_id', 'bus_no'] };
 
 export const LIVE_TABS = {
   // one trip driven by a driver: kept for good
@@ -217,6 +217,15 @@ export const LIVE_TABS = {
   Attendance: [
     ['school_id', 'text'], ['attendance_id', 'text'], ['student_id', 'text'], ['bus_no', 'text'], ['att_date', 'date'], ['session', 'text'],
     ['marked_by', 'text'], ['marked_at', 'datetime'], ['status', 'text'],
+  ],
+  // the mailbox a school sends its reminder emails from (one row per school); the password is kept encrypted, see src/secrets.js
+  'Email settings': [
+    ['school_id', 'text'], ['smtp_host', 'text'], ['smtp_port', 'number'], ['smtp_user', 'text'], ['smtp_pass', 'text'],
+    ['from_email', 'text'], ['from_name', 'text'], ['updated_by', 'text'], ['updated_at', 'datetime'],
+  ],
+  // the renewal reminder emails already sent, so each one goes out once: one row per bus, document, valid-until date and stage
+  'Reminders sent': [
+    ['school_id', 'text'], ['bus_no', 'text'], ['doc_type', 'text'], ['valid_until', 'date'], ['stage', 'text'], ['sent_at', 'datetime'], ['sent_to', 'text'],
   ],
   // where the bus was: removed after POSITION_DAYS days
   'Bus positions': [

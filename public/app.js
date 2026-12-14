@@ -1597,6 +1597,7 @@ const rolePill = (role, label) => `<span class="pill ${ROLE_PILL[role] || 'warn'
 
 async function viewUsers() {
   const data = await api('/api/users');
+  const mail = isManager ? await api('/api/email-settings') : null; // the school's sender mailbox for reminder emails
   const label = Object.fromEntries(data.roles.map((r) => [r.role, r.label]));
   const pending = data.users.filter((u) => u.status === 'pending');
   const when = (iso) => (iso ? fullDate(String(iso).slice(0, 10)) : '—');
@@ -1629,6 +1630,7 @@ async function viewUsers() {
       <div class="tbl-wrap"><table><thead><tr><th>Name</th><th>Phone / email</th><th>Role</th><th>Bus</th><th>Status</th><th>Registered</th><th class="mgr-only">Actions</th></tr></thead>
       <tbody>${data.users.map(row).join('')}</tbody></table></div>
     </div>
+    ${mail ? emailPanel(mail) : ''}
     <div class="panel report-panel">
       <div class="panel-h"><h2>Access by role</h2><span class="hint">What each role can open and do</span></div>
       <div class="tbl-wrap"><table><thead><tr><th>Role</th><th>Pages</th><th>Can do</th><th>Can create an account</th></tr></thead>
@@ -1663,6 +1665,44 @@ async function viewUsers() {
   }));
   $$('[data-upass]').forEach((b) => b.addEventListener('click', () => askNewPassword(find(b.dataset.upass), act)));
   $$('[data-uedit]').forEach((b) => b.addEventListener('click', () => editUserDialog(find(b.dataset.uedit), data, act)));
+  if (mail) wireEmailPanel(mail);
+}
+
+// The mailbox this school's reminder emails (insurance, road tax and permit running out) are sent from.
+function emailPanel(m) {
+  const state = m.configured ? '<span class="pill ok"><i></i>Set up</span>' : m.uses_server_mailbox ? '<span class="pill warn"><i></i>Using the server mailbox</span>' : '<span class="pill crit"><i></i>Not set up: no reminders are sent</span>';
+  return `<div class="panel report-panel" id="mail-panel">
+    <div class="panel-h"><h2>Reminder emails</h2><span class="hint">Management users who have an email address get a reminder 30 days and 7 days before, and on the day, insurance, road tax or a permit runs out</span></div>
+    <form id="mail-form" class="op-bar" style="flex-wrap:wrap;align-items:flex-end;gap:12px" novalidate>
+      <div class="field"><label for="mail-from">Sender email</label><input id="mail-from" type="email" maxlength="120" placeholder="office@yourschool.org" value="${esc(m.from_email)}"></div>
+      <div class="field"><label for="mail-name">Sender name <span class="hint">(optional)</span></label><input id="mail-name" maxlength="80" placeholder="Little Flower School" value="${esc(m.from_name)}"></div>
+      <div class="field"><label for="mail-host">Mail server</label><input id="mail-host" maxlength="100" placeholder="smtp.gmail.com" value="${esc(m.smtp_host)}"></div>
+      <div class="field"><label for="mail-port">Port</label><select id="mail-port">${[465, 587].map((p) => `<option ${Number(m.smtp_port) === p ? 'selected' : ''}>${p}</option>`).join('')}</select></div>
+      <div class="field"><label for="mail-user">Username <span class="hint">(blank = the sender email)</span></label><input id="mail-user" maxlength="120" autocomplete="off" value="${esc(m.smtp_user === m.from_email ? '' : m.smtp_user)}"></div>
+      <div class="field"><label for="mail-pass">Password</label><input id="mail-pass" type="password" autocomplete="new-password" placeholder="${m.has_password ? 'Saved. Leave blank to keep it' : 'App password'}"></div>
+      <div><button class="btn" type="submit" id="mail-save">Save</button> <button class="btn ghost" type="button" id="mail-test" ${m.configured ? '' : 'disabled'}>Send a test email</button></div>
+    </form>
+    <p class="hint" style="padding:0 16px 14px">${state} · For Gmail use smtp.gmail.com, port 465, and an <b>app password</b> (Google account → Security → App passwords), not the normal password.${m.can_store_password ? '' : ' <b>This server cannot keep a password yet: SECRETS_KEY is not set.</b>'}${m.updated_at ? ` Last changed by ${esc(m.updated_by)}.` : ''}</p>
+  </div>`;
+}
+function wireEmailPanel() {
+  const val = (id) => $(`#${id}`).value;
+  $('#mail-form').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    $('#mail-save').disabled = true;
+    try {
+      await putJSON('/api/email-settings', { from_email: val('mail-from'), from_name: val('mail-name'), smtp_host: val('mail-host'), smtp_port: val('mail-port'), smtp_user: val('mail-user'), smtp_pass: val('mail-pass') });
+      toast('Saved. Press "Send a test email" to check it.');
+      router();
+    } catch (err) { toast(err.message); $('#mail-save').disabled = false; }
+  });
+  $('#mail-test').addEventListener('click', async (ev) => {
+    const to = prompt('Send a test email to which address?', '');
+    if (!to) return;
+    ev.target.disabled = true;
+    try { const r = await postJSON('/api/email-settings/test', { to }); toast(`Test email sent to ${r.sent_to}.`); } catch (err) { toast(err.message); }
+    ev.target.disabled = false;
+  });
 }
 
 function editUserDialog(u, data, act) {

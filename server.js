@@ -13,6 +13,8 @@ import { createService } from './src/service.js';
 import { createLive } from './src/live.js';
 import { createAttendance } from './src/attendance.js';
 import { createAccounts } from './src/accounts.js';
+import { createEmailSettings } from './src/email-settings.js';
+import { runReminders, indiaToday } from './src/reminders.js';
 import { contentTypeFor, isSafeLink } from './src/storage/files.js';
 import { createBillReader, UserError } from './src/ai.js';
 import { mayCall, isManagement, needsApproval, ACCESS, ROLES, ROLE_LABELS } from './src/permissions.js';
@@ -36,6 +38,9 @@ const PAYMENT_URL = /^https:\/\//.test(process.env.PAYMENT_URL || '') ? process.
 const PAYMENT_NOTE = (process.env.PAYMENT_NOTE || '').trim();
 const SUPPORT_EMAIL = (process.env.SUPPORT_EMAIL || '').trim();
 const readBill = createBillReader(process.env.ANTHROPIC_API_KEY);
+// Renewal reminder emails (insurance, road tax, permit). Each school sets its own sender mailbox on the Users page; its password is kept
+// encrypted with SECRETS_KEY. REMINDER_KEY lets a daily scheduler start the check. SMTP_* is only a fallback for a school with no mailbox of its own.
+const REMINDER_KEY = (process.env.REMINDER_KEY || '').trim();
 
 const upload = multer({
   storage: multer.memoryStorage(),
@@ -224,7 +229,7 @@ const WAITING_PATHS = ['/pending.html', '/pending.js', '/api/account'];
 
 app.use(async (req, res, next) => {
   try {
-    const publicPaths = ['/healthz', '/login.html', '/login.js', '/signup.html', '/signup.js', '/join.html', '/join.js', '/forgot.html', '/forgot.js', '/api/login', '/api/logout', '/api/signup', '/api/join', '/api/forgot-password', '/api/public-config'];
+    const publicPaths = ['/healthz', '/login.html', '/login.js', '/signup.html', '/signup.js', '/join.html', '/join.js', '/forgot.html', '/forgot.js', '/api/login', '/api/logout', '/api/signup', '/api/join', '/api/forgot-password', '/api/public-config', '/api/reminders/run'];
     if (publicPaths.includes(req.path)) return next();
     req.user = await currentUser(req);
     if (!req.user) {
@@ -251,10 +256,24 @@ app.use(async (req, res, next) => {
     // every request gets a service that can only see its own organisation's data
     req.service = createService(storage.forSchool(req.user.school_id), { readBill, user: req.user.identifier });
     req.attendance = createAttendance(storage.forSchool(req.user.school_id), { user: req.user.identifier }); // who was on a bus on a trip
+    req.emailSettings = createEmailSettings(storage.forSchool(req.user.school_id), { user: req.user.identifier });
     req.live = createLive(storage.forSchool(req.user.school_id), { user: req.user.identifier }); // the driver's phone app: trips, stops reached, bus positions
     return next();
   } catch (err) {
     return next(err);
+  }
+});
+
+// Called once a day by a scheduler (for example cron-job.org) with the header  Authorization: Bearer <REMINDER_KEY>.
+// Add ?dry=1 to see what would be sent without sending anything. Every reminder is sent once, so calling it more often is harmless.
+app.post('/api/reminders/run', async (req, res, next) => {
+  try {
+    const given = Buffer.from(String(req.get('authorization') || '').replace(/^Bearer\s+/i, ''));
+    const want = Buffer.from(REMINDER_KEY);
+    if (!REMINDER_KEY || given.length !== want.length || !crypto.timingSafeEqual(given, want)) return res.status(401).json({ error: 'Not allowed.' });
+    res.json(await runReminders({ storage, accounts, dryRun: req.query.dry === '1', log: console.log }));
+  } catch (err) {
+    next(err);
   }
 });
 
@@ -369,6 +388,9 @@ app.get('/api/lists', wrap(async (req) => {
   const lists = await req.service.getLists();
   return isDriver(req) ? { ...lists, buses: onlyOwnBus(req, lists.buses) } : lists;
 }));
+app.get('/api/email-settings', wrap((req) => req.emailSettings.get()));
+app.put('/api/email-settings', wrap((req) => req.emailSettings.save(req.body || {})));
+app.post('/api/email-settings/test', wrap((req) => req.emailSettings.sendTest((req.body || {}).to || req.user.email)));
 app.get('/api/fleet', wrap((req) => req.service.getFleet()));
 app.get('/api/buses', wrap(async (req) => onlyOwnBus(req, await req.service.listBuses())));
 app.post('/api/buses', wrap((req) => req.service.addBus(req.body)));
@@ -526,5 +548,19 @@ app.listen(PORT, HOST, () => {
   console.log(`  Files:                   ${files}`);
   console.log(`  Signup:                  ${!SIGNUP_ENABLED ? 'closed' : SIGNUP_CODE ? 'needs a signup code' : 'open to anyone'}`);
   console.log(`  AI bill reading:         ${process.env.ANTHROPIC_API_KEY ? 'on' : 'off (add ANTHROPIC_API_KEY to .env)'}`);
+  console.log(`  Renewal reminders:       each school's own mailbox${process.env.SECRETS_KEY ? '' : ' (add SECRETS_KEY so passwords can be saved)'}${REMINDER_KEY ? '' : '; add REMINDER_KEY so a daily scheduler can start the check'}`);
   console.log('\n  Press Ctrl+C to stop.\n');
+  // While the server is awake, also check once a day after 8 am (India time). Each reminder is sent once, so a restart does no harm.
+  {
+    let checkedOn = '';
+    const check = async () => {
+      const day = indiaToday();
+      const hour = Number(new Date().toLocaleString('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', hour12: false }));
+      if (checkedOn === day || hour < 8) return;
+      checkedOn = day;
+      try { await runReminders({ storage, accounts, today: day, log: console.log }); } catch (err) { checkedOn = ''; console.error('Reminder check failed:', err.message); }
+    };
+    setTimeout(check, 30 * 1000).unref();
+    setInterval(check, 30 * 60 * 1000).unref();
+  }
 });

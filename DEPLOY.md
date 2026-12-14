@@ -62,3 +62,15 @@ Organisations you create this way are approved straight away. Ones that sign up 
 - Set a strong `SIGNUP_CODE`, or `ALLOW_SIGNUP=false` and create organisations yourself.
 - Email addresses are not verified and there is no password reset by email yet. Reset passwords with `node scripts/admin.js set-password <email>`.
 - Payment is confirmed by you, not automatically.
+
+## Renewal reminder emails
+
+The app emails the management users (those with an email address on the Users page) when a bus's insurance, road tax or permit is about to run out: once within 30 days, once within 7 days, on the day, and then weekly until the new valid-until date is added. Each reminder is sent once.
+
+Each school sends from its own mailbox:
+
+1. In Render add `SECRETS_KEY` (a long random text; the mailbox passwords are stored encrypted with it, so keep it) and `REMINDER_KEY` (another long random text).
+2. Each school's management opens the **Users** page, fills in **Reminder emails** (sender email, mail server, port, password) and presses **Send a test email**. For Gmail: `smtp.gmail.com`, port `465`, and an app password (Google account, Security, App passwords), not the normal password.
+3. The free Render plan sleeps, so something must wake it once a day. In cron-job.org (free) add a job at about 8:00 India time: `POST https://<your-app>.onrender.com/api/reminders/run` with the header `Authorization: Bearer <REMINDER_KEY>`. It checks every school. Add `?dry=1` to the address to see what would be sent without sending.
+
+A school that has not set a mailbox sends nothing. `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS` and `MAIL_FROM` can optionally be set on the server as a mailbox for schools without their own.
