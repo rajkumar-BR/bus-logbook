@@ -491,3 +491,8 @@ body:not(.is-manager):not(.is-staff):not(.is-incharge) .tt-loc{display:none!impo
 .rtabs-main{margin-bottom:6px}
 .rtabs-main a{font-size:16px;padding:10px 20px}
 .rtabs-main + .rtabs a{font-size:14px;padding:7px 14px}
+
+/* attendance: students on a bus but with no stop chosen yet are orange */
+.att-nostop th{background:var(--warn-soft);color:var(--warn)}
+.att-nostop-row td{background:color-mix(in srgb,var(--warn-soft) 35%,transparent)}
+.att-nostop-row td:first-child{box-shadow:inset 3px 0 0 var(--warn)}

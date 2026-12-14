@@ -2325,8 +2325,9 @@ async function viewAttendance(busArg = '') {
   const noStop = [];
   for (const s of mine) (byStop.get(s.stop) || noStop).push(s);
   const cols = (canMark ? 1 : 0) + 4 + (canEdit ? 1 : 0);
-  const stopRows = (title, list) => `<tr class="att-village att-stop" data-stop-head><th colspan="${cols}">${esc(title)} · <span class="att-count">${list.length} student${list.length === 1 ? '' : 's'}</span></th></tr>`
-    + (list.length ? list.map((s) => row(s, true)).join('') : `<tr data-stop-empty><td colspan="${cols}" class="hint">No students at this stop yet.</td></tr>`);
+  // extra: a class for the students who have no stop yet, shown in orange
+  const stopRows = (title, list, extra = '') => `<tr class="att-village att-stop ${extra}" data-stop-head><th colspan="${cols}">${esc(title)} · <span class="att-count">${list.length} student${list.length === 1 ? '' : 's'}</span></th></tr>`
+    + (list.length ? list.map((s) => (extra ? row(s, true).replace('<tr ', `<tr class="${extra}-row" `) : row(s, true))).join('') : `<tr data-stop-empty><td colspan="${cols}" class="hint">No students at this stop yet.</td></tr>`);
   const villageRows = [];
   let lastVillage = null;
   const outRows = [];
@@ -2363,7 +2364,7 @@ async function viewAttendance(busArg = '') {
       ${canEdit ? `<div><div class="n">${data.students.length - waiting.length}</div><div class="d">Students on a bus</div></div><div><div class="n">${waiting.length}</div><div class="d">Not on a bus yet</div></div>` : ''}
     </div>
     ${canMark && !isOut && mine.length ? `<div class="att-bar"><button type="button" class="btn ghost" id="att-all">Mark all present</button> <button type="button" class="btn ghost" id="att-none">Clear</button> <button type="button" class="btn" id="att-save">Save attendance</button> <span class="hint" id="att-dirty"></span></div>` : ''}
-    ${isOut ? (outRows.length ? `<div class="panel report-panel"><div class="tbl-wrap"><table>${head(false)}<tbody>${outRows.join('')}</tbody></table></div></div>` : '<div class="panel report-panel"><p class="hint" style="padding:14px">No student is on Outbus yet. Choose Outbus when you edit a student, or for a whole village under Not on a bus yet.</p></div>') : cur.stops.length || noStop.length ? `<div class="panel report-panel att-group"><div class="tbl-wrap"><table>${head(true)}<tbody>${cur.stops.map((s) => stopRows(s, byStop.get(s))).join('')}${noStop.length ? stopRows('No stop chosen yet', noStop) : ''}</tbody></table></div></div>` : '<div class="panel report-panel"><p class="hint" style="padding:14px">This bus has no stops yet. Add its stops on the Timetable page.</p></div>'}
+    ${isOut ? (outRows.length ? `<div class="panel report-panel"><div class="tbl-wrap"><table>${head(false)}<tbody>${outRows.join('')}</tbody></table></div></div>` : '<div class="panel report-panel"><p class="hint" style="padding:14px">No student is on Outbus yet. Choose Outbus when you edit a student, or for a whole village under Not on a bus yet.</p></div>') : cur.stops.length || noStop.length ? `<div class="panel report-panel att-group"><div class="tbl-wrap"><table>${head(true)}<tbody>${cur.stops.map((s) => stopRows(s, byStop.get(s))).join('')}${noStop.length ? stopRows('No stop chosen yet', noStop, 'att-nostop') : ''}</tbody></table></div></div>` : '<div class="panel report-panel"><p class="hint" style="padding:14px">This bus has no stops yet. Add its stops on the Timetable page.</p></div>'}
     ${canEdit && waiting.length ? `<div class="panel report-panel" id="att-waiting"><div class="panel-h"><h2>Not on a bus yet · ${waiting.length}</h2><span class="hint">Put a whole village on a bus at once, or open a student to choose the bus and stop</span></div>
       <div class="tbl-wrap"><table>${head(false)}<tbody>${villageRows.join('')}</tbody></table></div></div>` : ''}`;
 
