@@ -1064,7 +1064,7 @@ function expenseCategoryOptions(lists, busNo, groupKey) {
 function addCategoryDialog(busNo) {
   const dlg = document.createElement('dialog');
   dlg.className = 'dlg';
-  dlg.innerHTML = `<form id="ac-form" novalidate><h2>Add a category</h2>
+  dlg.innerHTML = `<form id="ac-form" novalidate><h2>Add an Expense Category</h2>
     <div class="error" id="ac-error" hidden></div>
     <div class="dlg-grid">
       <div class="field"><label for="ac-bus">Bus number</label><select id="ac-bus" disabled><option>${esc(busNo)}</option></select></div>
@@ -1101,8 +1101,8 @@ function addCategoryDialog(busNo) {
 // The expense tabs, Record a bus day and the others live on each bus's own page. The bus is fixed to the page's bus.
 // One form per expense tab: ids start with the prefix (exd = Driver expense, ext = Insurance / tax).
 const EXPENSE_TABS = {
-  driver: { prefix: 'exd', title: 'Driver expense', hint: "Driver and cleaner salary and beta, daily running costs (toll, parking…) and names added with Add a category: adds to that bus's expenses for the day" },
-  tax: { prefix: 'ext', title: 'Insurance / tax', hint: "Insurance, F.C, road tax, broker costs and names added with Add a category: adds to that bus's expenses for the day. Insurance, F.C and tax set the document's new valid-until date" },
+  driver: { prefix: 'exd', title: 'Driver expense', hint: "Driver and cleaner salary and beta, daily running costs (toll, parking…) and names added with Add an Expense Category: adds to that bus's expenses for the day" },
+  tax: { prefix: 'ext', title: 'Insurance / tax', hint: "Insurance, F.C, road tax, broker costs and names added with Add an Expense Category: adds to that bus's expenses for the day. Insurance, F.C and tax set the document's new valid-until date" },
 };
 const GROUP_OF_TAB = { driver: 'driver', tax: 'insurance_tax' };
 function expensePanel(lists, busNo, tab) {
@@ -1530,7 +1530,7 @@ async function viewBusLimited(busNo) {
       <div><h1>${esc(busName(b.bus_no))}${b.route ? ` · ${esc(b.route)}` : ''}</h1>
         <p class="sub">${esc([b.make_model, b.year, b.seats ? `${b.seats} seats` : '', b.reg_no, b.driver_name ? `Driver ${b.driver_name}` : '', b.cleaner_name ? `Cleaner ${b.cleaner_name}` : '', b.incharge_name ? `In-charge ${b.incharge_name}` : ''].filter(Boolean).join(' · '))}</p>
         <div style="margin-top:6px">${pill(b.status)}</div></div>
-      <div class="head-actions"><a class="btn ghost" href="#timetable/${encodeURIComponent(b.bus_no)}">Timetable</a>${userRole === 'driver' ? '' : ' <button type="button" class="btn ghost" id="add-category">Add a category</button>'}</div>
+      <div class="head-actions"><a class="btn ghost" href="#timetable/${encodeURIComponent(b.bus_no)}">Timetable</a>${userRole === 'driver' ? '' : ' <button type="button" class="btn ghost" id="add-category">Add an Expense Category</button>'}</div>
     </div>
     <nav class="rtabs" id="bus-tabs" aria-label="Bus sections">${tabs.map(([k, l], i) => `<a href="#bus/${encodeURIComponent(b.bus_no)}" data-tab="${k}" ${i === 0 ? 'aria-current="page"' : ''}>${l}</a>`).join('')}</nav>
     <div id="tab-day">${panels.day}</div>
@@ -1838,7 +1838,7 @@ async function viewBus(busNo) {
       <div><h1>${esc(busName(b.bus_no))}${b.route ? ` · ${esc(b.route)}` : ''}</h1>
         <p class="sub">${esc([b.make_model, b.year, b.seats ? `${b.seats} seats` : '', b.reg_no, b.driver_name ? `Driver ${b.driver_name}` : '', b.cleaner_name ? `Cleaner ${b.cleaner_name}` : '', b.incharge_name ? `In-charge ${b.incharge_name}` : ''].filter(Boolean).join(' · '))}</p>
         <div style="margin-top:6px">${pill(b.status)}${b.active === false ? ' <span class="hint">Retired: not shown in the fleet</span>' : ''}</div></div>
-      <div class="head-actions"><a class="btn ghost" href="#timetable/${encodeURIComponent(b.bus_no)}">Timetable</a> <a class="btn ghost" href="#editbus/${encodeURIComponent(b.bus_no)}">Edit bus</a> <button type="button" class="btn ghost" id="add-category">Add a category</button></div>
+      <div class="head-actions"><a class="btn ghost" href="#timetable/${encodeURIComponent(b.bus_no)}">Timetable</a> <a class="btn ghost" href="#editbus/${encodeURIComponent(b.bus_no)}">Edit bus</a> <button type="button" class="btn ghost" id="add-category">Add an Expense Category</button></div>
     </div>
     <nav class="rtabs" id="bus-tabs" aria-label="Bus sections"><a href="#bus/${encodeURIComponent(b.bus_no)}" data-tab="history" aria-current="page">Service history</a><a href="#bus/${encodeURIComponent(b.bus_no)}" data-tab="day">Record a bus day</a><a href="#bus/${encodeURIComponent(b.bus_no)}" data-tab="driver">Driver expense</a><a href="#bus/${encodeURIComponent(b.bus_no)}" data-tab="tax">Insurance / tax</a><a href="#bus/${encodeURIComponent(b.bus_no)}" data-tab="fuel">Fuel expense</a><a href="#bus/${encodeURIComponent(b.bus_no)}" data-tab="fees">Fees collected</a></nav>
     <div id="tab-day" hidden>${panels.day}</div>
