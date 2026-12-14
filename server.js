@@ -2,6 +2,7 @@
 // Serves the screens in public/ and a JSON API. Data is in Postgres, files are in a folder or an S3 bucket,
 // and every request runs as a signed-in user of one organisation.
 
+import './src/timezone.js'; // first: the server's dates are Indian time, whatever zone the host runs in
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';

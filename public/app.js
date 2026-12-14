@@ -141,6 +141,7 @@ async function showAccount() {
       const name = (b.dataset.go || '').slice(1);
       b.style.display = (name === 'approvals' ? isManager : pageAllowed(name)) ? '' : 'none';
     });
+    $$('.nav-group').forEach((g) => { g.hidden = !$$('button', g).some((b) => b.style.display !== 'none'); }); // a heading with nothing under it is hidden
     if (isManager) setApprovalBadge(account.pending_approvals || 0);
     $('.brand span').textContent = account.organisation || 'Transport office';
     if (account.organisation) document.title = `${account.organisation} · Bus Logbook`;
