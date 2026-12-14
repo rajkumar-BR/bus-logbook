@@ -44,6 +44,7 @@ async function api(url, opts) {
     throw new Error(body.error);
   }
   if (!res.ok) throw new Error(body.error || `Request failed (${res.status}).`);
+  if (!isRead) listsAge = 0; // a save may have changed the buses, routes or categories: the lists are fetched again next time
   return body;
 }
 const putJSON = (url, data) => api(url, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) });
@@ -57,7 +58,9 @@ function toast(msg) {
   toast.timer = setTimeout(() => { t.hidden = true; }, 3500);
 }
 
-let listsCache = null;
+let listsCache = null; listsAge = 0;
+let listsAge = 0; // when the lists were fetched (0 = they must be fetched again)
+const LISTS_FRESH_MS = 60 * 1000;
 // What a vehicle is called on screen: "Bus 04" for a bus; a car, auto or van that runs no school trips goes by its model.
 function busName(no) {
   const b = (listsCache?.buses || []).find((x) => x.bus_no === String(no));
@@ -69,7 +72,8 @@ function busName(no) {
 const busShort = (no) => { const n = busName(no); return n.startsWith('Bus ') ? String(no) : n; };
 
 async function getLists(force = false) {
-  if (!listsCache || force) listsCache = await api('/api/lists');
+  // "force" used to fetch the lists on every page; now they are fetched again only after a save or when a minute old (the lists rarely change)
+  if (!listsCache || (force && Date.now() - listsAge > LISTS_FRESH_MS)) { listsCache = await api('/api/lists'); listsAge = Date.now(); }
   return listsCache;
 }
 
@@ -706,7 +710,6 @@ const groupName = (cat) => GROUPS.find((g) => g.key === groupOf(cat)).name;
 // ---------- Monthly / Yearly report: income and expenses per bus for one month or one year
 
 async function viewMonthlyYearlyReport(arg = '') {
-  await getLists(true);
   // hash: view ! year ! month ! bus   (view is "monthly" or "yearly"; year and month default to today's)
   const [viewPart = '', yearPart = '', monthPart = '', busPart = ''] = arg ? arg.split('!') : [];
   const yearly = viewPart === 'yearly';
@@ -1382,7 +1385,7 @@ async function renderFuelTab(busNo, slot) {
     try {
       if (editing) { const r = await putJSON(`/api/fuel/${encodeURIComponent(editing.fuel_id)}`, body); toast(r.changed ? 'Fuel record saved.' : 'Nothing was changed.'); }
       else { const r = await postJSON(`/api/buses/${encodeURIComponent(busNo)}/fuel`, body); toast(`Saved: ${r.litres} L${r.amount !== '' ? `, ${inr(r.amount)}` : ''}.`); }
-      listsCache = null;
+      listsCache = null; listsAge = 0;
       await renderFuelTab(busNo, slot);
     } catch (err) {
       q('fu-error').textContent = err.message;
@@ -1414,7 +1417,7 @@ async function renderFuelTab(busNo, slot) {
     try {
       await api(`/api/fuel/${encodeURIComponent(r.fuel_id)}`, { method: 'DELETE' });
       toast('Fuel record deleted.');
-      listsCache = null;
+      listsCache = null; listsAge = 0;
       await renderFuelTab(busNo, slot);
     } catch (err) {
       toast(err.message);
@@ -2281,7 +2284,7 @@ async function viewBuses() {
     try {
       const r = await postJSON('/api/buses', body);
       toast(`Added ${busName(r.bus_no)}.`);
-      listsCache = null;
+      listsCache = null; listsAge = 0;
       router();
     } catch (err) {
       $('#bus-error').textContent = err.message;
@@ -2866,7 +2869,7 @@ async function viewEditBus(busNo) {
         changed += r.changed;
         if (r.changed) last = r;
       }
-      listsCache = null;
+      listsCache = null; listsAge = 0;
       toast(!changed ? 'Nothing was changed.' : $('#tt-all').checked ? 'Saved for all days.' : `Saved. It applies from ${fullDate($('#tt-from-date').value)}.`);
       if (changed) router();
     } catch (err) {
@@ -2891,7 +2894,7 @@ async function viewEditBus(busNo) {
       if (file) fd.append('file', file);
       await api(`/api/buses/${encodeURIComponent(b.bus_no)}/documents`, { method: 'POST', body: fd });
       toast('Document added.');
-      listsCache = null;
+      listsCache = null; listsAge = 0;
       router();
     } catch (e) {
       err.textContent = e.message;
@@ -2917,7 +2920,7 @@ async function viewEditBus(busNo) {
     };
     try {
       const r = await putJSON(`/api/buses/${encodeURIComponent(b.bus_no)}`, body);
-      listsCache = null;
+      listsCache = null; listsAge = 0;
       toast(r.changed ? `Saved ${r.changed} change${r.changed === 1 ? '' : 's'}.` : 'Nothing was changed.');
       location.hash = `#bus/${encodeURIComponent(b.bus_no)}`;
     } catch (err) {
@@ -3014,7 +3017,7 @@ function viewImport() {
       ev.target.textContent = 'Importing…';
       try {
         const done = await send(true);
-        listsCache = null;
+        listsCache = null; listsAge = 0;
         result.innerHTML = `<div class="panel" style="padding:18px 16px">
           <b style="font-size:16px">Imported ${plural(done.totals.add, 'record', 'records')} from ${esc(done.file)}.</b>
           <p class="hint">Your fleet and bus histories now include them.</p>

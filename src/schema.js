@@ -4,8 +4,6 @@
 //
 // Column types: text | number | date (YYYY-MM-DD) | datetime (YYYY-MM-DD HH:mm) | bool
 
-export const WORKBOOK_NAME = 'Bus Logbook Data.xlsx';
-
 export const TABS = {
   Schools: [
     ['school_id', 'text'], ['school_name', 'text'], ['short_name', 'text'],

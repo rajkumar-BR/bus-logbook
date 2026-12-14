@@ -21,16 +21,26 @@ function localNow() {
 }
 
 export function createService(storage, { readBill = null, today = localToday, user = process.env.OFFICE_USER || os.userInfo().username } = {}) {
-  async function load() {
+  const ALL_TABS = ['Buses', 'Routes', 'Route assignments', 'Daily reports', 'Trips', 'Entries', 'Parts changed', 'Workshops', 'Lists', 'Settings', 'Bus documents', 'Trip settings', 'Expense items', 'Bill lines', 'Fee collections', 'Expense categories'];
+  // Most pages need only a few of these. The big ones (entries, bill lines, daily reports, trips, fees, expenses) grow every day, so a call
+  // that does not need them asks for just its own tables: the rest come back empty.
+  const LISTS_TABS = ['Buses', 'Routes', 'Route assignments', 'Trip settings', 'Workshops', 'Lists', 'Settings', 'Expense categories'];
+  const PLAN_TABS = ['Buses', 'Routes', 'Route assignments', 'Trip settings'];
+  async function load(only = ALL_TABS) {
     // read the tables at the same time: one after another, each is a round trip to the database and a page waited for all of them
-    const tabs = ['Buses', 'Routes', 'Route assignments', 'Daily reports', 'Trips', 'Entries', 'Parts changed', 'Workshops', 'Lists', 'Settings', 'Bus documents', 'Trip settings', 'Expense items', 'Bill lines', 'Fee collections', 'Expense categories'];
     // all in one round trip when the storage can (a faraway database costs a round trip per query); otherwise one read each, at the same time
-    const rows = storage.readMany ? await storage.readMany(tabs) : await Promise.all(tabs.map((tab) => storage.read(tab)));
-    const t = Object.fromEntries(tabs.map((tab, i) => [tab, rows[i]]));
+    const rows = storage.readMany ? await storage.readMany(only) : await Promise.all(only.map((tab) => storage.read(tab)));
+    const t = Object.fromEntries(ALL_TABS.map((tab) => [tab, []]));
+    only.forEach((tab, i) => { t[tab] = rows[i]; });
     const lists = { ...DEFAULT_LISTS, ...L.listsFrom(t.Lists) };
     const entries = t.Entries.filter((e) => e.entry_id && L.isActive(e)).map((e) => ({ ...e, system: canon(e.system) }));
     // A bill that covers several categories counts once in each for repeat checks; its money is split by line so totals stay the same.
-    const linesOf = (id) => t['Bill lines'].filter((l) => l.entry_id === id && l.record_status !== 'Corrected' && l.record_status !== 'Voided');
+    const linesByEntry = new Map(); // grouped once: looking the lines up for every entry one by one made this slower as the bills grew
+    for (const l of t['Bill lines']) {
+      if (l.record_status === 'Corrected' || l.record_status === 'Voided') continue;
+      (linesByEntry.get(l.entry_id) || linesByEntry.set(l.entry_id, []).get(l.entry_id)).push(l);
+    }
+    const linesOf = (id) => linesByEntry.get(id) || [];
     // lines of the same category on one bill (one per item bought) are one repair of that category
     const byCategory = (ls) => { const m = new Map(); for (const l of ls) m.set(canon(l.category), (m.get(canon(l.category)) || 0) + (Number(l.amount) || 0)); return [...m]; };
     const repairLines = entries.flatMap((e) => { const g = byCategory(linesOf(e.entry_id)); return g.length > 1 ? g.map(([system, total_cost]) => ({ ...e, system, total_cost })) : [e]; });
@@ -156,7 +166,7 @@ export function createService(storage, { readBill = null, today = localToday, us
   // ---------- reads
 
   async function getLists() {
-    const d = await load();
+    const d = await load(LISTS_TABS);
     return {
       ...d.lists,
       workshops: d.workshops,
@@ -241,7 +251,7 @@ export function createService(storage, { readBill = null, today = localToday, us
 
   // The bus page for staff and drivers: the bus itself, with none of the service history, costs or findings.
   async function getBusBasic(busNo) {
-    const d = await load();
+    const d = await load(PLAN_TABS);
     const b = d.buses.find((x) => x.bus_no === busNo);
     if (!b) throw new UserError(`There is no bus "${busNo}".`, 404);
     const bus = { bus_no: b.bus_no, reg_no: b.reg_no || '', make_model: b.make_model || '', year: b.year || '', seats: b.seats || '', driver_name: b.driver_name || '', cleaner_name: b.cleaner_name || '', incharge_name: b.incharge_name || '', status: b.status || STATUS.ON_ROUTE, active: b.active !== false, route: currentRoute(d, busNo) };
@@ -575,7 +585,6 @@ export function createService(storage, { readBill = null, today = localToday, us
     return storage.transact((tx) => {
       const allReports = tx.read('Daily reports');
       const reportId = existingReport ? existingReport.report_id : `D-${report.report_date}-${report.bus_no}-${String(allReports.length + 1).padStart(3, '0')}`;
-      const allTrips = tx.read('Trips');
       const savedTrips = trips.map((trip, index) => {
         const metrics = metricsFor(trip);
         const tripId = `${reportId}-T${trip.trip_number}${trip.session === 'Evening' ? 'E' : ''}`;
@@ -750,7 +759,7 @@ export function createService(storage, { readBill = null, today = localToday, us
   // The trips a bus runs on a day, with the stops, times and planned km in force that day.
   async function getTripPlans(busNo, date) {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(String(date)) || Number.isNaN(Date.parse(`${date}T00:00:00`))) throw new UserError('Choose a valid date.');
-    const d = await load();
+    const d = await load(PLAN_TABS);
     if (!activeBuses(d).some((b) => b.bus_no === busNo)) throw new UserError('Choose an active bus.');
     const plans = tripPlans(d, busNo, date);
     return { trips: Math.max(1, plans.length), plans };
@@ -2024,7 +2033,7 @@ export function createService(storage, { readBill = null, today = localToday, us
   }
 
   async function getTimetable(busNo) {
-    const d = await load();
+    const d = await load(['Buses']);
     const bus = activeBuses(d).find((b) => b.bus_no === String(busNo));
     if (!bus) throw new UserError(`Bus ${busNo} is not active or does not exist.`, 404);
     const [stopRows, tripRows] = await (storage.readMany ? storage.readMany(['Bus stops', 'Bus trips']) : Promise.all([storage.read('Bus stops'), storage.read('Bus trips')]));
@@ -2190,6 +2199,12 @@ export function createService(storage, { readBill = null, today = localToday, us
       tx.append('Change log', [{ timestamp: now, user, action: 'Added', tab: 'Buses', record_id: b.bus_no, field: '', old_value: '', new_value: `${b.make_model} ${b.reg_no}`.trim() }]);
       return { bus_no: b.bus_no };
     });
+  }
+
+  // Just each bus's number, whether it is active and its route (the Users and Approvals pages, and checks that a bus exists).
+  async function listBusRoutes() {
+    const d = await load(['Buses', 'Routes', 'Route assignments']);
+    return d.buses.map((b) => ({ bus_no: b.bus_no, active: b.active, route: currentRoute(d, b.bus_no) }));
   }
 
   async function listBuses() {
@@ -2359,5 +2374,5 @@ export function createService(storage, { readBill = null, today = localToday, us
     return I.buildTemplate({ kinds: lists.entry_kinds, systems: lists.systems });
   }
 
-  return { getLists, getFleet, getBus, getBusBasic, getEntry, getRepeats, getDailyReport, getMonthlyExpenses, getExpenseDetail, getFees, addFee, updateFee, removeFee, listOutpasses, addOutpass, updateOutpass, returnOutpass, removeOutpass, getFuel, getFuelReport, addFuel, updateFuel, removeFuel, addDieselPrice, removeDieselPrice, getStudents, getStudentReport, addStudent, updateStudent, removeStudent, addStudents, assignVillage, getTimetable, loadTimetable, addStop, updateStop, updateStopLocation, removeStop, setTripKm, removeTrip, saveDailyReport, saveExpense, addExpenseCategory, setTripTimes, updateTrip, getTyres, addTyres, moveTyres, returnRetread, updateTyreCosts, getTripPlans, checkRepeat, readBillFields, addBusDocument, removeBusDocument, saveEntry, voidEntry, addBus, updateBus, listBuses, getChangeLog, importWorkbook, importTemplate };
+  return { getLists, getFleet, getBus, getBusBasic, getEntry, getRepeats, getDailyReport, getMonthlyExpenses, getExpenseDetail, getFees, addFee, updateFee, removeFee, listOutpasses, addOutpass, updateOutpass, returnOutpass, removeOutpass, getFuel, getFuelReport, addFuel, updateFuel, removeFuel, addDieselPrice, removeDieselPrice, getStudents, getStudentReport, addStudent, updateStudent, removeStudent, addStudents, assignVillage, getTimetable, loadTimetable, addStop, updateStop, updateStopLocation, removeStop, setTripKm, removeTrip, saveDailyReport, saveExpense, addExpenseCategory, setTripTimes, updateTrip, getTyres, addTyres, moveTyres, returnRetread, updateTyreCosts, getTripPlans, checkRepeat, readBillFields, addBusDocument, removeBusDocument, saveEntry, voidEntry, addBus, updateBus, listBuses, listBusRoutes, getChangeLog, importWorkbook, importTemplate };
 }

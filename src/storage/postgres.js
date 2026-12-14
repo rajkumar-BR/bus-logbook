@@ -27,6 +27,7 @@ pg.types.setTypeParser(pg.types.builtins.DATE, (v) => v);
 
 const SQL_TYPE = { text: 'text', datetime: 'text', date: 'date', number: 'double precision', bool: 'boolean' };
 const WRITE_LOCK = 727001;
+const WRITE_ONLY = ['Change log']; // never read inside a save, only added to
 export const SCHOOL_ID_PATTERN = /^[a-z0-9][a-z0-9-]{0,40}$/;
 
 const ident = (name) => `"${String(name).replace(/"/g, '""')}"`;
@@ -105,11 +106,16 @@ export function createPostgresStorage(env = process.env) {
       const client = await pool.connect();
       try {
         // start the transaction, take the school's write lock and read every table: all in one round trip
-        const tabs = Object.keys(TABS);
+        // The change log is only ever added to inside a save, and it is the table that grows fastest, so it is not loaded: rows added to it
+        // are inserted at the end. (Reading it is the Change log page's own query.)
+        const tabs = Object.keys(TABS).filter((tab) => !WRITE_ONLY.includes(tab));
         const res = await client.query(`BEGIN; SELECT pg_advisory_xact_lock(${WRITE_LOCK}, hashtext('${scoped ? schoolId : ''}')); ${tabs.map(selectAll).join('; ')}`);
-        const mem = {};
+        const mem = Object.fromEntries(WRITE_ONLY.map((tab) => [tab, []]));
         tabs.forEach((tab, i) => { mem[tab] = res[i + 2].rows.map((r) => tracked(fromRow(tab, r), r._id)); });
-        const snapshot = (tab) => mem[tab].map((r) => ({ ...r }));
+        const snapshot = (tab) => {
+          if (WRITE_ONLY.includes(tab)) throw new Error(`${tab} can only be added to inside a save.`);
+          return mem[tab].map((r) => ({ ...r }));
+        };
 
         const tx = {
           read: snapshot,
@@ -122,6 +128,7 @@ export function createPostgresStorage(env = process.env) {
           },
           // patch is applied to every row where match(row) is true; returns [{before, after}]
           update(tab, match, patch) {
+            if (WRITE_ONLY.includes(tab)) throw new Error(`${tab} can only be added to inside a save.`);
             const cols = columnsOf(tab);
             const changes = [];
             for (const row of mem[tab]) {

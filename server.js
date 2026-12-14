@@ -292,7 +292,7 @@ const notSelf = (req, what) => {
 };
 app.get('/api/users', wrap(async (req) => {
   const school = req.user.school_id;
-  const buses = (await req.service.listBuses()).filter((b) => b.active !== false).map((b) => ({ bus_no: b.bus_no, route: b.route || '' }));
+  const buses = (await req.service.listBusRoutes()).filter((b) => b.active !== false).map((b) => ({ bus_no: b.bus_no, route: b.route || '' }));
   return {
     users: await accounts.listSchoolUsers(school),
     ...(isManagement(req.user.role) ? { join_code: await accounts.getJoinCode(school) } : {}), // only management gives out the organisation code
@@ -313,7 +313,7 @@ app.post('/api/users', wrap(async (req) => {
   let busNo = '';
   if (role === 'driver') {
     busNo = String(body.bus_no || '');
-    const buses = await req.service.listBuses();
+    const buses = await req.service.listBusRoutes();
     if (!buses.some((b) => b.bus_no === busNo && b.active !== false)) throw new UserError('Choose the bus this driver drives.');
   }
     const id = await accounts.createUser({ schoolId: req.user.school_id, email: body.email || '', phone: body.phone || '', password: String(body.password || ''), name: body.name, role, busNo, approved: byManager || !needsApproval(role) });
@@ -325,7 +325,7 @@ app.put('/api/users/:id', wrap(async (req) => {
   for (const k of ['name', 'role', 'bus_no', 'active', 'approved']) if (k in body) changes[k] = body[k];
   if ('role' in changes || ('active' in changes && !changes.active)) notSelf(req, 'change the role of or disable');
   if (changes.bus_no) {
-    const buses = await req.service.listBuses();
+    const buses = await req.service.listBusRoutes();
     if (!buses.some((b) => b.bus_no === String(changes.bus_no) && b.active !== false)) throw new UserError('Choose an active bus.');
   }
   return accounts.updateUser(req.user.school_id, userIdOf(req), changes);
@@ -348,12 +348,12 @@ const idOf = (req, name = 'id') => {
 };
 app.get('/api/approvals', wrap(async (req) => ({
   ...(await accounts.listApprovals(req.user.school_id)),
-  buses: (await req.service.listBuses()).filter((b) => b.active !== false).map((b) => ({ bus_no: b.bus_no, route: b.route || '' })),
+  buses: (await req.service.listBusRoutes()).filter((b) => b.active !== false).map((b) => ({ bus_no: b.bus_no, route: b.route || '' })),
   me: String(req.user.user_id),
 })));
 app.post('/api/approvals/accounts/:id/approve', wrap(async (req) => {
   const bus = String(req.body?.bus_no ?? '').trim();
-  if (bus && !(await req.service.listBuses()).some((b) => b.bus_no === bus && b.active !== false)) throw new UserError('Choose an active bus.');
+  if (bus && !(await req.service.listBusRoutes()).some((b) => b.bus_no === bus && b.active !== false)) throw new UserError('Choose an active bus.');
   await accounts.approveAccount(req.user.school_id, idOf(req), { busNo: bus });
   return { ok: true };
 }));

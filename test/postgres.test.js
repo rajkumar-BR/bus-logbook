@@ -153,3 +153,16 @@ test('postgres: a save is two round trips (read, then all writes and the commit)
     assert.equal((await storage.read('Buses'))[1].driver_name, '');
   } finally { await storage.drop(); }
 });
+
+test('postgres: the change log is not loaded into a save, but rows added to it are stored in order', opts, async () => {
+  const storage = await freshStorage();
+  try {
+    await storage.transact((tx) => tx.append('Change log', [{ timestamp: '2026-01-01 10:00', user: 'a', action: 'Added', tab: 'Buses' }, { timestamp: '2026-01-01 10:01', user: 'a', action: 'Edited', tab: 'Buses' }]));
+    await storage.transact((tx) => {
+      assert.throws(() => tx.read('Change log'), /only be added to/);
+      assert.throws(() => tx.update('Change log', () => true, { user: 'b' }), /only be added to/);
+      tx.append('Change log', [{ timestamp: '2026-01-01 10:02', user: 'b', action: 'Removed', tab: 'Buses' }]);
+    });
+    assert.deepEqual((await storage.read('Change log')).map((r) => r.action), ['Added', 'Edited', 'Removed']);
+  } finally { await storage.drop(); }
+});
