@@ -171,6 +171,14 @@ async function showAccount() {
   }
 }
 const accountReady = showAccount();
+// The phone menu: the burger button opens the list of pages; choosing a page, tapping outside it or pressing Escape closes it.
+{
+  const setNav = (open) => { document.body.classList.toggle('nav-open', open); $('#burger').setAttribute('aria-expanded', String(open)); };
+  $('#burger').addEventListener('click', () => setNav(!document.body.classList.contains('nav-open')));
+  $('#nav').addEventListener('click', (e) => { if (e.target.closest('button')) setNav(false); });
+  document.addEventListener('click', (e) => { if (document.body.classList.contains('nav-open') && !e.target.closest('.side')) setNav(false); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') setNav(false); });
+}
 document.addEventListener('click', (e) => {
   const go = e.target.closest('[data-go]');
   if (go) { location.hash = go.dataset.go; }

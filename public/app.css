@@ -257,11 +257,14 @@ fieldset{border:1px solid var(--line);border-radius:8px;padding:12px;margin:0}
 .ann{font-size:12px;color:var(--muted);border:1px dashed var(--line);border-radius:6px;padding:8px 10px;margin-top:14px;max-width:900px}
 
 @media (max-width:900px){
-  .app{grid-template-columns:1fr}
-  .side{position:sticky;height:auto;flex-direction:row;align-items:center;padding:10px 16px;gap:12px;z-index:5;overflow-x:auto}
+  .app{grid-template-columns:1fr;grid-template-rows:auto 1fr} /* spare height goes to the page, not to the top bar */
+  /* on a phone the sidebar is a top bar with a burger button; the menu opens under it with every page's icon and name */
+  .side{position:sticky;height:auto;flex-direction:row;align-items:center;padding:10px 16px;gap:12px;z-index:20;overflow:visible}
+  .burger{display:flex}
   .brand{padding:6px 9px;flex:none}.brand b{font-size:16px}.brand span{margin-top:2px;font-size:10px;white-space:nowrap;max-width:150px;overflow:hidden;text-overflow:ellipsis}
-  .nav{flex-direction:row;gap:2px}.nav-group{display:contents}.nav-title{display:none} /* on a phone the menu is one row: no headings */
-  .nav button{white-space:nowrap;padding:7px 9px}
+  .nav{display:none;position:absolute;top:100%;left:0;right:0;max-height:calc(100vh - 64px);overflow-y:auto;flex-direction:column;gap:14px;padding:12px 16px 22px;background:inherit;border-top:1px solid rgba(255,255,255,.1);box-shadow:0 14px 28px rgba(0,0,0,.35)}
+  body.nav-open .nav{display:flex}
+  .nav button{padding:11px 10px}
   .userbar{position:static;padding:8px 16px 0}
   main{padding:18px 16px 40px}
   .strip{grid-template-columns:repeat(2,minmax(0,1fr))}
@@ -277,7 +280,6 @@ fieldset{border:1px solid var(--line);border-radius:8px;padding:12px;margin:0}
   .ev{grid-template-columns:64px 18px 1fr;gap:0 6px}
   .kv{grid-template-columns:1fr}
   .kv dt{margin-top:4px}
-  .nav button span{display:none}
 }
 @media (prefers-reduced-motion:no-preference){tbody tr td,.fbtn,.nav button{transition:background .12s}}
 
@@ -504,3 +506,14 @@ body:not(.is-manager):not(.is-staff):not(.is-incharge) .tt-loc{display:none!impo
 
 /* the sticky save bar of the Attendance page sits under the top bar with Log out */
 @media (min-width:901px){.att-bar{top:48px}}
+
+/* the burger button of the phone menu (shown only on narrow screens, see the 900px rules) */
+.burger{all:unset;display:none;cursor:pointer;align-items:center;justify-content:center;width:42px;height:42px;border-radius:8px;flex:none;color:inherit}
+.burger:hover{background:rgba(255,255,255,.08)}
+.burger:focus-visible{outline:2px solid var(--accent)}
+.burger svg{width:24px;height:24px}
+.burger .b-close{display:none}
+body.nav-open .burger .b-open{display:none}
+body.nav-open .burger .b-close{display:block}
+@media print{.burger{display:none!important}}
+@media (max-width:900px){.burger{display:flex}}
