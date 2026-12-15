@@ -151,7 +151,7 @@ export const EXPENSE_CATEGORIES = ['Driver weekly salary', 'Driver beta', 'Clean
 export const DAILY_EXPENSE = 'Daily running';
 // How the fleet page splits a bus's spending: fuel, driver (the driver's and the cleaner's salary and beta), and bus = everything else.
 // Oil bought for the bus is entered under the Fuel expense tab too, so it counts with fuel.
-export const OIL_EXPENSE_CATEGORIES = ['Engine oil', 'Brake oil'];
+export const OIL_EXPENSE_CATEGORIES = ['Engine oil', 'Brake oil', 'Distilled water'];
 export const FUEL_EXPENSE_CATEGORIES = ['Diesel', ...OIL_EXPENSE_CATEGORIES];
 export const DRIVER_EXPENSE_CATEGORIES = [DAILY_EXPENSE, 'Driver weekly salary', 'Driver beta', 'Cleaner weekly salary', 'Cleaner beta'];
 // Expenses that renew a bus document: paying one sets the document's new valid-until date.
