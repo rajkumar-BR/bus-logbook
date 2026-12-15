@@ -153,6 +153,9 @@ export const DAILY_EXPENSE = 'Daily running';
 // Oil bought for the bus is entered under the Fuel expense tab too, so it counts with fuel.
 export const OIL_EXPENSE_CATEGORIES = ['Engine oil', 'Brake oil', 'Distilled water'];
 // The expense a refuelling is posted as: diesel and petrol are one category (the record itself says which fuel it was)
+// Mileage bands on the Fleet page (km per litre over the last 12 months): at or above GOOD is green, at or above AVERAGE is orange, below is red
+export const MILEAGE_GOOD = 5;
+export const MILEAGE_AVERAGE = 4;
 export const FUEL_CATEGORY = 'Diesel / petrol';
 export const FUEL_EXPENSE_CATEGORIES = [FUEL_CATEGORY, ...OIL_EXPENSE_CATEGORIES];
 export const DRIVER_EXPENSE_CATEGORIES = [DAILY_EXPENSE, 'Driver weekly salary', 'Driver beta', 'Cleaner weekly salary', 'Cleaner beta'];

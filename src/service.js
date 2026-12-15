@@ -4,7 +4,7 @@
 import os from 'node:os';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { KINDS, STATUS, DEFAULT_LISTS, EXPENSE_CATEGORIES, FUEL_EXPENSE_CATEGORIES, OIL_EXPENSE_CATEGORIES, DRIVER_EXPENSE_CATEGORIES, DAILY_EXPENSE, RENEWALS, BUSINESS_EXPENSES, LEGACY_EXPENSES, BILL_CATEGORIES, SYSTEM_ALIASES, EXPENSE_GROUPS, CATEGORY_KINDS, FUEL_CATEGORY } from './schema.js';
+import { KINDS, STATUS, DEFAULT_LISTS, EXPENSE_CATEGORIES, FUEL_EXPENSE_CATEGORIES, OIL_EXPENSE_CATEGORIES, DRIVER_EXPENSE_CATEGORIES, DAILY_EXPENSE, RENEWALS, BUSINESS_EXPENSES, LEGACY_EXPENSES, BILL_CATEGORIES, SYSTEM_ALIASES, EXPENSE_GROUPS, CATEGORY_KINDS, FUEL_CATEGORY, MILEAGE_GOOD, MILEAGE_AVERAGE } from './schema.js';
 
 const canon = (s) => SYSTEM_ALIASES[s] || s;
 import * as L from './logic.js';
@@ -192,7 +192,21 @@ export function createService(storage, { readBill = null, today = localToday, us
     const t = today();
     const year = t.slice(0, 4);
     // a tyre change is a tyre taken off the bus for repair, retreading or scrap (moving it to another wheel is not one)
-    const [fitments, stopRows] = await (storage.readMany ? storage.readMany(['Tyre fitments', 'Bus stops']) : Promise.all([storage.read('Tyre fitments'), storage.read('Bus stops')]));
+    const [fitments, stopRows, fuelRows] = await (storage.readMany ? storage.readMany(['Tyre fitments', 'Bus stops', 'Fuel records']) : Promise.all([storage.read('Tyre fitments'), storage.read('Bus stops'), storage.read('Fuel records')]));
+    // each bus's mileage over the last 12 months: verified full-tank intervals if there are any, else the estimates (as in the Fuel & mileage report)
+    const since = new Date(Date.parse(`${t}T00:00:00Z`) - 365 * 86400000).toISOString().slice(0, 10);
+    const mileageOf = (busNo) => {
+      const recs = withMileage(fuelRows.filter((r) => r.bus_no === busNo && r.record_status !== 'Removed')).filter((r) => r.fuel_date >= since);
+      const verified = recs.filter((r) => r.mileage);
+      const estimated = recs.filter((r) => !r.mileage && r.est_mileage);
+      const useVerified = verified.length > 0;
+      const basis = useVerified ? verified : estimated;
+      const km = basis.reduce((a, r) => a + (useVerified ? r.interval_km : r.est_km), 0);
+      const litres = basis.reduce((a, r) => a + (useVerified ? r.interval_litres : r.est_litres), 0);
+      if (!litres) return { mileage: '', estimated: false, band: '' };
+      const m = r2(km / litres);
+      return { mileage: m, estimated: !useVerified, band: m >= MILEAGE_GOOD ? 'good' : m >= MILEAGE_AVERAGE ? 'average' : 'bad' };
+    };
     const tyreChanges = (busNo) => fitments.filter((f) => f.bus_no === busNo && f.removed_date && f.removed_to && f.removed_to !== 'Position changed').length;
     // the students a bus carries: the total of its timetable's stops
     const studentsOf = (busNo) => liveStops(stopRows, busNo).reduce((a, s) => a + (Number(s.students) || 0), 0);
@@ -226,6 +240,7 @@ export function createService(storage, { readBill = null, today = localToday, us
         service: { state: svc.state, progress: svc.progress, kmLeft: svc.kmLeft ?? null, daysLeft: svc.daysLeft ?? null },
         spent_since_service: spent.total,
         spent_year: spentYear,
+        ...(() => { const m = mileageOf(b.bus_no); return { mileage: m.mileage, mileage_estimated: m.estimated, mileage_band: m.band }; })(),
         fuel_expense: cents(fuelOf[b.bus_no] || 0),
         driver_expense: cents(driverOf[b.bus_no] || 0),
         bus_expense: cents(spentYear - (fuelOf[b.bus_no] || 0) - (driverOf[b.bus_no] || 0)), // everything else, so the three always add up to the year's total
@@ -245,6 +260,7 @@ export function createService(storage, { readBill = null, today = localToday, us
         spendYear: spendInYear(d, '', year),
         year,
       },
+      mileage_bands: { good: MILEAGE_GOOD, average: MILEAGE_AVERAGE },
       buses: rows,
     };
   }

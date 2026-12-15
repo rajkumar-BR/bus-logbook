@@ -1460,3 +1460,21 @@ test('a fuel record says diesel or petrol, and the report gives each its own ave
   const row = (await service.getFuelReport('2026-11-01', '2026-11-30', '')).buses[0];
   assert.deepEqual(row.avg_by_fuel, [{ fuel: 'Diesel', litres: 50, avg_price: 93 }, { fuel: 'Petrol', litres: 10, avg_price: 100 }]);
 });
+
+test('the fleet gives each bus its mileage over the last 12 months with a green, orange or red band', async () => {
+  const fuel = (id, bus, date, litres, odo, full = true) => ({ fuel_id: id, bus_no: bus, record_type: 'Refuelling', full_tank: full, fuel_date: date, litres, odometer_km: odo, record_status: 'Active', amount: litres * 100 });
+  const storage = memoryStorage({
+    Buses: [1, 2, 3, 4].map((n) => ({ bus_no: `0${n}`, driver_name: 'D', active: true })),
+    'Fuel records': [
+      fuel('a1', '01', '2026-06-01', 50, 1000), fuel('a2', '01', '2026-06-10', 50, 1300), // 300 km / 50 L = 6: green
+      fuel('b1', '02', '2026-06-01', 50, 1000), fuel('b2', '02', '2026-06-10', 50, 1225), // 4.5: orange
+      fuel('c1', '03', '2026-06-01', 50, 1000), fuel('c2', '03', '2026-06-10', 50, 1150), // 3: red
+      fuel('d1', '04', '2025-01-01', 50, 1000), fuel('d2', '04', '2025-01-10', 50, 1300), // too old: no mileage
+    ],
+  });
+  const fleet = await createService(storage, { today: () => '2026-12-01', user: 'test' }).getFleet();
+  const of = (n) => fleet.buses.find((b) => b.bus_no === n);
+  assert.deepEqual([of('01'), of('02'), of('03')].map((b) => [b.mileage, b.mileage_band]), [[6, 'good'], [4.5, 'average'], [3, 'bad']]);
+  assert.deepEqual([of('04').mileage, of('04').mileage_band], ['', '']);
+  assert.deepEqual(fleet.mileage_bands, { good: 5, average: 4 });
+});

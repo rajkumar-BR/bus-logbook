@@ -225,15 +225,16 @@ async function viewFleet() {
       <div><div class="n">${inr(s.spendYear)}</div><div class="d" title="Current year: ${esc(s.year)}">Total spent in the current year, all expenses</div></div>
     </div>
     <div class="panel">
-      <div class="panel-h"><h2>All buses</h2><span class="hint" title="Current year: ${esc(s.year)}">Current year spending: Fuel = diesel · Driver = driver and cleaner salary and beta · Bus = everything else · last and next service are on the Buses page</span></div>
+      <div class="panel-h"><h2>All buses</h2><span class="hint" title="Current year: ${esc(s.year)}">Current year spending: Fuel = diesel and petrol · Driver = driver and cleaner salary and beta · Bus = everything else · Mileage = km per litre, last 12 months · last and next service are on the Buses page</span></div>
       <div class="tbl-wrap"><table class="fleet">
-        <thead><tr><th>Bus</th><th>Route</th><th>Tyre changes</th><th title="Diesel and petrol bought in the current year (${esc(s.year)})">Fuel expense</th><th title="Everything else spent on the bus in the current year (${esc(s.year)}): repairs, services, tyres, insurance, tax, tolls and other costs">Bus expense</th><th title="Driver and cleaner salary and beta in the current year (${esc(s.year)})">Driver expense</th><th title="Yearly: everything spent on the bus in the current year (${esc(s.year)}) ÷ the students on the bus (from its timetable)">Cost / student · current year</th><th>Repairs · 12 mo</th><th>Watch</th></tr></thead>
+        <thead><tr><th>Bus</th><th>Route</th><th>Tyre changes</th><th title="Diesel and petrol bought in the current year (${esc(s.year)})">Fuel expense</th><th title="Kilometres per litre over the last 12 months, from the odometer readings on the fuel records. Green: ${esc(d.mileage_bands.good)} or more · orange: ${esc(d.mileage_bands.average)} to ${esc(d.mileage_bands.good)} · red: under ${esc(d.mileage_bands.average)}">Mileage</th><th title="Everything else spent on the bus in the current year (${esc(s.year)}): repairs, services, tyres, insurance, tax, tolls and other costs">Bus expense</th><th title="Driver and cleaner salary and beta in the current year (${esc(s.year)})">Driver expense</th><th title="Yearly: everything spent on the bus in the current year (${esc(s.year)}) ÷ the students on the bus (from its timetable)">Cost / student · current year</th><th>Repairs · 12 mo</th><th>Watch</th></tr></thead>
         <tbody>${d.buses.map((b) => `
           <tr data-go="#bus/${encodeURIComponent(b.bus_no)}" tabindex="0">
             <td><span class="busno">${esc(busShort(b.bus_no))}</span></td>
             <td>${esc(b.route || '—')}<div class="route">${esc([b.make_model, b.year].filter(Boolean).join(' · '))}</div><div class="route-status">${pill(b.status)}</div></td>
             <td class="mono">${b.tyre_changes}</td>
             <td class="mono">${inr(b.fuel_expense)}</td>
+            <td>${mileagePill(b)}</td>
             <td class="mono">${inr(b.bus_expense)}</td>
             <td class="mono">${inr(b.driver_expense)}</td>
             <td class="mono">${b.cost_per_student === '' ? '<span class="hint">—</span>' : inr(b.cost_per_student)}<div class="hint">${b.students ? `${inr(b.spent_year)} ÷ ${b.students} students` : 'no students in the timetable'}</div></td>
@@ -244,6 +245,14 @@ async function viewFleet() {
     </div>`;
   $$('tbody tr[data-go]', main).forEach((tr) => tr.addEventListener('keydown', (e) => { if (e.key === 'Enter') location.hash = tr.dataset.go; }));
 }
+
+// Fleet page: a bus's mileage as a green / orange / red pill (≈ when it is an estimate), or a dash with no odometer readings
+const MILEAGE_PILL = { good: ['ok', 'Good'], average: ['warn', 'Average'], bad: ['crit', 'Poor'] };
+const mileagePill = (b) => {
+  if (b.mileage === '' || !b.mileage_band) return '<span class="hint" title="Needs odometer readings on the fuel records">—</span>';
+  const [cls, label] = MILEAGE_PILL[b.mileage_band];
+  return `<span class="pill ${cls}" title="${label}: ${b.mileage} km per litre over the last 12 months${b.mileage_estimated ? ' (an estimate: the tank was not marked full at both readings)' : ''}"><i></i>${b.mileage_estimated ? '≈ ' : ''}${b.mileage} km/L</span>`;
+};
 
 // ---------- Outpasses: permission for a vehicle to go out; print one or save it as a PDF with the browser
 
