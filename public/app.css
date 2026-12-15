@@ -56,7 +56,7 @@ button,input,select,textarea{font:inherit;color:inherit}
 .userbar .hint{opacity:.75;color:inherit;font-size:12px}
 .userbar a{color:var(--accent);font-weight:600;text-decoration:none;border:1px solid var(--accent);border-radius:6px;padding:5px 12px;cursor:pointer}
 .userbar a:hover{background:rgba(255,255,255,.1)}
-body.booting .userbar{visibility:hidden}
+body.booting .userbar,body.booting .mlogout{visibility:hidden}
 
 main{padding:12px 28px 48px;min-width:0}
 .topbar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:18px}
@@ -266,7 +266,9 @@ fieldset{border:1px solid var(--line);border-radius:8px;padding:12px;margin:0}
   .nav{display:none;position:absolute;top:100%;left:0;right:0;max-height:calc(100vh - 64px);overflow-y:auto;flex-direction:column;gap:14px;padding:12px 16px 22px;background:inherit;border-top:1px solid rgba(255,255,255,.1);box-shadow:0 14px 28px rgba(0,0,0,.35)}
   body.nav-open .nav{display:flex}
   .nav button{padding:11px 10px}
-  .userbar{position:static;padding:8px 16px 0}
+  .userbar{display:none} /* on a phone: Log out sits in the top bar and the name is the first line of the menu */
+  .mlogout{display:inline-flex;margin-left:auto}
+  .nav-user{display:block}
   main{padding:18px 16px 40px}
   .strip{grid-template-columns:repeat(2,minmax(0,1fr))}
   .detail{grid-template-columns:1fr}
@@ -518,3 +520,10 @@ body.nav-open .burger .b-open{display:none}
 body.nav-open .burger .b-close{display:block}
 @media print{.burger{display:none!important}}
 @media (max-width:900px){.burger{display:flex}}
+
+/* phone top bar: Log out at the right, and who is logged in at the top of the menu */
+.mlogout{display:none;align-items:center;flex:none;color:var(--accent);font-weight:600;font-size:14px;text-decoration:none;border:1px solid var(--accent);border-radius:6px;padding:7px 12px;cursor:pointer}
+.mlogout:hover{background:rgba(255,255,255,.1)}
+.nav-user{display:none;padding:0 10px 10px;font-size:13px;color:var(--accent);opacity:.85;overflow-wrap:anywhere;border-bottom:1px solid rgba(255,255,255,.1)}
+@media (max-width:900px){.mlogout{display:inline-flex}.nav-user{display:block}}
+@media print{.mlogout{display:none!important}}

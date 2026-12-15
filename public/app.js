@@ -155,11 +155,15 @@ async function showAccount() {
     const out = document.createElement('a');
     out.href = '#';
     out.textContent = 'Log out';
-    out.addEventListener('click', async (e) => {
+    const logOut = async (e) => {
       e.preventDefault();
       await fetch('/api/logout', { method: 'POST', credentials: 'same-origin' }).catch(() => {});
       window.location.href = '/login.html';
-    });
+    };
+    out.addEventListener('click', logOut);
+    // on a phone the top bar is one row (menu, name, Log out) and who is logged in is the first line of the menu
+    $('#mlogout').addEventListener('click', logOut);
+    $('#nav-user').textContent = `${who.textContent} · ${roleLine.textContent}`;
     const info = document.createElement('div'); // the name with the role under it
     info.className = 'who';
     info.append(who, roleLine);
