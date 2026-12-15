@@ -147,7 +147,7 @@ export const KINDS = {
 
 // Categories for "Add an expense" (repair categories such as Body Work or Seat are entered on a bill instead). "Daily running" is the plain per-day total (diesel, toll...) kept in the daily report.
 // (Diesel is not here: fuel is entered under the bus's Fuel expense tab and is posted as a Diesel expense from there.)
-export const EXPENSE_CATEGORIES = ['Driver weekly salary', 'Driver beta', 'Cleaner weekly salary', 'Cleaner beta', 'Insurance', 'F.C - expense', 'Road tax', 'Green tax', 'Permit', 'Broker expense', 'Engine oil', 'Brake oil'];
+export const EXPENSE_CATEGORIES = ['Driver weekly salary', 'Driver beta', 'Cleaner weekly salary', 'Cleaner beta', 'Insurance', 'F.C - expense', 'Road tax', 'Green tax', 'Permit', 'Broker expense', 'Engine oil', 'Brake oil', 'Distilled water'];
 export const DAILY_EXPENSE = 'Daily running';
 // How the fleet page splits a bus's spending: fuel, driver (the driver's and the cleaner's salary and beta), and bus = everything else.
 // Oil bought for the bus is entered under the Fuel expense tab too, so it counts with fuel.

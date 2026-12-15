@@ -227,7 +227,7 @@ async function viewFleet() {
     <div class="panel">
       <div class="panel-h"><h2>All buses</h2><span class="hint" title="Current year: ${esc(s.year)}">Current year spending: Fuel = diesel · Driver = driver and cleaner salary and beta · Bus = everything else · last and next service are on the Buses page</span></div>
       <div class="tbl-wrap"><table class="fleet">
-        <thead><tr><th>Bus</th><th>Route</th><th>Tyre changes</th><th title="Diesel bought in the current year (${esc(s.year)})">Fuel expense</th><th title="Everything else spent on the bus in the current year (${esc(s.year)}): repairs, services, tyres, insurance, tax, tolls and other costs">Bus expense</th><th title="Driver and cleaner salary and beta in the current year (${esc(s.year)})">Driver expense</th><th title="Yearly: everything spent on the bus in the current year (${esc(s.year)}) ÷ the students on the bus (from its timetable)">Cost / student · current year</th><th>Repairs · 12 mo</th><th>Watch</th></tr></thead>
+        <thead><tr><th>Bus</th><th>Route</th><th>Tyre changes</th><th title="Diesel and petrol bought in the current year (${esc(s.year)})">Fuel expense</th><th title="Everything else spent on the bus in the current year (${esc(s.year)}): repairs, services, tyres, insurance, tax, tolls and other costs">Bus expense</th><th title="Driver and cleaner salary and beta in the current year (${esc(s.year)})">Driver expense</th><th title="Yearly: everything spent on the bus in the current year (${esc(s.year)}) ÷ the students on the bus (from its timetable)">Cost / student · current year</th><th>Repairs · 12 mo</th><th>Watch</th></tr></thead>
         <tbody>${d.buses.map((b) => `
           <tr data-go="#bus/${encodeURIComponent(b.bus_no)}" tabindex="0">
             <td><span class="busno">${esc(busShort(b.bus_no))}</span></td>
@@ -626,7 +626,7 @@ async function viewFuelChart(parts) {
   const thisYear = Number(todayDate.slice(0, 4));
   const year = /^\d{4}$/.test(yearPart) ? Number(yearPart) : thisYear;
   const month = /^(0?[1-9]|1[0-2])$/.test(monthPart) ? Number(monthPart) : Number(todayDate.slice(5, 7));
-  const METRICS = { mileage: { label: 'Mileage (km per litre)', short: 'Mileage', unit: 'km/L' }, litres: { label: 'Diesel bought (litres)', short: 'Diesel bought', unit: 'L' }, cost: { label: 'Fuel cost (₹)', short: 'Fuel cost', unit: '₹' } };
+  const METRICS = { mileage: { label: 'Mileage (km per litre)', short: 'Mileage', unit: 'km/L' }, litres: { label: 'Diesel / petrol bought (litres)', short: 'Diesel / petrol bought', unit: 'L' }, cost: { label: 'Fuel cost (₹)', short: 'Fuel cost', unit: '₹' } };
   const metric = METRICS[metricPart] ? metricPart : 'mileage';
   const pad = (n) => String(n).padStart(2, '0');
   const from = yearly ? `${year}-01-01` : `${year}-${pad(month)}-01`;
@@ -673,7 +673,7 @@ async function viewFuelChart(parts) {
     ? `<div class="panel-h"><h2>${esc(busName(picked.bus_no))} · fuel &amp; mileage · ${esc(periodName)}</h2><span class="hint"><button class="text-link" data-go="#bus/${encodeURIComponent(picked.bus_no)}">Open the bus to see its fuel records</button> · <button class="text-link" id="fchart-clear">Clear</button></span></div>
       <div class="strip">
         <div><div class="n">${picked.fills}</div><div class="d">Fills</div></div>
-        <div><div class="n">${Number(picked.litres).toLocaleString('en-IN')} L</div><div class="d">Diesel bought</div></div>
+        <div><div class="n">${Number(picked.litres).toLocaleString('en-IN')} L</div><div class="d">Diesel / petrol bought</div></div>
         <div><div class="n">${inr(picked.amount)}</div><div class="d">Fuel cost · ${rupee(picked.avg_price)} per litre</div></div>
         <div><div class="n">${picked.km ? `${Number(picked.km).toLocaleString('en-IN')} km` : '—'}</div><div class="d">Km covered</div></div>
         <div><div class="n">${picked.mileage === '' ? '—' : `${picked.estimated ? '≈ ' : ''}${picked.mileage} km/L`}</div><div class="d">Mileage${picked.cost_per_km !== '' ? ` · ${rupee(picked.cost_per_km)} per km` : ''}</div></div>
@@ -865,7 +865,7 @@ async function viewFuelReport(arg = '') {
   const busNos = lists.buses.map((b) => b.bus_no);
 
   main.innerHTML = `
-    ${reportTabs('fuelreport')}<div class="topbar"><div><h1>Fuel &amp; mileage report</h1><p class="sub">Diesel bought and spent, and the mileage worked out from the odometer readings, for one month or one year · record fuel on each bus's Fuel expense tab</p></div></div>
+    ${reportTabs('fuelreport')}<div class="topbar"><div><h1>Fuel &amp; mileage report</h1><p class="sub">Diesel and petrol bought and spent, and the mileage worked out from the odometer readings, for one month or one year · record fuel on each bus's Fuel expense tab</p></div></div>
     <form class="report-filter" id="fuelreport-filter">
       ${sel('fr-view', 'View', [['monthly', 'Monthly'], ['yearly', 'Yearly']], yearly ? 'yearly' : 'monthly')}
       ${yearly ? '' : sel('fr-month', 'Month', MONTH_FULL.map((n, i) => [i + 1, n]), month)}
@@ -873,7 +873,7 @@ async function viewFuelReport(arg = '') {
       <div class="fgroup"><label for="fr-bus">Bus</label><select id="fr-bus"><option value="">All buses</option>${lists.buses.map((bus) => `<option value="${esc(bus.bus_no)}" ${bus.bus_no === selectedBus ? 'selected' : ''}>${esc(bus.label)}</option>`).join('')}</select></div>
     </form>
     <div class="strip">
-      <div><div class="n">${Number(t.litres).toLocaleString('en-IN')} L</div><div class="d">Diesel bought · ${t.fills} fill${t.fills === 1 ? '' : 's'}</div></div>
+      <div><div class="n">${Number(t.litres).toLocaleString('en-IN')} L</div><div class="d">Diesel / petrol bought · ${t.fills} fill${t.fills === 1 ? '' : 's'}</div></div>
       <div><div class="n">${inr(t.amount)}</div><div class="d">Fuel cost</div></div>
       <div><div class="n">${rupee(t.avg_price)}</div><div class="d">Average price per litre</div></div>
       <div><div class="n">${km(t.km)}</div><div class="d">Km covered (from odometer readings)</div></div>
@@ -1307,7 +1307,7 @@ async function renderFuelTab(busNo, slot) {
   slot.innerHTML = `
     <div class="strip">
       <div><div class="n">${inr(s.amount)}</div><div class="d">Fuel spend (all records)</div></div>
-      <div><div class="n">${Number(s.litres).toLocaleString('en-IN')} L</div><div class="d">Diesel bought</div></div>
+      <div><div class="n">${Number(s.litres).toLocaleString('en-IN')} L</div><div class="d">Diesel / petrol bought</div></div>
       <div><div class="n">${s.estimated && s.average_mileage !== '' ? '≈ ' : ''}${mileage(s.average_mileage)}</div><div class="d">Average mileage${s.intervals ? ` · ${s.intervals} ${s.estimated ? 'estimated' : 'full-tank'} interval${s.intervals === 1 ? '' : 's'}` : ''}</div></div>
       <div><div class="n">${s.estimated && s.last_mileage !== '' ? '≈ ' : ''}${mileage(s.last_mileage)}</div><div class="d">Latest mileage</div></div>
       <div><div class="n">${s.records}</div><div class="d">Fuel records</div></div>
@@ -1321,10 +1321,10 @@ async function renderFuelTab(busNo, slot) {
         <div class="field full fu-check"><label for="fu-full"><input id="fu-full" type="checkbox"><span>Full tank</span></label>
           <span class="hint">Tick only when the tank was filled completely. Date and odometer are required for this fill.</span></div>
         <div class="field"><label for="fu-date">Date (blank = today)</label><input id="fu-date" type="date" max="${esc(data.today)}" value="${esc(data.today)}"></div>
-        <div class="field"><label for="fu-litres">Diesel purchased (L)<span class="req">*</span></label><input id="fu-litres" type="number" min="0" step="0.01" inputmode="decimal"></div>
+        <div class="field"><label for="fu-litres">Diesel / petrol purchased (L)<span class="req">*</span></label><input id="fu-litres" type="number" min="0" step="0.01" inputmode="decimal"></div>
         <div class="field"><label for="fu-odo">Odometer reading (km, optional)</label><input id="fu-odo" type="number" min="0" step="1" inputmode="numeric" value="0"></div>
         <div class="field"><label for="fu-bill">Bill number (optional)</label><input id="fu-bill" maxlength="40" autocomplete="off"></div>
-        <div class="field"><label for="fu-price">Diesel price (₹ / L)</label><input id="fu-price" readonly tabindex="-1" class="auto-field" title="Worked out automatically">
+        <div class="field"><label for="fu-price">Diesel / petrol price (₹ / L)</label><input id="fu-price" readonly tabindex="-1" class="auto-field" title="Worked out automatically">
           <span class="hint" id="fu-price-hint">Worked out automatically: amount ÷ litres.</span></div>
         <div class="field"><label for="fu-amount">Amount (₹)</label><input id="fu-amount" type="number" min="0" step="0.01" inputmode="decimal">
           <span class="hint" id="fu-amount-hint">Automatically calculated from dated diesel prices when covered. Enter the actual bill total to override.</span></div>
