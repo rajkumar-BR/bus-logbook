@@ -1478,3 +1478,26 @@ test('the fleet gives each bus its mileage over the last 12 months with a green,
   assert.deepEqual([of('04').mileage, of('04').mileage_band], ['', '']);
   assert.deepEqual(fleet.mileage_bands, { good: 5, average: 4 });
 });
+
+test('the fleet mileage window is the last 3 months of fuel data, and moves on when a new month is entered', async () => {
+  const fuel = (id, date, litres, odo) => ({ fuel_id: id, bus_no: '01', record_type: 'Refuelling', full_tank: true, fuel_date: date, litres, odometer_km: odo, record_status: 'Active', amount: litres * 100 });
+  const storage = memoryStorage({
+    Buses: [{ bus_no: '01', driver_name: 'D', active: true }],
+    'Fuel records': [
+      fuel('a', '2026-07-05', 50, 1000),
+      fuel('b', '2026-08-05', 50, 1150), // Aug: 150 km / 50 L = 3 (poor)
+      fuel('c', '2026-09-05', 50, 1300), // Sep: 3
+      fuel('d', '2026-10-05', 50, 1450), // Oct: 3
+    ],
+  });
+  const service = createService(storage, { today: () => '2026-12-01', user: 'test' });
+  let bus = (await service.getFleet()).buses[0];
+  assert.deepEqual([bus.mileage, bus.mileage_band], [3, 'bad']);
+  assert.equal((await service.getFleet()).mileage_window.label, 'Aug–Oct 2026');
+  // November is entered: a good month (300 km on 50 L = 6). The window becomes Sep–Nov: (150 + 150 + 300) / 150 = 4 = orange
+  storage.tables['Fuel records'].push(fuel('e', '2026-11-05', 50, 1750));
+  const fleet = await service.getFleet();
+  bus = fleet.buses[0];
+  assert.equal(fleet.mileage_window.label, 'Sep–Nov 2026');
+  assert.deepEqual([bus.mileage, bus.mileage_band], [4, 'average']);
+});

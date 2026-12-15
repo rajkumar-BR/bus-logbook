@@ -193,10 +193,17 @@ export function createService(storage, { readBill = null, today = localToday, us
     const year = t.slice(0, 4);
     // a tyre change is a tyre taken off the bus for repair, retreading or scrap (moving it to another wheel is not one)
     const [fitments, stopRows, fuelRows] = await (storage.readMany ? storage.readMany(['Tyre fitments', 'Bus stops', 'Fuel records']) : Promise.all([storage.read('Tyre fitments'), storage.read('Bus stops'), storage.read('Fuel records')]));
-    // each bus's mileage over the last 12 months: verified full-tank intervals if there are any, else the estimates (as in the Fuel & mileage report)
-    const since = new Date(Date.parse(`${t}T00:00:00Z`) - 365 * 86400000).toISOString().slice(0, 10);
+    // each bus's mileage over the last 3 months of fuel data: the latest month with any fuel record in the fleet and the two before it,
+    // so it moves on by itself as a new month is entered. Verified full-tank intervals if there are any, else the estimates (as in the Fuel & mileage report)
+    const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    const latest = fuelRows.filter((r) => r.record_status !== 'Removed' && r.fuel_date && r.fuel_date <= t).map((r) => r.fuel_date.slice(0, 7)).sort().at(-1) || t.slice(0, 7);
+    const [ly, lm] = latest.split('-').map(Number);
+    const first = new Date(Date.UTC(ly, lm - 3, 1));
+    const since = first.toISOString().slice(0, 10);
+    const until = `${latest}-31`;
+    const mileageWindow = { from: since, to: until, label: `${MONTHS[first.getUTCMonth()]}–${MONTHS[lm - 1]} ${ly}` };
     const mileageOf = (busNo) => {
-      const recs = withMileage(fuelRows.filter((r) => r.bus_no === busNo && r.record_status !== 'Removed')).filter((r) => r.fuel_date >= since);
+      const recs = withMileage(fuelRows.filter((r) => r.bus_no === busNo && r.record_status !== 'Removed')).filter((r) => r.fuel_date >= since && r.fuel_date <= until);
       const verified = recs.filter((r) => r.mileage);
       const estimated = recs.filter((r) => !r.mileage && r.est_mileage);
       const useVerified = verified.length > 0;
@@ -261,6 +268,7 @@ export function createService(storage, { readBill = null, today = localToday, us
         year,
       },
       mileage_bands: { good: MILEAGE_GOOD, average: MILEAGE_AVERAGE },
+      mileage_window: mileageWindow,
       buses: rows,
     };
   }
