@@ -883,9 +883,9 @@ async function viewFuelReport(arg = '') {
       <div class="mbars">${withMileage.map((b) => `<div class="mbar"><span class="mlabel">${esc(busName(b.bus_no))}</span><div class="mtrack"><div class="mfill" style="width:${((b.mileage / best) * 100).toFixed(1)}%;background:${CHART_COLORS[busNos.indexOf(b.bus_no) % CHART_COLORS.length]}"></div></div><span class="mval">${kmpl(b.mileage, b.estimated)}</span></div>`).join('')}</div></div>` : ''}
     <div class="panel report-panel">
       <div class="panel-h"><h2>${selectedBus ? `${esc(busName(selectedBus))}` : 'Buses'} · ${esc(periodName)}</h2><span class="hint">Mileage = km between odometer readings ÷ litres put in · ≈ means an estimate, because the tank was not marked full at both readings</span></div>
-      <div class="tbl-wrap"><table><thead><tr><th>Bus / driver</th><th>Fills</th><th>Litres</th><th>Fuel cost</th><th>Avg ₹ / L</th><th>Km covered</th><th>Mileage</th><th>₹ per km</th></tr></thead>
+      <div class="tbl-wrap"><table><thead><tr><th>Bus / registration</th><th>Fills</th><th>Litres</th><th>Fuel cost</th><th>Avg ₹ / L</th><th>Km covered</th><th>Mileage</th><th>₹ per km</th></tr></thead>
       <tbody>${report.buses.map((b) => `<tr>
-        <td><button class="text-link" data-go="#bus/${encodeURIComponent(b.bus_no)}">${esc(busName(b.bus_no))}</button><div class="hint">${esc(b.driver_name || 'Driver not recorded')}</div></td>
+        <td><button class="text-link" data-go="#bus/${encodeURIComponent(b.bus_no)}">${esc(busName(b.bus_no))}</button><div class="hint">${esc(b.reg_no || 'Registration not recorded')}</div></td>
         <td class="mono">${b.fills}</td><td class="mono">${b.litres ? Number(b.litres).toLocaleString('en-IN') : '—'}</td><td class="mono">${b.amount ? inr(b.amount) : '—'}</td><td class="mono">${rupee(b.avg_price)}</td>
         <td class="mono">${b.km ? km(b.km) : '—'}</td><td class="mono">${b.mileage === '' ? '<span class="hint">no readings</span>' : `<b>${kmpl(b.mileage, b.estimated)}</b>`}</td><td class="mono">${rupee(b.cost_per_km)}</td>
       </tr>`).join('') || '<tr><td colspan="8" class="hint">No buses.</td></tr>'}

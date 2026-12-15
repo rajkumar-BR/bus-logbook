@@ -1518,7 +1518,7 @@ export function createService(storage, { readBill = null, today = localToday, us
       const mileage = basisLitres ? r2(km / basisLitres) : '';
       const avgPrice = litres ? r2(amount / litres) : '';
       return {
-        bus_no: b.bus_no, driver_name: b.driver_name || '', fills: purchases.length, records: inRange.length, litres, amount, avg_price: avgPrice,
+        bus_no: b.bus_no, reg_no: b.reg_no || '', driver_name: b.driver_name || '', fills: purchases.length, records: inRange.length, litres, amount, avg_price: avgPrice,
         km: r2(km), basis_litres: r2(basisLitres), mileage, estimated: !useVerified && estimated.length > 0, cost_per_km: mileage && avgPrice ? r2(avgPrice / mileage) : '',
       };
     });
