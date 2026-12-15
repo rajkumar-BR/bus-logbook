@@ -82,7 +82,7 @@ const billTabs = (active) => `<nav class="rtabs" aria-label="Bills">${[['new', '
 
 // Daily report, Tyre report and Repeat repairs live under one "Reports" item in the menu; these tabs move between them.
 // Two reports sections: the bus reports (all the earlier reports) and the students report. The bus reports have their own tabs underneath.
-const reportTabs = (active) => `<nav class="rtabs rtabs-main" aria-label="Report sections"><a href="#monthlyyearlyreport" ${active !== 'studentreport' ? 'aria-current="page"' : ''}>Bus reports</a><a href="#studentreport" ${active === 'studentreport' ? 'aria-current="page"' : ''}>Students report</a></nav>${active === 'studentreport' ? '' : `<nav class="rtabs" aria-label="Bus reports">${[['monthlyyearlyreport', 'Monthly / Yearly report'], ['fuelreport', 'Fuel & mileage report'], ['latereport', 'Late & extra km report'], ['tyrereport', 'Tyre report'], ['repeats', 'Repeat repairs']].map(([k, l]) => `<a href="#${k}" ${k === active ? 'aria-current="page"' : ''}>${l}</a>`).join('')}</nav>`}`;
+const reportTabs = (active) => `<nav class="rtabs rtabs-main" aria-label="Report sections"><a href="#monthlyyearlyreport" ${active !== 'studentreport' ? 'aria-current="page"' : ''}>Bus reports</a><a href="#studentreport" ${active === 'studentreport' ? 'aria-current="page"' : ''}>Students report</a></nav>${active === 'studentreport' ? '' : `<nav class="rtabs" aria-label="Bus reports">${[['monthlyyearlyreport', 'Income / Expense report'], ['fuelreport', 'Fuel & mileage report'], ['latereport', 'Late & extra km report'], ['tyrereport', 'Tyre report'], ['repeats', 'Repeat repairs']].map(([k, l]) => `<a href="#${k}" ${k === active ? 'aria-current="page"' : ''}>${l}</a>`).join('')}</nav>`}`;
 
 // ---------- router
 
@@ -723,7 +723,7 @@ const groupOf = (cat) => {
 };
 const groupName = (cat) => GROUPS.find((g) => g.key === groupOf(cat)).name;
 
-// ---------- Monthly / Yearly report: income and expenses per bus for one month or one year
+// ---------- Income / Expense report: income and expenses per bus for one month or one year
 
 async function viewMonthlyYearlyReport(arg = '') {
   // hash: view ! year ! month ! bus   (view is "monthly" or "yearly"; year and month default to today's)
@@ -761,7 +761,7 @@ async function viewMonthlyYearlyReport(arg = '') {
   const sel = (id, label, options, current) => `<div class="fgroup"><label for="${id}">${label}</label><select id="${id}">${options.map(([v, l]) => `<option value="${esc(v)}" ${String(v) === String(current) ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></div>`;
 
   main.innerHTML = `
-    ${reportTabs('monthlyyearlyreport')}<div class="topbar"><div><h1>Monthly / Yearly report</h1><p class="sub">Income and expenses per bus for one month or one year, in three expense groups · to record a bus day or add an expense, open the bus</p></div></div>
+    ${reportTabs('monthlyyearlyreport')}<div class="topbar"><div><h1>Income / Expense report</h1><p class="sub">Income and expenses per bus for one month or one year, in three expense groups · to record a bus day or add an expense, open the bus</p></div></div>
     <form class="report-filter" id="myreport-filter">
       ${sel('my-view', 'View', [['monthly', 'Monthly'], ['yearly', 'Yearly']], yearly ? 'yearly' : 'monthly')}
       ${yearly ? '' : sel('my-month', 'Month', MONTH_FULL.map((n, i) => [i + 1, n]), month)}
@@ -801,7 +801,7 @@ async function viewMonthlyYearlyReport(arg = '') {
   });
 }
 
-// ---------- Expense details: every actual expense behind one row of the Monthly / Yearly report
+// ---------- Expense details: every actual expense behind one row of the Income / Expense report
 
 async function viewExpenseDetail(arg = '') {
   await getLists(true);
@@ -819,7 +819,7 @@ async function viewExpenseDetail(arg = '') {
   const totals = Object.fromEntries(GROUPS.map((g) => [g.key, data.items.filter((i) => groupOf(i.category) === g.key).reduce((a, i) => a + i.amount, 0)]));
   const back = `#monthlyyearlyreport/${encodeURIComponent(`${yearly ? 'yearly' : 'monthly'}!${year}!${month}!${data.bus_no}`)}`;
   main.innerHTML = `
-    ${reportTabs('monthlyyearlyreport')}<div class="topbar"><div><h1>Expense details · ${esc(who)} · ${esc(periodName)}</h1><p class="sub"><a href="${back}">← Back to the Monthly / Yearly report</a>${data.bus_no ? ` · <a href="#bus/${encodeURIComponent(data.bus_no)}">Open ${esc(busName(data.bus_no))}</a>` : ''}</p></div></div>
+    ${reportTabs('monthlyyearlyreport')}<div class="topbar"><div><h1>Expense details · ${esc(who)} · ${esc(periodName)}</h1><p class="sub"><a href="${back}">← Back to the Income / Expense report</a>${data.bus_no ? ` · <a href="#bus/${encodeURIComponent(data.bus_no)}">Open ${esc(busName(data.bus_no))}</a>` : ''}</p></div></div>
     <div class="strip">
       ${GROUPS.map((g) => `<div><div class="n">${inr(totals[g.key])}</div><div class="d">${g.name}</div></div>`).join('')}
       <div><div class="n">${inr(data.total)}</div><div class="d">Total expenses</div></div>
