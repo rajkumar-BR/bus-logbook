@@ -1333,6 +1333,7 @@ async function renderFuelTab(busNo, slot) {
       <div class="panel-h"><h2 id="fu-title">Add a fuel record</h2><span class="hint">Each refuelling is added to this bus's expenses as Diesel / petrol</span></div>
       <form class="trip-form" id="fuel-form" novalidate>
         <div class="error full" id="fu-error" hidden></div>
+        <div class="field"><label for="fu-fuel">Fuel<span class="req">*</span></label><select id="fu-fuel"><option value="Diesel">Diesel</option><option value="Petrol">Petrol</option></select></div>
         <div class="field full"><label for="fu-type">Fuel record type<span class="req">*</span></label><select id="fu-type"><option value="Refuelling">Refuelling</option><option value="Interval">Interval</option></select>
           <span class="hint">Use Refuelling for a purchase; use Interval for verified full-tank mileage.</span></div>
         <div class="field full fu-check"><label for="fu-full"><input id="fu-full" type="checkbox"><span>Full tank</span></label>
@@ -1365,7 +1366,6 @@ async function renderFuelTab(busNo, slot) {
 
   let editing = null;
   const form = $('#fuel-form', slot);
-        <div class="field"><label for="fu-fuel">Fuel<span class="req">*</span></label><select id="fu-fuel"><option value="Diesel">Diesel</option><option value="Petrol">Petrol</option></select></div>
   const q = (id) => $(`#${id}`, slot);
   // show what the price list would give for this date and litres
   const refreshCalc = () => {
@@ -1432,6 +1432,7 @@ async function renderFuelTab(busNo, slot) {
     const r = data.records.find((x) => x.fuel_id === b.dataset.fedit);
     editing = r;
     q('fu-type').value = r.record_type;
+    q('fu-fuel').value = r.fuel_type || 'Diesel';
     q('fu-full').checked = r.full_tank;
     q('fu-date').value = r.fuel_date;
     q('fu-litres').value = r.litres;
@@ -1464,7 +1465,6 @@ async function renderFuelTab(busNo, slot) {
 async function renderFeesTab(busNo, slot) {
   const data = await api(`/api/buses/${encodeURIComponent(busNo)}/fees`);
   const s = data.summary;
-    q('fu-fuel').value = r.fuel_type || 'Diesel';
   slot.innerHTML = `
     <div class="strip">
       <div><div class="n">${inr(s.year_total)}</div><div class="d" title="Current year: ${esc(s.year)}">Fees collected in the current year</div></div>
