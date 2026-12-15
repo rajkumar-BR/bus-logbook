@@ -1130,6 +1130,7 @@ function expensePanel(lists, busNo, tab) {
         <div class="field" id="${p}-renew" hidden><label for="${p}-valid">New valid-until date<span class="req" id="${p}-valid-req">*</span></label><input id="${p}-valid" type="date" min="${lists.today}"><span class="hint" id="${p}-renew-hint"></span></div>
         <div class="field" id="${p}-renew-no" hidden><label for="${p}-docno">Policy / certificate number</label><input id="${p}-docno" autocomplete="off"><span class="hint">Optional</span></div>
         <div class="field"><label for="${p}-amount">Amount (₹)</label><input id="${p}-amount" type="number" min="0" step="0.01" required></div>
+        <div class="field" id="${p}-discount-box" hidden><label for="${p}-discount">Discount (if applicable)</label><input id="${p}-discount" type="number" min="0" step="0.01" inputmode="decimal"><span class="hint">In ₹ · the expense saved is the amount less this discount</span></div>
         <div class="btns full"><button class="btn" type="submit" id="${p}-save">Save expense</button></div>
       </form>
     </div>`;
@@ -1171,6 +1172,8 @@ function wireExpenseForm(lists, p) {
     const r = (lists.expense_renewals || {})[$(`#${p}-category`).value];
     $(`#${p}-renew`).hidden = !r;
     $(`#${p}-renew-no`).hidden = !r;
+    const dbox = $(`#${p}-discount-box`);
+    if (dbox) { dbox.hidden = $(`#${p}-category`).value !== 'Insurance'; if (dbox.hidden) $(`#${p}-discount`).value = ''; }
     if (r) {
       $(`#${p}-valid-req`).hidden = !r.required;
       $(`#${p}-renew-hint`).textContent = `Sets the bus's ${r.doc_type.toLowerCase()} valid-until date.${r.required ? '' : ' Leave blank if this is not a renewal.'}`;
@@ -1186,7 +1189,7 @@ function wireExpenseForm(lists, p) {
     button.disabled = true;
     const date = $(`#${p}-date`).value;
     try {
-      const saved = await postJSON('/api/reports/expense', { bus_no: $(`#${p}-bus`).value, report_date: date, category: $(`#${p}-category`).value, valid_until: $(`#${p}-valid`).value, doc_number: $(`#${p}-docno`).value, amount: $(`#${p}-amount`).value, mode: 'add' });
+      const saved = await postJSON('/api/reports/expense', { bus_no: $(`#${p}-bus`).value, report_date: date, category: $(`#${p}-category`).value, valid_until: $(`#${p}-valid`).value, doc_number: $(`#${p}-docno`).value, amount: $(`#${p}-amount`).value, discount: $(`#${p}-discount`)?.value || '', mode: 'add' });
       toast(`${busName(saved.bus_no)}: ${saved.category && saved.category !== 'Daily running' ? saved.category : 'daily running expenses'} for ${date} are now ${inr(saved.expenses)}.${saved.valid_until ? ` ${saved.doc_type} is now valid until ${fullDate(saved.valid_until)}.` : ''}`);
       const target = isManager ? `#monthlyyearlyreport/${encodeURIComponent(`monthly!${date.slice(0, 4)}!${Number(date.slice(5, 7))}!${$(`#${p}-bus`).value}`)}` : `#bus/${encodeURIComponent($(`#${p}-bus`).value)}`;
       if (location.hash === target) router(); else location.hash = target;

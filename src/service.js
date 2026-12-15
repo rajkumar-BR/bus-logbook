@@ -640,10 +640,18 @@ export function createService(storage, { readBill = null, today = localToday, us
   async function saveExpense(input) {
     const bus_no = String(input.bus_no || '').trim();
     const report_date = String(input.report_date || '').trim();
-    const amount = Number(input.amount);
+    let amount = Number(input.amount);
     const replace = input.mode === 'replace';
-    const note = String(input.note || '').trim();
+    let note = String(input.note || '').trim();
     const category = String(input.category || '').trim() || DAILY_EXPENSE;
+    // Insurance only: a discount (if applicable) comes off what was typed, so the expense is what was actually paid
+    const discount = category === 'Insurance' && String(input.discount ?? '').trim() !== '' ? Number(input.discount) : 0;
+    if (discount) {
+      if (!Number.isFinite(discount) || discount < 0) throw new UserError('Enter the discount in rupees, or leave it blank.');
+      if (!Number.isFinite(amount) || discount >= amount) throw new UserError('The discount must be less than the insurance amount.');
+      note = [note, `Insurance ₹${amount} less discount ₹${discount}`].filter(Boolean).join('; ');
+      amount = Math.round((amount - discount) * 100) / 100;
+    }
     if (category !== DAILY_EXPENSE && !EXPENSE_CATEGORIES.includes(category)) {
       // or a name this bus added for itself (Add a category)
       const own = (await storage.read('Expense categories')).some((c) => c.bus_no === bus_no && c.name === category && c.record_status !== 'Removed');

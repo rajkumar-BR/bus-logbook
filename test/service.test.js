@@ -1435,3 +1435,17 @@ test('students: Outbus is a choice of its own (no school bus, no stop), and the 
   assert.deepEqual(r.totals, { villages: 2, total: 5, bus: 1, outbus: 3, pending: 1 });
   assert.equal((await service.getStudents('01')).students.length, 1); // a bus's own list has no Outbus students
 });
+
+test('an insurance discount comes off the amount saved, and only insurance takes one', async () => {
+  const storage = memoryStorage({ Buses: [{ bus_no: '01', driver_name: 'D', active: true }] });
+  const service = createService(storage, { today: () => '2026-10-23', user: 'test' });
+  const saved = await service.saveExpense({ bus_no: '01', report_date: '2026-10-20', amount: 10000, discount: 1500, category: 'Insurance', valid_until: '2027-10-19' });
+  assert.equal(saved.expenses, 8500);
+  const item = storage.tables['Expense items'].find((x) => x.category === 'Insurance');
+  assert.equal(item.amount, 8500);
+  assert.match(item.note, /10000 less discount ₹1500/);
+  // a blank discount changes nothing; a discount on another category is ignored
+  assert.equal((await service.saveExpense({ bus_no: '01', report_date: '2026-10-21', amount: 700, discount: '', category: 'Insurance', valid_until: '2027-10-20' })).expenses, 700);
+  assert.equal((await service.saveExpense({ bus_no: '01', report_date: '2026-10-21', amount: 400, discount: 100, category: 'Road tax', valid_until: '2027-10-20' })).expenses, 400);
+  await assert.rejects(service.saveExpense({ bus_no: '01', report_date: '2026-10-22', amount: 1000, discount: 1000, category: 'Insurance', valid_until: '2027-10-21' }), /less than the insurance amount/);
+});
