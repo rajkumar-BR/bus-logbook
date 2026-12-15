@@ -4,7 +4,7 @@
 import os from 'node:os';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { KINDS, STATUS, DEFAULT_LISTS, EXPENSE_CATEGORIES, FUEL_EXPENSE_CATEGORIES, OIL_EXPENSE_CATEGORIES, DRIVER_EXPENSE_CATEGORIES, DAILY_EXPENSE, RENEWALS, BUSINESS_EXPENSES, LEGACY_EXPENSES, BILL_CATEGORIES, SYSTEM_ALIASES, EXPENSE_GROUPS, CATEGORY_KINDS } from './schema.js';
+import { KINDS, STATUS, DEFAULT_LISTS, EXPENSE_CATEGORIES, FUEL_EXPENSE_CATEGORIES, OIL_EXPENSE_CATEGORIES, DRIVER_EXPENSE_CATEGORIES, DAILY_EXPENSE, RENEWALS, BUSINESS_EXPENSES, LEGACY_EXPENSES, BILL_CATEGORIES, SYSTEM_ALIASES, EXPENSE_GROUPS, CATEGORY_KINDS, FUEL_CATEGORY } from './schema.js';
 
 const canon = (s) => SYSTEM_ALIASES[s] || s;
 import * as L from './logic.js';
@@ -1362,12 +1362,14 @@ export function createService(storage, { readBill = null, today = localToday, us
   // ---------- Fuel: a bus's refuelling records and mileage, priced from the dated diesel price list
 
   const FUEL_TYPES = ['Refuelling', 'Interval'];
+  const FUELS = ['Diesel', 'Petrol'];
+  const fuelOf = (r) => (FUELS.includes(r.fuel_type) ? r.fuel_type : 'Diesel'); // records saved before the fuel was recorded are diesel
   const r2 = (n) => Math.round(n * 100) / 100;
   const isDate = (v) => /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(`${v}T00:00:00`));
   const livePrices = (rows) => rows.filter((p) => p.effective_from && p.record_status !== 'Removed').sort((a, b) => b.effective_from.localeCompare(a.effective_from));
   const priceOn = (rows, date) => livePrices(rows).find((p) => p.effective_from <= date) || null; // the latest price that started on or before the date
   const publicFuel = (r) => ({
-    fuel_id: r.fuel_id, bus_no: r.bus_no, record_type: r.record_type, full_tank: r.full_tank === true || r.full_tank === 'true',
+    fuel_id: r.fuel_id, bus_no: r.bus_no, record_type: r.record_type, fuel_type: fuelOf(r), full_tank: r.full_tank === true || r.full_tank === 'true',
     fuel_date: r.fuel_date, litres: Number(r.litres) || 0, odometer_km: r.odometer_km === '' || r.odometer_km === null || r.odometer_km === undefined ? '' : Number(r.odometer_km),
     bill_no: r.bill_no || '', price_per_litre: r.price_per_litre === '' || r.price_per_litre === null || r.price_per_litre === undefined ? '' : Number(r.price_per_litre),
     amount: r.amount === '' || r.amount === null || r.amount === undefined ? '' : Number(r.amount), station: r.station || '',
@@ -1378,6 +1380,8 @@ export function createService(storage, { readBill = null, today = localToday, us
     const type = String(input.record_type || 'Refuelling').trim();
     if (!FUEL_TYPES.includes(type)) throw new UserError('Choose Refuelling or Interval as the fuel record type.');
     const full = type === 'Interval' || input.full_tank === true || input.full_tank === 'true' || input.full_tank === 'on' || input.full_tank === 1;
+    const fuel_type = String(input.fuel_type || 'Diesel').trim();
+    if (!FUELS.includes(fuel_type)) throw new UserError('Choose Diesel or Petrol as the fuel.');
     const dateIn = String(input.fuel_date ?? '').trim();
     if (full && !dateIn) throw new UserError('Enter the date: a full-tank fill needs it.');
     const fuel_date = dateIn || today(); // a blank date means today
@@ -1402,14 +1406,14 @@ export function createService(storage, { readBill = null, today = localToday, us
     }
     if (type === 'Refuelling' && amount === null) throw new UserError(`No diesel price is saved for ${fuel_date}. Enter the price or the bill amount.`);
     const text = (v, max) => String(v ?? '').trim().replace(/\s+/g, ' ').slice(0, max);
-    return { record_type: type, full_tank: full, fuel_date, litres, odometer_km: odometer ?? '', bill_no: text(input.bill_no, 40), price_per_litre: price ?? '', amount: amount ?? '', station: text(input.station, 80) };
+    return { record_type: type, fuel_type, full_tank: full, fuel_date, litres, odometer_km: odometer ?? '', bill_no: text(input.bill_no, 40), price_per_litre: price ?? '', amount: amount ?? '', station: text(input.station, 80) };
   }
 
   // A refuelling is also an expense (category Diesel) so reports and charts count it; an interval record is for mileage only.
   const fuelNote = (f) => `Fuel: ${f.litres} L${f.station ? ` · ${f.station}` : ''}${f.bill_no ? ` · bill ${f.bill_no}` : ''}`;
   const appendFuelExpense = (tx, f, busNo, fuelId, now) => tx.append('Expense items', [{
     expense_id: `X-${f.fuel_date}-${busNo}-${String(tx.read('Expense items').length + 1).padStart(4, '0')}`,
-    bus_no: busNo, expense_date: f.fuel_date, category: 'Diesel', amount: f.amount, note: fuelNote(f), fuel_id: fuelId, record_status: 'Active', entered_by: user, entered_at: now,
+    bus_no: busNo, expense_date: f.fuel_date, category: FUEL_CATEGORY, amount: f.amount, note: fuelNote(f), fuel_id: fuelId, record_status: 'Active', entered_by: user, entered_at: now,
   }]);
 
   // The oil (and other fuel-kind) amounts typed with a refuelling: { 'Engine oil': 500, ... } becomes [[name, amount], ...].
@@ -1435,7 +1439,7 @@ export function createService(storage, { readBill = null, today = localToday, us
     }
   };
   // what was saved with a fuel record besides the diesel: { category: amount }
-  const extrasOf = (items, fuelId) => Object.fromEntries(items.filter((x) => x.fuel_id === fuelId && x.category !== 'Diesel' && x.record_status !== 'Removed').map((x) => [x.category, Number(x.amount) || 0]));
+  const extrasOf = (items, fuelId) => Object.fromEntries(items.filter((x) => x.fuel_id === fuelId && x.category !== FUEL_CATEGORY && x.record_status !== 'Removed').map((x) => [x.category, Number(x.amount) || 0]));
 
   // Mileage between full-tank fills: km since the previous full tank / litres put in since then (partial fills included).
   function withMileage(rows) {
@@ -1526,6 +1530,7 @@ export function createService(storage, { readBill = null, today = localToday, us
       const mileage = basisLitres ? r2(km / basisLitres) : '';
       const avgPrice = litres ? r2(amount / litres) : '';
       return {
+        avg_by_fuel: FUELS.map((fuel) => { const p = purchases.filter((r) => fuelOf(r) === fuel); const l = p.reduce((a, r) => a + r.litres, 0); const m = p.reduce((a, r) => a + (Number(r.amount) || 0), 0); return { fuel, litres: r2(l), avg_price: l ? r2(m / l) : '' }; }).filter((x) => x.litres > 0),
         bus_no: b.bus_no, reg_no: b.reg_no || '', driver_name: b.driver_name || '', fills: purchases.length, records: inRange.length, litres, amount, avg_price: avgPrice,
         km: r2(km), basis_litres: r2(basisLitres), mileage, estimated: !useVerified && estimated.length > 0, cost_per_km: mileage && avgPrice ? r2(avgPrice / mileage) : '',
       };

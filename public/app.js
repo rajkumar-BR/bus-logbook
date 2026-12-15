@@ -711,7 +711,7 @@ async function viewFuelChart(parts) {
 
 // Running costs and Insurance & compliance are the costs added under the Driver expense and Insurance / tax tabs; Repair & maintenance is everything else, i.e. the bill categories.
 const GROUPS = [
-  { key: 'running', name: 'Running costs', cats: ['Daily running', 'Diesel', 'Engine oil', 'Brake oil', 'Distilled water', 'Driver weekly salary', 'Driver beta', 'Cleaner weekly salary', 'Cleaner beta'] },
+  { key: 'running', name: 'Running costs', cats: ['Daily running', 'Diesel / petrol', 'Engine oil', 'Brake oil', 'Distilled water', 'Driver weekly salary', 'Driver beta', 'Cleaner weekly salary', 'Cleaner beta'] },
   { key: 'compliance', name: 'Insurance & compliance', cats: ['Insurance', 'F.C - expense', 'Road tax', 'Green tax', 'Permit', 'Tax', 'Broker expense'] },
   { key: 'repair', name: 'Repair & maintenance', cats: null },
 ];
@@ -886,7 +886,7 @@ async function viewFuelReport(arg = '') {
       <div class="tbl-wrap"><table><thead><tr><th>Bus / registration</th><th>Fills</th><th>Litres</th><th>Fuel cost</th><th>Avg ₹ / L</th><th>Km covered</th><th>Mileage</th><th>₹ per km</th></tr></thead>
       <tbody>${report.buses.map((b) => `<tr>
         <td><button class="text-link" data-go="#bus/${encodeURIComponent(b.bus_no)}">${esc(busName(b.bus_no))}</button><div class="hint">${esc(b.reg_no || 'Registration not recorded')}</div></td>
-        <td class="mono">${b.fills}</td><td class="mono">${b.litres ? Number(b.litres).toLocaleString('en-IN') : '—'}</td><td class="mono">${b.amount ? inr(b.amount) : '—'}</td><td class="mono">${rupee(b.avg_price)}</td>
+        <td class="mono">${b.fills}</td><td class="mono">${b.litres ? Number(b.litres).toLocaleString('en-IN') : '—'}</td><td class="mono">${b.amount ? inr(b.amount) : '—'}</td><td class="mono">${rupee(b.avg_price)}${(b.avg_by_fuel || []).length > 1 ? b.avg_by_fuel.map((x) => `<div class="hint">${esc(x.fuel)} ${rupee(x.avg_price)}</div>`).join('') : ''}</td>
         <td class="mono">${b.km ? km(b.km) : '—'}</td><td class="mono">${b.mileage === '' ? '<span class="hint">no readings</span>' : `<b>${kmpl(b.mileage, b.estimated)}</b>`}</td><td class="mono">${rupee(b.cost_per_km)}</td>
       </tr>`).join('') || '<tr><td colspan="8" class="hint">No buses.</td></tr>'}
       ${report.buses.length > 1 ? `<tr><td><b>All buses</b></td><td class="mono"><b>${t.fills}</b></td><td class="mono"><b>${Number(t.litres).toLocaleString('en-IN')}</b></td><td class="mono"><b>${inr(t.amount)}</b></td><td class="mono"><b>${rupee(t.avg_price)}</b></td><td class="mono"><b>${km(t.km)}</b></td><td class="mono"><b>${kmpl(t.mileage, t.estimated)}</b></td><td class="mono"><b>${rupee(t.cost_per_km)}</b></td></tr>` : ''}
@@ -1130,7 +1130,7 @@ function expensePanel(lists, busNo, tab) {
         <div class="field" id="${p}-renew" hidden><label for="${p}-valid">New valid-until date<span class="req" id="${p}-valid-req">*</span></label><input id="${p}-valid" type="date" min="${lists.today}"><span class="hint" id="${p}-renew-hint"></span></div>
         <div class="field" id="${p}-renew-no" hidden><label for="${p}-docno">Policy / certificate number</label><input id="${p}-docno" autocomplete="off"><span class="hint">Optional</span></div>
         <div class="field"><label for="${p}-amount">Amount (₹)</label><input id="${p}-amount" type="number" min="0" step="0.01" required></div>
-        <div class="field" id="${p}-discount-box" hidden><label for="${p}-discount">Discount (if applicable)</label><input id="${p}-discount" type="number" min="0" step="0.01" inputmode="decimal"><span class="hint">In ₹ · the expense saved is the amount less this discount</span></div>
+        <div class="field" id="${p}-discount-box" hidden><label for="${p}-discount">Discount (if applicable)</label><input id="${p}-discount" type="number" min="0" step="0.01" inputmode="decimal"><span class="hint">In ₹ · the expense saved is the amount less this discount</span><div class="final-amount" id="${p}-final" aria-live="polite" hidden></div></div>
         <div class="btns full"><button class="btn" type="submit" id="${p}-save">Save expense</button></div>
       </form>
     </div>`;
@@ -1179,6 +1179,20 @@ function wireExpenseForm(lists, p) {
       $(`#${p}-renew-hint`).textContent = `Sets the bus's ${r.doc_type.toLowerCase()} valid-until date.${r.required ? '' : ' Leave blank if this is not a renewal.'}`;
     } else { $(`#${p}-valid`).value = ''; $(`#${p}-docno`).value = ''; }
   };
+  // Insurance with a discount: show what will be saved
+  const showFinal = () => {
+    const out = $(`#${p}-final`);
+    if (!out) return;
+    const amount = Number($(`#${p}-amount`).value);
+    const discount = Number($(`#${p}-discount`).value);
+    const on = $(`#${p}-category`).value === 'Insurance' && amount > 0 && discount > 0;
+    out.hidden = !on;
+    if (!on) return;
+    out.classList.toggle('bad', discount >= amount);
+    out.innerHTML = discount >= amount ? 'The discount must be less than the amount.' : `Final amount: <b>${inr(Math.round((amount - discount) * 100) / 100)}</b> <span class="hint">(${inr(amount)} − ${inr(discount)})</span>`;
+  };
+  for (const id of ['amount', 'discount']) $(`#${p}-${id}`).addEventListener('input', showFinal);
+  $(`#${p}-category`).addEventListener('change', showFinal);
   $(`#${p}-category`).addEventListener('change', showRenewal);
   showRenewal();
   $(`#${p}-form`).addEventListener('submit', async (event) => {
@@ -1316,7 +1330,7 @@ async function renderFuelTab(busNo, slot) {
       <div><div class="n">${s.records}</div><div class="d">Fuel records</div></div>
     </div>
     <div class="panel report-panel">
-      <div class="panel-h"><h2 id="fu-title">Add a fuel record</h2><span class="hint">Each refuelling is added to this bus's expenses as Diesel</span></div>
+      <div class="panel-h"><h2 id="fu-title">Add a fuel record</h2><span class="hint">Each refuelling is added to this bus's expenses as Diesel / petrol</span></div>
       <form class="trip-form" id="fuel-form" novalidate>
         <div class="error full" id="fu-error" hidden></div>
         <div class="field full"><label for="fu-type">Fuel record type<span class="req">*</span></label><select id="fu-type"><option value="Refuelling">Refuelling</option><option value="Interval">Interval</option></select>
@@ -1340,7 +1354,7 @@ async function renderFuelTab(busNo, slot) {
       <div class="panel-h"><h2>Fuel records · ${esc(busName(busNo))}</h2><span class="hint">Mileage = km since the previous odometer reading ÷ litres put in since then · exact between two full tanks, ≈ an estimate otherwise</span></div>
       <div class="tbl-wrap"><table><thead><tr><th>Date</th><th>Type</th><th>Litres</th><th>Odometer</th><th>₹ / L</th><th>Amount</th><th>Station / bill</th><th>Mileage</th><th class="mgr-only">Actions</th></tr></thead>
       <tbody>${data.records.map((r) => `<tr>
-        <td>${fullDate(r.fuel_date)}</td><td>${esc(r.record_type)}${r.full_tank ? '<div class="hint">Full tank</div>' : ''}</td><td class="mono">${r.litres}</td><td class="mono">${r.odometer_km === '' ? '—' : Number(r.odometer_km).toLocaleString('en-IN')}</td>
+        <td>${fullDate(r.fuel_date)}</td><td>${esc(r.record_type)}<div class="hint">${esc(r.fuel_type)}</div>${r.full_tank ? '<div class="hint">Full tank</div>' : ''}</td><td class="mono">${r.litres}</td><td class="mono">${r.odometer_km === '' ? '—' : Number(r.odometer_km).toLocaleString('en-IN')}</td>
         <td class="mono">${r.price_per_litre === '' ? '—' : r.price_per_litre}</td><td class="mono">${r.amount === '' ? '—' : inr(r.amount)}${r.record_type === 'Interval' ? '<div class="hint">not an expense</div>' : ''}${Object.entries(r.extras || {}).map(([k, v]) => `<div class="hint">+ ${esc(k)} ${inr(v)}</div>`).join('')}</td>
         <td>${esc(r.station || '—')}${r.bill_no ? `<div class="hint">Bill ${esc(r.bill_no)}</div>` : ''}</td>
         <td class="mono">${r.mileage ? `<b>${r.mileage} km/L</b><div class="hint">${Number(r.interval_km).toLocaleString('en-IN')} km on ${r.interval_litres} L</div>` : r.est_mileage ? `≈ ${r.est_mileage} km/L<div class="hint">estimate: ${Number(r.est_km).toLocaleString('en-IN')} km on ${r.est_litres} L, tank not full</div>` : '—'}</td>
@@ -1351,6 +1365,7 @@ async function renderFuelTab(busNo, slot) {
 
   let editing = null;
   const form = $('#fuel-form', slot);
+        <div class="field"><label for="fu-fuel">Fuel<span class="req">*</span></label><select id="fu-fuel"><option value="Diesel">Diesel</option><option value="Petrol">Petrol</option></select></div>
   const q = (id) => $(`#${id}`, slot);
   // show what the price list would give for this date and litres
   const refreshCalc = () => {
@@ -1396,7 +1411,7 @@ async function renderFuelTab(busNo, slot) {
   form.addEventListener('submit', async (ev) => {
     ev.preventDefault();
     const body = {
-      record_type: q('fu-type').value, full_tank: q('fu-full').checked, fuel_date: q('fu-date').value, litres: q('fu-litres').value,
+      record_type: q('fu-type').value, fuel_type: q('fu-fuel').value, full_tank: q('fu-full').checked, fuel_date: q('fu-date').value, litres: q('fu-litres').value,
       odometer_km: q('fu-odo').value, bill_no: q('fu-bill').value, amount: q('fu-amount').value, station: q('fu-station').value,
       extras: Object.fromEntries($$('[data-extra]', slot).map((el) => [el.dataset.extra, el.value])), // oil and other amounts
     };
@@ -1432,7 +1447,7 @@ async function renderFuelTab(busNo, slot) {
   }));
   $$('[data-fdel]', slot).forEach((b) => b.addEventListener('click', async () => {
     const r = data.records.find((x) => x.fuel_id === b.dataset.fdel);
-    if (!confirm(`Delete the ${r.record_type.toLowerCase()} record of ${fullDate(r.fuel_date)} (${r.litres} L)? ${r.record_type === 'Refuelling' ? 'Its Diesel expense is taken off too.' : ''}`)) return;
+    if (!confirm(`Delete the ${r.record_type.toLowerCase()} record of ${fullDate(r.fuel_date)} (${r.litres} L)? ${r.record_type === 'Refuelling' ? 'Its fuel expense is taken off too.' : ''}`)) return;
     try {
       await api(`/api/fuel/${encodeURIComponent(r.fuel_id)}`, { method: 'DELETE' });
       toast('Fuel record deleted.');
@@ -1449,6 +1464,7 @@ async function renderFuelTab(busNo, slot) {
 async function renderFeesTab(busNo, slot) {
   const data = await api(`/api/buses/${encodeURIComponent(busNo)}/fees`);
   const s = data.summary;
+    q('fu-fuel').value = r.fuel_type || 'Diesel';
   slot.innerHTML = `
     <div class="strip">
       <div><div class="n">${inr(s.year_total)}</div><div class="d" title="Current year: ${esc(s.year)}">Fees collected in the current year</div></div>

@@ -106,7 +106,7 @@ try {
     const failed = [];
     for (const r of fresh) {
       try {
-        await service.addFuel(r.bus_no, { record_type: 'Refuelling', fuel_date: r.date, litres: r.litres, amount: r.amount, bill_no: r.bill_no });
+        await service.addFuel(r.bus_no, { record_type: 'Refuelling', fuel_date: r.date, fuel_type: r.fuel, litres: r.litres, amount: r.amount, bill_no: r.bill_no });
         added++;
       } catch (e) { failed.push(`row ${r.row} (bill ${r.bill_no}): ${e.message}`); }
     }

@@ -86,7 +86,7 @@ export const TABS = {
   ],
   'Fuel records': [
     ['school_id', 'text'], ['fuel_id', 'text'], ['bus_no', 'text'], ['record_type', 'text'], ['full_tank', 'bool'], ['fuel_date', 'date'],
-    ['litres', 'number'], ['odometer_km', 'number'], ['bill_no', 'text'], ['price_per_litre', 'number'], ['amount', 'number'], ['station', 'text'],
+    ['litres', 'number'], ['odometer_km', 'number'], ['fuel_type', 'text'], ['bill_no', 'text'], ['price_per_litre', 'number'], ['amount', 'number'], ['station', 'text'],
     ['record_status', 'text'], ['entered_by', 'text'], ['entered_at', 'datetime'],
   ],
   'Fee collections': [
@@ -152,7 +152,9 @@ export const DAILY_EXPENSE = 'Daily running';
 // How the fleet page splits a bus's spending: fuel, driver (the driver's and the cleaner's salary and beta), and bus = everything else.
 // Oil bought for the bus is entered under the Fuel expense tab too, so it counts with fuel.
 export const OIL_EXPENSE_CATEGORIES = ['Engine oil', 'Brake oil', 'Distilled water'];
-export const FUEL_EXPENSE_CATEGORIES = ['Diesel', ...OIL_EXPENSE_CATEGORIES];
+// The expense a refuelling is posted as: diesel and petrol are one category (the record itself says which fuel it was)
+export const FUEL_CATEGORY = 'Diesel / petrol';
+export const FUEL_EXPENSE_CATEGORIES = [FUEL_CATEGORY, ...OIL_EXPENSE_CATEGORIES];
 export const DRIVER_EXPENSE_CATEGORIES = [DAILY_EXPENSE, 'Driver weekly salary', 'Driver beta', 'Cleaner weekly salary', 'Cleaner beta'];
 // Expenses that renew a bus document: paying one sets the document's new valid-until date.
 export const RENEWALS = { Insurance: { doc_type: 'Insurance', required: true }, 'F.C - expense': { doc_type: 'Fitness certificate', required: true }, 'Road tax': { doc_type: 'Road tax', required: false }, Permit: { doc_type: 'Permit', required: false } };

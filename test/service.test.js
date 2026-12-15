@@ -617,7 +617,7 @@ test('diesel is not in the expense tabs: it comes from the fuel records and is r
   await assert.rejects(service.saveExpense({ bus_no: '01', report_date: '2026-10-20', amount: 4200, category: 'Diesel' }), /category from the list/);
   await service.addFuel('01', { fuel_date: '2026-10-20', litres: 45, amount: 4200 });
   const r = await service.getDailyReport('2026-10-20', '2026-10-20', '01');
-  assert.deepEqual(r.summary.by_category, { Diesel: 4200 });
+  assert.deepEqual(r.summary.by_category, { 'Diesel / petrol': 4200 });
   assert.equal(r.buses[0].expenses, 4200);
 });
 
@@ -717,16 +717,16 @@ test('monthly expenses are totalled per bus and month, split by category', async
     ],
     'Daily reports': [{ report_id: 'D1', report_date: '2026-10-05', bus_no: '01', income_collected: 0, expenses: 500 }],
     'Expense items': [
-      { expense_id: 'X1', expense_date: '2026-10-09', bus_no: '01', category: 'Diesel', amount: 2000 },
-      { expense_id: 'X2', expense_date: '2026-11-02', bus_no: '02', category: 'Diesel', amount: 700 },
-      { expense_id: 'X3', expense_date: '2025-10-02', bus_no: '02', category: 'Diesel', amount: 900 },
+      { expense_id: 'X1', expense_date: '2026-10-09', bus_no: '01', category: 'Diesel / petrol', amount: 2000 },
+      { expense_id: 'X2', expense_date: '2026-11-02', bus_no: '02', category: 'Diesel / petrol', amount: 700 },
+      { expense_id: 'X3', expense_date: '2025-10-02', bus_no: '02', category: 'Diesel / petrol', amount: 900 },
     ],
   });
   const service = createService(storage, { today: () => '2026-11-19', user: 'test' });
   const r = await service.getMonthlyExpenses('2026');
   assert.equal(r.months.length, 12);
   assert.equal(r.months[9].buses['01'].total, 2500);
-  assert.equal(r.months[9].buses['01'].by_category.Diesel, 2000);
+  assert.equal(r.months[9].buses['01'].by_category['Diesel / petrol'], 2000);
   assert.equal(r.months[10].buses['02'].total, 700);
   assert.equal(r.months[9].buses['02'], undefined);
   assert.deepEqual(r.years, ['2026', '2025']);
@@ -738,14 +738,14 @@ test('expense detail lists every expense of a bus in a period', async () => {
     Buses: [{ bus_no: '01', active: true, status: 'On route' }, { bus_no: '02', active: true, status: 'On route' }],
     'Daily reports': [{ report_id: 'D1', report_date: '2026-10-05', bus_no: '01', income_collected: 0, expenses: 500, notes: 'toll' }],
     'Expense items': [
-      { expense_id: 'X1', expense_date: '2026-10-09', bus_no: '01', category: 'Diesel', amount: 2000, note: 'full tank' },
-      { expense_id: 'X2', expense_date: '2026-10-10', bus_no: '02', category: 'Diesel', amount: 700 },
-      { expense_id: 'X3', expense_date: '2026-11-02', bus_no: '01', category: 'Diesel', amount: 900 },
+      { expense_id: 'X1', expense_date: '2026-10-09', bus_no: '01', category: 'Diesel / petrol', amount: 2000, note: 'full tank' },
+      { expense_id: 'X2', expense_date: '2026-10-10', bus_no: '02', category: 'Diesel / petrol', amount: 700 },
+      { expense_id: 'X3', expense_date: '2026-11-02', bus_no: '01', category: 'Diesel / petrol', amount: 900 },
     ],
   });
   const service = createService(storage, { today: () => '2026-11-19', user: 'test' });
   const one = await service.getExpenseDetail('01', '2026-10-01', '2026-10-31');
-  assert.deepEqual(one.items.map((i) => [i.date, i.category, i.amount, i.source]), [['2026-10-05', 'Daily running', 500, 'Daily report'], ['2026-10-09', 'Diesel', 2000, 'Expense']]);
+  assert.deepEqual(one.items.map((i) => [i.date, i.category, i.amount, i.source]), [['2026-10-05', 'Daily running', 500, 'Daily report'], ['2026-10-09', 'Diesel / petrol', 2000, 'Expense']]);
   assert.equal(one.total, 2500);
   assert.equal((await service.getExpenseDetail('', '2026-10-01', '2026-10-31')).total, 3200);
   await assert.rejects(service.getExpenseDetail('99', '2026-10-01', '2026-10-31'), /not active or does not exist/);
@@ -879,8 +879,8 @@ test('a refuelling is priced from the dated diesel price list and posted as a Di
   const d = await service.addFuel('01', { fuel_date: '2026-11-22', litres: 10, price_per_litre: 92 }); // a typed price
   assert.equal(d.amount, 920);
   // each refuelling is a Diesel expense on its date, so the reports count it
-  assert.deepEqual(storage.tables['Expense items'].map((x) => [x.expense_date, x.category, x.amount, x.fuel_id ? 'linked' : '']), [['2026-10-20', 'Diesel', 3600, 'linked'], ['2026-11-20', 'Diesel', 955, 'linked'], ['2026-11-21', 'Diesel', 2000, 'linked'], ['2026-11-22', 'Diesel', 920, 'linked']]);
-  assert.equal((await service.getDailyReport('2026-11-20', '2026-11-20', '01')).summary.by_category.Diesel, 955);
+  assert.deepEqual(storage.tables['Expense items'].map((x) => [x.expense_date, x.category, x.amount, x.fuel_id ? 'linked' : '']), [['2026-10-20', 'Diesel / petrol', 3600, 'linked'], ['2026-11-20', 'Diesel / petrol', 955, 'linked'], ['2026-11-21', 'Diesel / petrol', 2000, 'linked'], ['2026-11-22', 'Diesel / petrol', 920, 'linked']]);
+  assert.equal((await service.getDailyReport('2026-11-20', '2026-11-20', '01')).summary.by_category['Diesel / petrol'], 955);
   const detail = await service.getExpenseDetail('01', '2026-10-01', '2026-10-31');
   assert.equal(detail.items[0].source, 'Fuel record');
 });
@@ -1193,7 +1193,7 @@ test('the fleet page splits this year\'s spending into fuel, bus and driver expe
   await service.saveExpense({ bus_no: '01', report_date: '2026-11-23', category: 'Road tax', amount: 800 });
   await service.saveExpense({ bus_no: '01', report_date: '2026-11-24', amount: 150 }); // daily running (toll...)
   await service.saveExpense({ bus_no: '01', report_date: '2026-11-25', category: 'Insurance', amount: 9000, valid_until: '2027-11-25' });
-  storage.tables['Expense items'].push({ expense_id: 'X-old', bus_no: '01', expense_date: '2025-12-30', category: 'Diesel', amount: 5000, record_status: 'Active' }); // last year: not counted
+  storage.tables['Expense items'].push({ expense_id: 'X-old', bus_no: '01', expense_date: '2025-12-30', category: 'Diesel / petrol', amount: 5000, record_status: 'Active' }); // last year: not counted
   await service.saveExpense({ bus_no: '02', report_date: '2026-11-15', category: 'Driver beta', amount: 700 });
   const fleet = await service.getFleet();
   const one = fleet.buses.find((b) => b.bus_no === '01');
@@ -1276,14 +1276,14 @@ test('engine oil, brake oil and a bus\'s own fuel names are typed in the fuel re
   const saved = await service.addFuel('01', { fuel_date: '2026-11-20', litres: 40, amount: 3600, extras: { 'Engine oil': '1800', 'Brake oil': '', AdBlue: 250 } });
   assert.deepEqual(saved.extras, { 'Engine oil': 1800, AdBlue: 250 });
   const items = () => storage.tables['Expense items'].filter((x) => x.record_status !== 'Removed');
-  assert.deepEqual(items().map((x) => [x.category, x.amount, x.fuel_id]).sort(), [['AdBlue', 250, saved.fuel_id], ['Diesel', 3600, saved.fuel_id], ['Engine oil', 1800, saved.fuel_id]]);
+  assert.deepEqual(items().map((x) => [x.category, x.amount, x.fuel_id]).sort(), [['AdBlue', 250, saved.fuel_id], ['Diesel / petrol', 3600, saved.fuel_id], ['Engine oil', 1800, saved.fuel_id]]);
   assert.deepEqual((await service.getFuel('01')).records[0].extras, { 'Engine oil': 1800, AdBlue: 250 });
   // editing without sending the oil amounts leaves them as they were; sending new ones replaces them
   await service.updateFuel(saved.fuel_id, { litres: 41, amount: 3700 });
-  assert.deepEqual(items().map((x) => [x.category, x.amount]).sort(), [['AdBlue', 250], ['Diesel', 3700], ['Engine oil', 1800]]);
+  assert.deepEqual(items().map((x) => [x.category, x.amount]).sort(), [['AdBlue', 250], ['Diesel / petrol', 3700], ['Engine oil', 1800]]);
   const edited = await service.updateFuel(saved.fuel_id, { litres: 41, amount: 3700, extras: { 'Brake oil': 400 } });
   assert.equal(edited.changed, true);
-  assert.deepEqual(items().map((x) => [x.category, x.amount]).sort(), [['Brake oil', 400], ['Diesel', 3700]]);
+  assert.deepEqual(items().map((x) => [x.category, x.amount]).sort(), [['Brake oil', 400], ['Diesel / petrol', 3700]]);
   assert.ok(storage.tables['Change log'].some((x) => x.tab === 'Fuel records' && x.field === 'extras' && x.new_value === 'Brake oil 400'));
   // refused: a name this bus does not have, a bad amount, oil with an interval record
   await assert.rejects(service.addFuel('01', { fuel_date: '2026-11-21', litres: 10, amount: 900, extras: { Coolant: 50 } }), /not a fuel expense/);
@@ -1309,7 +1309,7 @@ test('every kind of expense lands in the reports, the charts, the expense detail
   await service.addFuel('01', { fuel_date: day, litres: 40, amount: 1300, extras: { 'Engine oil': 1400, 'Brake oil': 1500, AdBlue: 1600 } });
   await service.saveEntry({ bus_no: '01', kind: 'Repair', date_in: day, date_out: day, problem_reported: 'x', total_cost: 1700, lines: [{ category: 'Brakes' }] });
   const total = 50 + 100 + 200 + 300 + 400 + 500 + 600 + 700 + 800 + 900 + 1000 + 1100 + 1200 + 1300 + 1400 + 1500 + 1600 + 1700;
-  const names = ['Driver weekly salary', 'Driver beta', 'Cleaner weekly salary', 'Cleaner beta', 'Daily running', 'Parking fee', 'Insurance', 'F.C - expense', 'Road tax', 'Green tax', 'Broker expense', 'Permit fee', 'Permit', 'Diesel', 'Engine oil', 'Brake oil', 'AdBlue', 'Brakes'];
+  const names = ['Driver weekly salary', 'Driver beta', 'Cleaner weekly salary', 'Cleaner beta', 'Daily running', 'Parking fee', 'Insurance', 'F.C - expense', 'Road tax', 'Green tax', 'Broker expense', 'Permit fee', 'Permit', 'Diesel / petrol', 'Engine oil', 'Brake oil', 'AdBlue', 'Brakes'];
   const report = await service.getDailyReport('2026-11-01', '2026-11-30', '01');
   const month = (await service.getMonthlyExpenses('2026')).months[10].buses['01'];
   const detail = await service.getExpenseDetail('01', '2026-11-01', '2026-11-30');
@@ -1448,4 +1448,15 @@ test('an insurance discount comes off the amount saved, and only insurance takes
   assert.equal((await service.saveExpense({ bus_no: '01', report_date: '2026-10-21', amount: 700, discount: '', category: 'Insurance', valid_until: '2027-10-20' })).expenses, 700);
   assert.equal((await service.saveExpense({ bus_no: '01', report_date: '2026-10-21', amount: 400, discount: 100, category: 'Road tax', valid_until: '2027-10-20' })).expenses, 400);
   await assert.rejects(service.saveExpense({ bus_no: '01', report_date: '2026-10-22', amount: 1000, discount: 1000, category: 'Insurance', valid_until: '2027-10-21' }), /less than the insurance amount/);
+});
+
+test('a fuel record says diesel or petrol, and the report gives each its own average price', async () => {
+  const storage = memoryStorage({ Buses: [{ bus_no: '01', reg_no: 'TN01AB1234', driver_name: 'D', active: true }] });
+  const service = createService(storage, { today: () => '2026-11-30', user: 'test' });
+  await service.addFuel('01', { fuel_date: '2026-11-02', litres: 50, amount: 4650 });
+  await service.addFuel('01', { fuel_date: '2026-11-03', fuel_type: 'Petrol', litres: 10, amount: 1000 });
+  assert.deepEqual((await service.getFuel('01')).records.map((r) => r.fuel_type).sort(), ['Diesel', 'Petrol']);
+  await assert.rejects(service.addFuel('01', { fuel_date: '2026-11-04', fuel_type: 'Gas', litres: 5, amount: 500 }), /Diesel or Petrol/);
+  const row = (await service.getFuelReport('2026-11-01', '2026-11-30', '')).buses[0];
+  assert.deepEqual(row.avg_by_fuel, [{ fuel: 'Diesel', litres: 50, avg_price: 93 }, { fuel: 'Petrol', litres: 10, avg_price: 100 }]);
 });
