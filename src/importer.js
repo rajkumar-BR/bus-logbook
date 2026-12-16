@@ -20,7 +20,7 @@ const OLD_VISIT_DAYS = 14;
 
 // The tabs the import page understands, with the columns written to the app.
 export const IMPORT_TABS = {
-  Buses: ['bus_no', 'reg_no', 'make_model', 'year', 'seats', 'driver_name', 'service_every_km', 'service_every_days'],
+  Buses: ['bus_no', 'reg_no', 'chassis_no', 'engine_no', 'make_model', 'year', 'seats', 'driver_name', 'service_every_km', 'service_every_days'],
   Entries: ['entry_id', 'bus_no', 'kind', 'date_in', 'date_out', 'odometer_km', 'system', 'problem_reported', 'root_cause', 'workshop', 'bill_no', 'labour_cost', 'total_cost'],
   'Parts changed': ['entry_id', 'part_name', 'position', 'removed_part_no', 'fitted_part_no', 'part_cost', 'warranty_until'],
   'Bus documents': ['bus_no', 'doc_type', 'doc_number', 'valid_until'],
@@ -34,6 +34,8 @@ const COLUMN_ALIASES = {
   Buses: {
     bus_no: ['bus', 'busnumber', 'busid', 'busno'],
     reg_no: ['registration', 'registrationno', 'registrationnumber', 'regnumber', 'vehicleno', 'vehiclenumber', 'numberplate'],
+    chassis_no: ['chassis', 'chassisno', 'chassisnumber', 'chasisno', 'chasisnumber'],
+    engine_no: ['engine', 'engineno', 'enginenumber'],
     make_model: ['make', 'model', 'vehicle', 'vehiclemodel', 'makemodel'],
     year: ['yearofmanufacture', 'modelyear', 'mfgyear'],
     seats: ['seatingcapacity', 'capacity'],
@@ -271,7 +273,7 @@ export function planImport(parsed, existing, ctx) {
     busNames.set(stripZeros(bus_no), bus_no);
     newBusNumbers.add(bus_no);
     busRows.push({
-      bus_no, reg_no: text(v.reg_no), make_model: text(v.make_model), year, seats: number(v.seats, 'Seats'),
+      bus_no, reg_no: text(v.reg_no), chassis_no: text(v.chassis_no).toUpperCase(), engine_no: text(v.engine_no).toUpperCase(), make_model: text(v.make_model), year, seats: number(v.seats, 'Seats'),
       driver_name: text(v.driver_name), status: STATUS.ON_ROUTE,
       service_every_km: number(v.service_every_km, 'Service km'), service_every_days: number(v.service_every_days, 'Service days'), active: true,
     });

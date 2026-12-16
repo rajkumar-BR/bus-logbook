@@ -1501,3 +1501,18 @@ test('the fleet mileage window is the last 3 months of fuel data, and moves on w
   assert.equal(fleet.mileage_window.label, 'Sep–Nov 2026');
   assert.deepEqual([bus.mileage, bus.mileage_band], [4, 'average']);
 });
+
+test('a bus has a chassis number and an engine number, each unique to one bus', async () => {
+  const storage = memoryStorage({ Buses: [{ bus_no: '01', driver_name: 'D', active: true }, { bus_no: '02', driver_name: 'D', active: true }] });
+  const service = createService(storage, { today: () => '2026-12-01', user: 'test' });
+  await service.updateBus('01', { chassis_no: ' mb1pbehc69eyb2735 ', engine_no: 'yxe112897z' });
+  const one = (await service.listBuses()).find((b) => b.bus_no === '01');
+  assert.deepEqual([one.chassis_no, one.engine_no], ['MB1PBEHC69EYB2735', 'YXE112897Z']);
+  assert.equal((await service.getBus('01')).bus.chassis_no, 'MB1PBEHC69EYB2735');
+  // the same number (any capitals, spaces or dashes) cannot go on another bus
+  await assert.rejects(service.updateBus('02', { chassis_no: 'MB1 PBEHC69-EYB2735' }), /already on bus 01/);
+  await assert.rejects(service.updateBus('02', { engine_no: 'yxe112897z' }), /engine number is already on bus 01/);
+  await assert.rejects(service.addBus({ bus_no: '03', chassis_no: 'mb1pbehc69eyb2735' }), /already on bus 01/);
+  await service.updateBus('02', { chassis_no: 'OTHER1', engine_no: '' }); // blank is fine
+  await service.updateBus('01', { chassis_no: 'MB1PBEHC69EYB2735' }); // its own number again is not a clash
+});

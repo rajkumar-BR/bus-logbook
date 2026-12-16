@@ -1568,7 +1568,7 @@ async function viewBusLimited(busNo) {
     <div class="bus-head">
       <div class="bus-plate">${esc(b.bus_no)}</div>
       <div><h1>${esc(busName(b.bus_no))}${b.route ? ` · ${esc(b.route)}` : ''}</h1>
-        <p class="sub">${esc([b.make_model, b.year, b.seats ? `${b.seats} seats` : '', b.reg_no, b.driver_name ? `Driver ${b.driver_name}` : '', b.cleaner_name ? `Cleaner ${b.cleaner_name}` : '', b.incharge_name ? `In-charge ${b.incharge_name}` : ''].filter(Boolean).join(' · '))}</p>
+        <p class="sub">${esc([b.make_model, b.year, b.seats ? `${b.seats} seats` : '', b.reg_no, b.chassis_no ? `Chassis ${b.chassis_no}` : '', b.engine_no ? `Engine ${b.engine_no}` : '', b.driver_name ? `Driver ${b.driver_name}` : '', b.cleaner_name ? `Cleaner ${b.cleaner_name}` : '', b.incharge_name ? `In-charge ${b.incharge_name}` : ''].filter(Boolean).join(' · '))}</p>
         <div style="margin-top:6px">${pill(b.status)}</div></div>
       <div class="head-actions"><a class="btn ghost" href="#timetable/${encodeURIComponent(b.bus_no)}">Timetable</a>${userRole === 'driver' ? '' : ' <button type="button" class="btn ghost" id="add-category">Add an Expense Category</button>'}</div>
     </div>
@@ -1876,7 +1876,7 @@ async function viewBus(busNo) {
     <div class="bus-head">
       <div class="bus-plate">${esc(b.bus_no)}</div>
       <div><h1>${esc(busName(b.bus_no))}${b.route ? ` · ${esc(b.route)}` : ''}</h1>
-        <p class="sub">${esc([b.make_model, b.year, b.seats ? `${b.seats} seats` : '', b.reg_no, b.driver_name ? `Driver ${b.driver_name}` : '', b.cleaner_name ? `Cleaner ${b.cleaner_name}` : '', b.incharge_name ? `In-charge ${b.incharge_name}` : ''].filter(Boolean).join(' · '))}</p>
+        <p class="sub">${esc([b.make_model, b.year, b.seats ? `${b.seats} seats` : '', b.reg_no, b.chassis_no ? `Chassis ${b.chassis_no}` : '', b.engine_no ? `Engine ${b.engine_no}` : '', b.driver_name ? `Driver ${b.driver_name}` : '', b.cleaner_name ? `Cleaner ${b.cleaner_name}` : '', b.incharge_name ? `In-charge ${b.incharge_name}` : ''].filter(Boolean).join(' · '))}</p>
         <div style="margin-top:6px">${pill(b.status)}${b.active === false ? ' <span class="hint">Retired: not shown in the fleet</span>' : ''}</div></div>
       <div class="head-actions"><a class="btn ghost" href="#timetable/${encodeURIComponent(b.bus_no)}">Timetable</a> <a class="btn ghost" href="#editbus/${encodeURIComponent(b.bus_no)}">Edit bus</a> <button type="button" class="btn ghost" id="add-category">Add an Expense Category</button></div>
     </div>
@@ -2301,9 +2301,10 @@ async function viewBuses() {
   if (userRole === 'driver' && !buses.length) { main.innerHTML = noBusHtml(); return; }
   main.innerHTML = `
     <div class="topbar"><div><h1>Buses</h1><p class="sub">The fleet the office tracks · service is due every 10,000 km or 90 days unless set per bus</p></div></div>
+    ${buses.length ? `<div class="field" style="max-width:380px;margin-bottom:12px"><label for="bus-find">Find a bus</label><input id="bus-find" type="search" autocomplete="off" placeholder="Bus no, registration, chassis or engine number"></div>` : ''}
     ${buses.length ? `<div class="panel" style="margin-bottom:18px"><div class="tbl-wrap"><table>
-      <thead><tr><th>Bus</th><th>Route</th><th>Model</th><th>Registration</th><th>Year</th><th>Driver</th><th>In-charge</th><th>FC</th><th>Insurance</th><th>Tax</th><th>Permit</th><th>Last service</th><th>Next service</th><th>Status</th></tr></thead>
-      <tbody>${buses.map((b) => `<tr data-go="#bus/${encodeURIComponent(b.bus_no)}"><td><span class="busno">${esc(busShort(b.bus_no))}</span></td><td>${esc(b.route || '—')}</td><td>${esc(b.make_model || '—')}</td><td class="mono">${esc(b.reg_no || '—')}</td><td>${esc(b.year || '—')}</td><td>${esc(b.driver_name || '—')}</td><td>${esc(b.incharge_name || '—')}</td><td>${docCell(b.fc_until)}</td><td>${docCell(b.insurance_until)}</td><td>${docCell(b.tax_until)}</td><td>${docCell(b.permit_until)}</td><td>${b.active === false ? '—' : fullDate(b.last_service)}</td><td>${b.active === false ? '<span class="hint">—</span>' : serviceCell(b.service, b.status)}</td><td>${b.active === false ? '<span class="hint">Retired</span>' : pill(b.status || 'On route')}</td></tr>`).join('')}</tbody>
+      <thead><tr><th>Bus</th><th>Route</th><th>Model</th><th>Registration</th><th>Chassis no</th><th>Engine no</th><th>Year</th><th>Driver</th><th>In-charge</th><th>FC</th><th>Insurance</th><th>Tax</th><th>Permit</th><th>Last service</th><th>Next service</th><th>Status</th></tr></thead>
+      <tbody>${buses.map((b) => `<tr data-go="#bus/${encodeURIComponent(b.bus_no)}"><td><span class="busno">${esc(busShort(b.bus_no))}</span></td><td>${esc(b.route || '—')}</td><td>${esc(b.make_model || '—')}</td><td class="mono">${esc(b.reg_no || '—')}</td><td class="mono">${esc(b.chassis_no || '—')}</td><td class="mono">${esc(b.engine_no || '—')}</td><td>${esc(b.year || '—')}</td><td>${esc(b.driver_name || '—')}</td><td>${esc(b.incharge_name || '—')}</td><td>${docCell(b.fc_until)}</td><td>${docCell(b.insurance_until)}</td><td>${docCell(b.tax_until)}</td><td>${docCell(b.permit_until)}</td><td>${b.active === false ? '—' : fullDate(b.last_service)}</td><td>${b.active === false ? '<span class="hint">—</span>' : serviceCell(b.service, b.status)}</td><td>${b.active === false ? '<span class="hint">Retired</span>' : pill(b.status || 'On route')}</td></tr>`).join('')}</tbody>
     </table></div></div>` : ''}
     <form class="panel" id="busform" novalidate>
       <div class="panel-h"><h2>Add a bus</h2></div>
@@ -2313,6 +2314,8 @@ async function viewBuses() {
         <div class="field"><label for="b-route">Route</label><input id="b-route" placeholder="Hillside Colony"></div>
         <div class="field"><label for="b-model">Model</label><input id="b-model" placeholder="Tata Starbus 40"></div>
         <div class="field"><label for="b-reg">Registration</label><input id="b-reg" placeholder="TN 22 BX 1104"></div>
+        <div class="field"><label for="b-chassis">Chassis number</label><input id="b-chassis" autocomplete="off" placeholder="MB1PBEHC69EYB2735"></div>
+        <div class="field"><label for="b-engine">Engine number</label><input id="b-engine" autocomplete="off" placeholder="YXE112897Z"></div>
         <div class="field"><label for="b-year">Year</label><input id="b-year" inputmode="numeric" placeholder="2018"></div>
         <div class="field"><label for="b-seats">Seats</label><input id="b-seats" inputmode="numeric" placeholder="40"></div>
         <div class="field"><label for="b-driver">Driver</label><input id="b-driver"></div>
@@ -2322,9 +2325,15 @@ async function viewBuses() {
       </div>
     </form>
     <p class="ann">To change a bus (driver, cleaner, in-charge, registration, route, or retiring it), open the bus and choose <b>Edit bus</b>. Every change is recorded in the change log.</p>`;
+  // Find a bus by any of its numbers: capitals, spaces and dashes do not matter
+  $('#bus-find')?.addEventListener('input', (e) => {
+    const key = (v) => String(v).toUpperCase().replace(/[^A-Z0-9]/g, '');
+    const q = key(e.target.value);
+    main.querySelectorAll('tbody tr[data-go]').forEach((tr) => { tr.hidden = q !== '' && !key(tr.textContent).includes(q); });
+  });
   $('#busform').addEventListener('submit', async (ev) => {
     ev.preventDefault();
-    const body = { bus_no: $('#b-no').value.trim(), route_name: $('#b-route').value, make_model: $('#b-model').value, reg_no: $('#b-reg').value, year: $('#b-year').value, seats: $('#b-seats').value, driver_name: $('#b-driver').value, incharge_name: $('#b-incharge').value, service_every_km: $('#b-km').value };
+    const body = { bus_no: $('#b-no').value.trim(), route_name: $('#b-route').value, make_model: $('#b-model').value, reg_no: $('#b-reg').value, chassis_no: $('#b-chassis').value, engine_no: $('#b-engine').value, year: $('#b-year').value, seats: $('#b-seats').value, driver_name: $('#b-driver').value, incharge_name: $('#b-incharge').value, service_every_km: $('#b-km').value };
     try {
       const r = await postJSON('/api/buses', body);
       toast(`Added ${busName(r.bus_no)}.`);
@@ -2849,6 +2858,8 @@ async function viewEditBus(busNo) {
         <div class="field"><label for="eb-route">Route</label><input id="eb-route" value="${esc(b.route)}" placeholder="Hillside Colony"${(b.trip_plans || []).length > 1 ? ' readonly' : ''}></div>
         <div class="field"><label for="eb-model">Make / model</label><input id="eb-model" value="${esc(b.make_model)}"></div>
         <div class="field"><label for="eb-reg">Registration</label><input id="eb-reg" value="${esc(b.reg_no)}"></div>
+        <div class="field"><label for="eb-chassis">Chassis number</label><input id="eb-chassis" autocomplete="off" value="${esc(b.chassis_no || '')}"></div>
+        <div class="field"><label for="eb-engine">Engine number</label><input id="eb-engine" autocomplete="off" value="${esc(b.engine_no || '')}"></div>
         <div class="field"><label for="eb-year">Year</label><input id="eb-year" inputmode="numeric" value="${esc(b.year)}"></div>
         <div class="field"><label for="eb-seats">Seats</label><input id="eb-seats" inputmode="numeric" value="${esc(b.seats)}"></div>
         <div class="field"><label for="eb-driver">Driver</label><input id="eb-driver" value="${esc(b.driver_name)}"></div>
@@ -2959,7 +2970,7 @@ async function viewEditBus(busNo) {
   $('#editform').addEventListener('submit', async (ev) => {
     ev.preventDefault();
     const body = {
-      route_name: $('#eb-route').value, make_model: $('#eb-model').value, reg_no: $('#eb-reg').value, year: $('#eb-year').value,
+      route_name: $('#eb-route').value, make_model: $('#eb-model').value, reg_no: $('#eb-reg').value, chassis_no: $('#eb-chassis').value, engine_no: $('#eb-engine').value, year: $('#eb-year').value,
       seats: $('#eb-seats').value, driver_name: $('#eb-driver').value, cleaner_name: $('#eb-cleaner').value, incharge_name: $('#eb-incharge').value, service_every_km: $('#eb-km').value,
       service_every_days: $('#eb-days').value, active: $('#eb-active').checked, school_trips: $('#eb-trips').checked,
     };

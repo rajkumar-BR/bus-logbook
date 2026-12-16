@@ -213,12 +213,13 @@ test('the template has the right sheets and headings and imports cleanly when fi
   const wb = new ExcelJS.Workbook();
   await wb.xlsx.load(template);
   assert.deepEqual(wb.worksheets.map((w) => w.name), ['Read me', 'Buses', 'Entries', 'Parts changed', 'Bus documents', 'Workshops']);
-  wb.getWorksheet('Buses').addRow(['04', 'TN 22 BX 1104', 'Tata', 2018, 40, 'Ravi', 10000, 90]);
+  wb.getWorksheet('Buses').addRow(['04', 'TN 22 BX 1104', 'mb1 chassis 9', 'eng-77', 'Tata', 2018, 40, 'Ravi', 10000, 90]);
   wb.getWorksheet('Entries').addRow(['', '04', 'Scheduled service', new Date(Date.UTC(2026, 8, 12)), '', 80000, '', '', '', 'Sri Murugan Motors', 'B-1', 1000, 4500]);
   const filled = { originalname: 'filled.xlsx', buffer: Buffer.from(await wb.xlsx.writeBuffer()) };
   const r = await service.importWorkbook(filled, { commit: true });
   assert.equal(r.totals.errors, 0);
   assert.equal(storage.tables.Buses[0].seats, 40);
+  assert.deepEqual([storage.tables.Buses[0].chassis_no, storage.tables.Buses[0].engine_no], ['MB1 CHASSIS 9', 'ENG-77']);
   assert.equal(storage.tables.Entries[0].kind, 'Scheduled service');
   assert.equal(storage.tables.Entries[0].date_in, '2026-09-12');
 });

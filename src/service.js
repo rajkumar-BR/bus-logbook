@@ -278,7 +278,7 @@ export function createService(storage, { readBill = null, today = localToday, us
     const d = await load(PLAN_TABS);
     const b = d.buses.find((x) => x.bus_no === busNo);
     if (!b) throw new UserError(`There is no bus "${busNo}".`, 404);
-    const bus = { bus_no: b.bus_no, reg_no: b.reg_no || '', make_model: b.make_model || '', year: b.year || '', seats: b.seats || '', driver_name: b.driver_name || '', cleaner_name: b.cleaner_name || '', incharge_name: b.incharge_name || '', status: b.status || STATUS.ON_ROUTE, active: b.active !== false, route: currentRoute(d, busNo) };
+    const bus = { bus_no: b.bus_no, reg_no: b.reg_no || '', chassis_no: b.chassis_no || '', engine_no: b.engine_no || '', make_model: b.make_model || '', year: b.year || '', seats: b.seats || '', driver_name: b.driver_name || '', cleaner_name: b.cleaner_name || '', incharge_name: b.incharge_name || '', status: b.status || STATUS.ON_ROUTE, active: b.active !== false, route: currentRoute(d, busNo) };
     return { bus, today: today(), limited: true };
   }
 
@@ -2202,10 +2202,23 @@ export function createService(storage, { readBill = null, today = localToday, us
     });
   }
 
+  // The chassis number and the engine number identify one vehicle: no two buses may carry the same one (capitals, spaces and dashes are ignored)
+  const idKey = (v) => String(v || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  function checkUniqueIds(buses, busNo, next) {
+    for (const [field, label] of [['chassis_no', 'chassis number'], ['engine_no', 'engine number']]) {
+      const key = idKey(next[field]);
+      if (!key) continue;
+      const other = buses.find((x) => x.bus_no !== busNo && idKey(x[field]) === key);
+      if (other) throw new UserError(`That ${label} is already on bus ${other.bus_no}. Each bus has its own.`);
+    }
+  }
+
   async function addBus(input) {
     const b = {
       bus_no: String(input.bus_no || '').trim(),
       reg_no: String(input.reg_no || '').trim(),
+      chassis_no: String(input.chassis_no || '').trim().toUpperCase(),
+      engine_no: String(input.engine_no || '').trim().toUpperCase(),
       make_model: String(input.make_model || '').trim(),
       year: input.year ? Number(input.year) : '',
       seats: input.seats ? Number(input.seats) : '',
@@ -2223,6 +2236,7 @@ export function createService(storage, { readBill = null, today = localToday, us
     const now = localNow();
     return storage.transact((tx) => {
       if (tx.read('Buses').some((x) => x.bus_no === b.bus_no)) throw new UserError(`Bus ${b.bus_no} already exists.`);
+      checkUniqueIds(tx.read('Buses'), b.bus_no, b);
       tx.append('Buses', [b]);
       if (routeNameIn) {
         const routes = tx.read('Routes');
@@ -2285,6 +2299,8 @@ export function createService(storage, { readBill = null, today = localToday, us
     };
     const next = {};
     if ('reg_no' in input) next.reg_no = text(input.reg_no);
+    if ('chassis_no' in input) next.chassis_no = text(input.chassis_no).toUpperCase();
+    if ('engine_no' in input) next.engine_no = text(input.engine_no).toUpperCase();
     if ('make_model' in input) next.make_model = text(input.make_model);
     if ('driver_name' in input) next.driver_name = text(input.driver_name);
     if ('cleaner_name' in input) next.cleaner_name = text(input.cleaner_name);
@@ -2301,6 +2317,7 @@ export function createService(storage, { readBill = null, today = localToday, us
     return storage.transact((tx) => {
       const bus = tx.read('Buses').find((b) => b.bus_no === busNo);
       if (!bus) throw new UserError(`There is no bus "${busNo}".`, 404);
+      checkUniqueIds(tx.read('Buses'), busNo, next);
       const log = [];
       const changed = {};
       for (const [k, v] of Object.entries(next)) {
