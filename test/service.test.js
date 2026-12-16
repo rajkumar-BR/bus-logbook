@@ -5,7 +5,7 @@ import { createService } from '../src/service.js';
 function memoryStorage(initial = {}) {
   const tables = Object.fromEntries([
     'Buses', 'Routes', 'Route assignments', 'Daily reports', 'Trips', 'Entries', 'Parts changed',
-    'Workshops', 'Lists', 'Settings', 'Bus documents', 'Change log', 'Tyres', 'Tyre fitments', 'Tyre retreads', 'Trip settings', 'Expense items', 'Bill lines', 'Bus stops', 'Bus trips', 'Fuel records', 'Diesel prices', 'Outpasses', 'Fee collections', 'Expense categories', 'Students',
+    'Workshops', 'Lists', 'Settings', 'Bus documents', 'Change log', 'Tyres', 'Tyre fitments', 'Tyre retreads', 'Trip settings', 'Expense items', 'Bill lines', 'Bus stops', 'Bus trips', 'Fuel records', 'Diesel prices', 'Outpasses', 'Fee collections', 'Expense categories', 'Students', 'Bus changes',
   ].map((tab) => [tab, initial[tab] || []]));
   return {
     tables,
@@ -1432,7 +1432,7 @@ test('students: Outbus is a choice of its own (no school bus, no stop), and the 
   assert.deepEqual([moved.assigned, moved.bus_no], [1, 'Outbus']);
   const r = await service.getStudentReport();
   assert.deepEqual(r.villages.map((v) => [v.village, v.total, v.bus, v.outbus, v.pending]), [['Kurur', 3, 1, 2, 0], ['Puthur', 1, 0, 1, 0], ['', 1, 0, 0, 1]]);
-  assert.deepEqual(r.totals, { villages: 2, total: 5, bus: 1, outbus: 3, pending: 1 });
+  assert.deepEqual(r.totals, { villages: 2, total: 5, bus: 1, outbus: 3, pending: 1, late_evening: 0 });
   assert.equal((await service.getStudents('01')).students.length, 1); // a bus's own list has no Outbus students
 });
 
@@ -1515,4 +1515,84 @@ test('a bus has a chassis number and an engine number, each unique to one bus', 
   await assert.rejects(service.addBus({ bus_no: '03', chassis_no: 'mb1pbehc69eyb2735' }), /already on bus 01/);
   await service.updateBus('02', { chassis_no: 'OTHER1', engine_no: '' }); // blank is fine
   await service.updateBus('01', { chassis_no: 'MB1PBEHC69EYB2735' }); // its own number again is not a clash
+});
+
+// ---- late evening trip, evening bus, bus changes, settings
+const lateSetup = async () => {
+  const storage = memoryStorage({ Buses: ['01', '02', '04'].map((n) => ({ bus_no: n, driver_name: 'D', active: true })) });
+  const service = createService(storage, { today: () => '2026-12-10', user: 'test' });
+  for (const [bus, stop] of [['01', 'Chettikulam'], ['01', 'Perambalur'], ['02', 'Velur']]) await service.addStop(bus, { stop });
+  return { storage, service };
+};
+
+test('settings: the late evening classes, the bus change days and the repeat window are set, checked and logged', async () => {
+  const { storage, service } = await lateSetup();
+  let s = await service.getSettings();
+  assert.deepEqual([s.late_evening_classes, s.bus_change_days, s.repeat_window_days, s.ai_enabled], [['X', 'XII'], 15, 180, true]); // the defaults
+  s = await service.saveSettings({ late_evening_classes: ['xii', '10', 'XI'], bus_change_days: '20', repeat_window_days: 90, ai_enabled: false });
+  assert.deepEqual([s.late_evening_classes, s.bus_change_days, s.repeat_window_days, s.ai_enabled], [['X', 'XI', 'XII'], 20, 90, false]);
+  assert.ok(storage.tables['Change log'].some((x) => x.tab === 'Settings' && x.field === 'bus_change_days' && x.old_value === '15' && x.new_value === '20'));
+  await assert.rejects(service.saveSettings({ bus_change_days: 0 }), /whole number from 1 to 365/);
+  await assert.rejects(service.saveSettings({ late_evening_classes: 'banana' }), /classes from I to XII/);
+  assert.deepEqual((await service.saveSettings({ late_evening_classes: [] })).late_evening_classes, []); // none at all is allowed
+});
+
+test('a late evening trip is a timetable trip of its own; its stops are not stops of the usual placement', async () => {
+  const { service } = await lateSetup();
+  const added = await service.addLateTrip('04', { late_time: '18:30', evening_km: 22 });
+  assert.deepEqual([added.trip_number, added.trip_kind, added.late_time], [1, 'Late evening', '18:30']);
+  await assert.rejects(service.addLateTrip('04', {}), /already has a late evening trip/);
+  await assert.rejects(service.addLateTrip('02', { late_time: '6:30pm' }), /like 18:30/);
+  await service.addStop('04', { stop: 'SP.Chettikulam', trip_number: 1, drop_time: '18:45' });
+  const tt = await service.getTimetable('04');
+  assert.deepEqual([tt.trips[0].trip_kind, tt.trips[0].late_time, tt.trips[0].evening_km], ['Late evening', '18:30', 22]);
+  await service.setTripKm('04', 1, { evening_km: 25, late_time: '18:45', morning_km: 99 });
+  const again = (await service.getTimetable('04')).trips[0];
+  assert.deepEqual([again.late_time, again.evening_km, again.morning_km], ['18:45', 25, '']); // no morning km on a late trip
+  const bus04 = (await service.getStudents()).buses.find((b) => b.bus_no === '04');
+  assert.deepEqual([bus04.stops, bus04.late_stops, bus04.has_late_trip, bus04.late_time], [[], ['SP.Chettikulam'], true, '18:45']);
+});
+
+test('an evening bus and stop can be set only for the classes in Settings, and only on a bus with a late evening trip', async () => {
+  const { service } = await lateSetup();
+  await service.addLateTrip('04', { late_time: '18:30' });
+  await service.addStop('04', { stop: 'SP.Chettikulam', trip_number: 1 });
+  const a = await service.addStudent({ name: 'Anu', admission_no: 'A1', class_sec: 'X - A', bus_no: '01', stop: 'Chettikulam', evening_bus_no: '04', evening_stop: 'sp.chettikulam' });
+  assert.deepEqual([a.evening_bus_no, a.evening_stop], ['04', 'SP.Chettikulam']);
+  await assert.rejects(service.addStudent({ name: 'Babu', admission_no: 'A2', class_sec: 'V - A', bus_no: '01', evening_bus_no: '04' }), /only for classes X, XII/);
+  await assert.rejects(service.addStudent({ name: 'Chitra', admission_no: 'A3', class_sec: 'XII - A', bus_no: '01', evening_bus_no: '02' }), /no late evening trip/);
+  await assert.rejects(service.addStudent({ name: 'Dev', admission_no: 'A4', class_sec: 'XII - A', bus_no: '01', evening_bus_no: '04', evening_stop: 'Nowhere' }), /not a stop of Bus 04's late evening trip/);
+  // moving the student to a class that has no evening bus clears it; the morning stop is untouched
+  const moved = await service.updateStudent(a.student_id, { class_sec: 'XI - A' });
+  assert.deepEqual([moved.evening_bus_no, moved.evening_stop, moved.stop], ['', '', 'Chettikulam']);
+  // a class added in Settings can have one
+  await service.saveSettings({ late_evening_classes: ['X', 'XI', 'XII'] });
+  const again = await service.updateStudent(a.student_id, { evening_bus_no: '04', evening_stop: 'SP.Chettikulam' });
+  assert.equal(again.evening_bus_no, '04');
+  // the morning stop list does not offer the late trip's stops
+  await assert.rejects(service.updateStudent(a.student_id, { bus_no: '04', stop: 'SP.Chettikulam' }), /not a stop of Bus 04/);
+});
+
+test('bus changes: added, checked, extended, reminded at 15 days, marked seen and removed', async () => {
+  const { service } = await lateSetup();
+  const st = await service.addStudent({ name: 'Anu', admission_no: 'A1', class_sec: 'V - A', bus_no: '01', stop: 'Chettikulam' });
+  const c = await service.addBusChange({ student_id: st.student_id, to_bus_no: '02', to_stop: 'velur', from_date: '2026-12-01', to_date: '2026-12-10', reason: 'Parents travelling', informed_by: 'Office' });
+  assert.deepEqual([c.to_stop, c.days, c.fee_due, c.state], ['Velur', 10, false, 'Now']);
+  await assert.rejects(service.addBusChange({ student_id: st.student_id, to_bus_no: '02', from_date: '2026-12-05' }), /already has a bus change/); // overlaps
+  await assert.rejects(service.addBusChange({ student_id: st.student_id, to_bus_no: '01', from_date: '2026-12-20' }), /already on Bus 01/);
+  await assert.rejects(service.addBusChange({ student_id: st.student_id, to_bus_no: '02', from_date: '2026-12-20', to_date: '2026-12-19' }), /before the first day/);
+  // extended to the 18th: 18 days, the reminder shows now
+  const ext = await service.updateBusChange(c.change_id, { to_date: '2026-12-18' });
+  assert.deepEqual([ext.days, ext.fee_due, ext.changed], [18, true, true]);
+  assert.equal((await service.listBusChanges()).due, 1);
+  await service.noteBusChangeFee(c.change_id);
+  const list = await service.listBusChanges();
+  assert.deepEqual([list.due, list.changes[0].fee_due, list.changes[0].fee_noted_by], [0, false, 'test']);
+  // a later extension does not remind again once it was marked seen
+  assert.equal((await service.updateBusChange(c.change_id, { to_date: '2026-12-31' })).fee_due, false);
+  await service.removeBusChange(c.change_id);
+  assert.equal((await service.listBusChanges()).changes.length, 0);
+  // a student not on a bus cannot have a change
+  const none = await service.addStudent({ name: 'Babu', admission_no: 'A2', class_sec: 'V - A' });
+  await assert.rejects(service.addBusChange({ student_id: none.student_id, to_bus_no: '02', from_date: '2026-12-01' }), /not on a school bus/);
 });

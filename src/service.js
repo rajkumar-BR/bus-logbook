@@ -4,10 +4,11 @@
 import os from 'node:os';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { KINDS, STATUS, DEFAULT_LISTS, EXPENSE_CATEGORIES, FUEL_EXPENSE_CATEGORIES, OIL_EXPENSE_CATEGORIES, DRIVER_EXPENSE_CATEGORIES, DAILY_EXPENSE, RENEWALS, BUSINESS_EXPENSES, LEGACY_EXPENSES, BILL_CATEGORIES, SYSTEM_ALIASES, EXPENSE_GROUPS, CATEGORY_KINDS, FUEL_CATEGORY, MILEAGE_GOOD, MILEAGE_AVERAGE } from './schema.js';
+import { KINDS, STATUS, DEFAULT_LISTS, EXPENSE_CATEGORIES, FUEL_EXPENSE_CATEGORIES, OIL_EXPENSE_CATEGORIES, DRIVER_EXPENSE_CATEGORIES, DAILY_EXPENSE, RENEWALS, BUSINESS_EXPENSES, LEGACY_EXPENSES, BILL_CATEGORIES, SYSTEM_ALIASES, EXPENSE_GROUPS, CATEGORY_KINDS, FUEL_CATEGORY, MILEAGE_GOOD, MILEAGE_AVERAGE, DEFAULT_SETTINGS } from './schema.js';
 
 const canon = (s) => SYSTEM_ALIASES[s] || s;
 import * as L from './logic.js';
+import { LATE, classOf, parseClasses, lateClassesOf, hasLateEvening, changeDays, feeDue, tripRoster } from './placement.js';
 import * as I from './importer.js';
 import { UserError } from './ai.js';
 
@@ -1813,13 +1814,19 @@ export function createService(storage, { readBill = null, today = localToday, us
   // ---------- Students: who rides which bus (the roster the attendance page shows). A student with no bus yet is "not on a bus".
   // "Outbus" is a choice of its own for students who come by other public or private transport: it is kept in the bus_no column but is no bus.
   const OUTBUS = 'Outbus';
+  const SETTING_DEFAULTS = Object.fromEntries(DEFAULT_SETTINGS);
+  const settingsOf = (rows) => ({ ...SETTING_DEFAULTS, ...L.settingsMap(rows || []) });
 
-  const publicStudent = (r) => ({ student_id: r.student_id, name: r.name, admission_no: r.admission_no, class_sec: r.class_sec, village: r.village || '', bus_no: r.bus_no || '', stop: r.stop || '' });
+  const publicStudent = (r) => ({ student_id: r.student_id, name: r.name, admission_no: r.admission_no, class_sec: r.class_sec, village: r.village || '', bus_no: r.bus_no || '', stop: r.stop || '', evening_bus_no: r.evening_bus_no || '', evening_stop: r.evening_stop || '' });
   const liveStudents = (rows) => rows.filter((r) => r.student_id && r.record_status !== 'Removed');
   // a bus's stop names in route order (a stop used by two trips is listed once)
-  const stopNamesOf = (stopRows, busNo) => {
+  // the late evening trips of a bus (extra evening-only trips for some classes): their stops are not stops of the usual placement
+  const lateTripNumbers = (tripRows, busNo) => new Set(liveTrips(tripRows || [], busNo).filter((r) => r.trip_kind === LATE).map((r) => Number(r.trip_number)));
+  const lateStopsOf = (stopRows, tripRows, busNo) => { const late = lateTripNumbers(tripRows, busNo); return liveStops(stopRows, busNo).filter((r) => late.has(tripOf(r))).sort((a, b) => (tripOf(a) - tripOf(b)) || ((Number(a.stop_order) || 0) - (Number(b.stop_order) || 0))).map((r) => r.stop); };
+  const stopNamesOf = (stopRows, busNo, tripRows = []) => {
     const seen = new Set();
-    return liveStops(stopRows, busNo)
+    const late = lateTripNumbers(tripRows, busNo);
+    return liveStops(stopRows, busNo).filter((r) => !late.has(tripOf(r)))
       .sort((a, b) => (tripOf(a) - tripOf(b)) || ((Number(a.stop_order) || 0) - (Number(b.stop_order) || 0)))
       .map((s) => s.stop).filter((n) => { const k = n.toLowerCase(); if (k === 'school' || seen.has(k)) return false; seen.add(k); return true; });
   };
@@ -1827,13 +1834,18 @@ export function createService(storage, { readBill = null, today = localToday, us
   // The roster: every student, the buses with their stops (in route order), and how many students are not on a bus.
   // busNo limits it to one bus (a driver gets only their own).
   async function getStudents(busNo = '') {
-    const [studentRows, stopRows, busRows] = await (storage.readMany ? storage.readMany(['Students', 'Bus stops', 'Buses']) : Promise.all(['Students', 'Bus stops', 'Buses'].map((t) => storage.read(t)))); // one round trip
+    const [studentRows, stopRows, busRows, tripRows, settingRows] = await (storage.readMany ? storage.readMany(['Students', 'Bus stops', 'Buses', 'Bus trips', 'Settings']) : Promise.all(['Students', 'Bus stops', 'Buses', 'Bus trips', 'Settings'].map((t) => storage.read(t)))); // one round trip
     const all = liveStudents(studentRows).map(publicStudent);
     const buses = busRows.filter((b) => b.bus_no && b.active !== false && b.school_trips !== false && (!busNo || b.bus_no === String(busNo)));
     const students = busNo ? all.filter((s) => s.bus_no === String(busNo)) : all;
     return {
       students,
-      buses: buses.map((b) => ({ bus_no: b.bus_no, make_model: b.make_model || '', stops: stopNamesOf(stopRows, b.bus_no), count: all.filter((s) => s.bus_no === b.bus_no).length })),
+      buses: buses.map((b) => {
+        const late = liveTrips(tripRows, b.bus_no).find((r) => r.trip_kind === LATE);
+        return { bus_no: b.bus_no, make_model: b.make_model || '', stops: stopNamesOf(stopRows, b.bus_no, tripRows), count: all.filter((s) => s.bus_no === b.bus_no).length,
+          late_stops: lateStopsOf(stopRows, tripRows, b.bus_no), late_time: late ? late.late_time || '' : '', has_late_trip: Boolean(late) };
+      }),
+      late_classes: lateClassesOf(settingsOf(settingRows)),
       unassigned: busNo ? 0 : all.filter((s) => !s.bus_no).length,
       outbus: busNo ? 0 : all.filter((s) => s.bus_no === OUTBUS).length,
     };
@@ -1849,9 +1861,25 @@ export function createService(storage, { readBill = null, today = localToday, us
     const bus = tx.read('Buses').find((b) => b.bus_no === bus_no && b.active !== false);
     if (!bus) throw new UserError(`Bus ${bus_no} is not active or does not exist.`);
     if (!stop) return { bus_no, stop: '' };
-    const known = stopNamesOf(tx.read('Bus stops'), bus_no).find((n) => n.toLowerCase() === stop.toLowerCase());
+    const known = stopNamesOf(tx.read('Bus stops'), bus_no, tx.read('Bus trips')).find((n) => n.toLowerCase() === stop.toLowerCase());
     if (!known) throw new UserError(`"${stop}" is not a stop of Bus ${bus_no}. Add it on the Timetable page first.`);
     return { bus_no, stop: known };
+  }
+  // The evening bus and stop of a student of a late-evening class (the classes are a setting): the bus's late evening trip and one of its stops.
+  function eveningPlacement(tx, busIn, stopIn, classSec) {
+    const bus_no = text(busIn, 10);
+    const stop = text(stopIn, 80);
+    if (!bus_no) { if (stop) throw new UserError('Choose the evening bus before choosing its stop.'); return { evening_bus_no: '', evening_stop: '' }; }
+    const classes = lateClassesOf(settingsOf(tx.read('Settings')));
+    if (!classes.includes(classOf(classSec))) throw new UserError(`An evening bus can be set only for ${classes.length ? `classes ${classes.join(', ')}` : 'the classes chosen in Settings (none yet)'}. Change that under Settings, or leave the evening bus blank.`);
+    const bus = tx.read('Buses').find((b) => b.bus_no === bus_no && b.active !== false);
+    if (!bus) throw new UserError(`Bus ${bus_no} is not active or does not exist.`);
+    const stops = lateStopsOf(tx.read('Bus stops'), tx.read('Bus trips'), bus_no);
+    if (!liveTrips(tx.read('Bus trips'), bus_no).some((r) => r.trip_kind === LATE)) throw new UserError(`Bus ${bus_no} has no late evening trip. Add it on the Timetable page first.`);
+    if (!stop) return { evening_bus_no: bus_no, evening_stop: '' };
+    const known = stops.find((n) => n.toLowerCase() === stop.toLowerCase());
+    if (!known) throw new UserError(`"${stop}" is not a stop of Bus ${bus_no}'s late evening trip. Add it on the Timetable page first.`);
+    return { evening_bus_no: bus_no, evening_stop: known };
   }
   const studentFields = (input) => {
     const name = text(input.name, 80);
@@ -1867,7 +1895,7 @@ export function createService(storage, { readBill = null, today = localToday, us
     return storage.transact((tx) => {
       const taken = liveStudents(tx.read('Students')).find((s) => s.admission_no.toLowerCase() === f.admission_no.toLowerCase());
       if (taken) throw new UserError(`Admission number ${f.admission_no} already belongs to ${taken.name}.`);
-      const place = placement(tx, input.bus_no, input.stop);
+      const place = { ...placement(tx, input.bus_no, input.stop), ...eveningPlacement(tx, input.evening_bus_no, input.evening_stop, f.class_sec) };
       const student_id = `ST-${randomUUID().slice(0, 8)}`;
       tx.append('Students', [{ student_id, ...f, ...place, record_status: 'Active', entered_by: user, entered_at: now }]);
       tx.append('Change log', [{ timestamp: now, user, action: 'Added', tab: 'Students', record_id: f.admission_no, field: '', old_value: '', new_value: `${f.name}${place.bus_no ? `, Bus ${place.bus_no}` : ', no bus yet'}` }]);
@@ -1887,7 +1915,13 @@ export function createService(storage, { readBill = null, today = localToday, us
       const busIn = 'bus_no' in input ? input.bus_no : cur.bus_no;
       const stopIn = 'stop' in input ? input.stop : (text(busIn, 10) === cur.bus_no ? cur.stop : '');
       const place = placement(tx, busIn, stopIn);
-      const next = { ...f, ...place };
+      // the evening bus and stop: as sent; left as they are when not sent; cleared when the class is no longer one that has them
+      const classes = lateClassesOf(settingsOf(tx.read('Settings')));
+      let evening;
+      if ('evening_bus_no' in input || 'evening_stop' in input) evening = eveningPlacement(tx, 'evening_bus_no' in input ? input.evening_bus_no : cur.evening_bus_no, 'evening_stop' in input ? input.evening_stop : (text(input.evening_bus_no, 10) === (cur.evening_bus_no || '') ? cur.evening_stop : ''), f.class_sec);
+      else if (cur.evening_bus_no && classOf(f.class_sec) !== classOf(cur.class_sec) && !classes.includes(classOf(f.class_sec))) evening = { evening_bus_no: '', evening_stop: '' };
+      else evening = { evening_bus_no: cur.evening_bus_no || '', evening_stop: cur.evening_stop || '' };
+      const next = { ...f, ...place, ...evening };
       const changed = Object.keys(next).filter((k) => String(cur[k] ?? '') !== String(next[k] ?? ''));
       if (changed.length) {
         tx.update('Students', (r) => r.student_id === studentId, next);
@@ -1908,27 +1942,175 @@ export function createService(storage, { readBill = null, today = localToday, us
     });
   }
 
+  // ---------- Settings (management): the few numbers and choices that are the school's own
+  const CLASS_ORDER = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII'];
+  async function getSettings() {
+    const [settingRows, studentRows] = await (storage.readMany ? storage.readMany(['Settings', 'Students']) : Promise.all([storage.read('Settings'), storage.read('Students')]));
+    const set = settingsOf(settingRows);
+    const students = liveStudents(studentRows);
+    const classes = lateClassesOf(set);
+    return {
+      late_evening_classes: classes,
+      bus_change_days: Number(set.bus_change_days) || 15,
+      repeat_window_days: Number(set.repeat_window_days) || 180,
+      ai_enabled: String(set.ai_enabled).toUpperCase() !== 'FALSE',
+      all_classes: CLASS_ORDER.map((c) => ({ class: c, students: students.filter((x) => classOf(x.class_sec) === c).length, with_evening_bus: students.filter((x) => classOf(x.class_sec) === c && x.evening_bus_no).length })),
+    };
+  }
+
+  async function saveSettings(input = {}) {
+    const next = {};
+    if ('late_evening_classes' in input) {
+      const raw = Array.isArray(input.late_evening_classes) ? input.late_evening_classes.join(',') : String(input.late_evening_classes ?? '');
+      const classes = parseClasses(raw);
+      if (raw.trim() && !classes.length) throw new UserError('Choose classes from I to XII.');
+      next.late_evening_classes = CLASS_ORDER.filter((c) => classes.includes(c)).join(',');
+    }
+    const whole = (v, label, lo, hi) => { const n = Number(String(v).trim()); if (!Number.isInteger(n) || n < lo || n > hi) throw new UserError(`${label} must be a whole number from ${lo} to ${hi}.`); return String(n); };
+    if ('bus_change_days' in input) next.bus_change_days = whole(input.bus_change_days, 'Days before the bus change reminder', 1, 365);
+    if ('repeat_window_days' in input) next.repeat_window_days = whole(input.repeat_window_days, 'The repeat repair window', 7, 1000);
+    if ('ai_enabled' in input) next.ai_enabled = input.ai_enabled === false || String(input.ai_enabled).toUpperCase() === 'FALSE' ? 'FALSE' : 'TRUE';
+    const now = localNow();
+    await storage.transact((tx) => {
+      const cur = settingsOf(tx.read('Settings'));
+      const has = new Set(tx.read('Settings').map((r) => r.key));
+      for (const [key, value] of Object.entries(next)) {
+        if (String(cur[key] ?? '') === value) continue;
+        if (has.has(key)) tx.update('Settings', (r) => r.key === key, { value }); else tx.append('Settings', [{ key, value }]);
+        tx.append('Change log', [{ timestamp: now, user, action: 'Changed', tab: 'Settings', record_id: key, field: key, old_value: String(cur[key] ?? ''), new_value: value }]);
+      }
+    });
+    return getSettings();
+  }
+
+  // ---------- Bus changes: a student rides another bus for some days (both morning and evening). From the change's first day to its last day,
+  // both counted; one that lasts the number of days in Settings (15) or more reminds the office to collect the extra bus fee.
+  const isDay = (v) => /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(`${v}T00:00:00`));
+  const liveChanges = (rows) => rows.filter((c) => c.change_id && c.record_status !== 'Removed');
+  const publicChange = (c, student, t, limit) => ({
+    change_id: c.change_id, student_id: c.student_id, name: student?.name || '(student removed)', admission_no: student?.admission_no || '', class_sec: student?.class_sec || '',
+    usual_bus_no: student?.bus_no || '', to_bus_no: c.to_bus_no, to_stop: c.to_stop || '', from_date: c.from_date, to_date: c.to_date || '', reason: c.reason || '', informed_by: c.informed_by || '',
+    days: changeDays(c, t), fee_due: feeDue(c, t, limit), fee_noted_at: c.fee_noted_at || '', fee_noted_by: c.fee_noted_by || '',
+    state: c.to_date && c.to_date < t ? 'Ended' : c.from_date > t ? 'Coming' : 'Now',
+  });
+  async function listBusChanges() {
+    const [changeRows, studentRows, settingRows] = await (storage.readMany ? storage.readMany(['Bus changes', 'Students', 'Settings']) : Promise.all(['Bus changes', 'Students', 'Settings'].map((x) => storage.read(x))));
+    const t = today();
+    const limit = Number(settingsOf(settingRows).bus_change_days) || 15;
+    const byId = new Map(liveStudents(studentRows).map((x) => [x.student_id, x]));
+    const rows = liveChanges(changeRows).map((c) => publicChange(c, byId.get(c.student_id), t, limit))
+      .sort((a, b) => (b.fee_due - a.fee_due) || b.from_date.localeCompare(a.from_date));
+    return { changes: rows, limit, due: rows.filter((x) => x.fee_due).length };
+  }
+  function changeFields(tx, input, cur = null) {
+    const get = (k) => (k in input ? input[k] : cur?.[k]);
+    const student_id = String(cur ? cur.student_id : input.student_id || '').trim();
+    const student = liveStudents(tx.read('Students')).find((x) => x.student_id === student_id);
+    if (!student) throw new UserError('Choose a student.');
+    if (!student.bus_no || student.bus_no === OUTBUS) throw new UserError(`${student.name} is not on a school bus, so there is no bus to change.`);
+    const place = placement(tx, get('to_bus_no'), get('to_stop'));
+    if (!place.bus_no || place.bus_no === OUTBUS) throw new UserError('Choose the bus the student will come by.');
+    if (place.bus_no === student.bus_no) throw new UserError(`${student.name} is already on Bus ${place.bus_no}. Choose a different bus.`);
+    const from_date = String(get('from_date') ?? '').trim();
+    const to_date = String(get('to_date') ?? '').trim();
+    if (!isDay(from_date)) throw new UserError('Enter the first day of the change.');
+    if (to_date && !isDay(to_date)) throw new UserError('Enter the last day as a date, or leave it blank while it is not known.');
+    if (to_date && to_date < from_date) throw new UserError('The last day cannot be before the first day.');
+    const clash = liveChanges(tx.read('Bus changes')).find((c) => c.student_id === student_id && (!cur || c.change_id !== cur.change_id) && c.from_date <= (to_date || '9999-12-31') && (!c.to_date || c.to_date >= from_date));
+    if (clash) throw new UserError(`${student.name} already has a bus change from ${clash.from_date}${clash.to_date ? ` to ${clash.to_date}` : ' with no last day'}. Change that one instead.`);
+    return { student, fields: { student_id, to_bus_no: place.bus_no, to_stop: place.stop, from_date, to_date, reason: text(get('reason'), 200), informed_by: text(get('informed_by'), 80) } };
+  }
+  async function addBusChange(input = {}) {
+    const now = localNow();
+    return storage.transact((tx) => {
+      const { student, fields } = changeFields(tx, input);
+      const row = { change_id: `BC-${randomUUID().slice(0, 8)}`, ...fields, fee_noted_at: '', fee_noted_by: '', record_status: 'Active', entered_by: user, entered_at: now };
+      tx.append('Bus changes', [row]);
+      tx.append('Change log', [{ timestamp: now, user, action: 'Added', tab: 'Bus changes', record_id: student.admission_no, field: 'bus change', old_value: `Bus ${student.bus_no}`, new_value: `Bus ${row.to_bus_no} from ${row.from_date}${row.to_date ? ` to ${row.to_date}` : ''}` }]);
+      const limit = Number(settingsOf(tx.read('Settings')).bus_change_days) || 15;
+      return publicChange(row, student, today(), limit);
+    });
+  }
+  // change the bus, the dates (extending the last day works out the days again) or the notes
+  async function updateBusChange(changeId, input = {}) {
+    const now = localNow();
+    return storage.transact((tx) => {
+      const cur = liveChanges(tx.read('Bus changes')).find((c) => c.change_id === changeId);
+      if (!cur) throw new UserError('That bus change was not found.', 404);
+      const { student, fields } = changeFields(tx, input, cur);
+      const changed = Object.keys(fields).filter((k) => String(cur[k] ?? '') !== String(fields[k] ?? ''));
+      if (changed.length) tx.update('Bus changes', (c) => c.change_id === changeId, fields);
+      for (const k of changed) tx.append('Change log', [{ timestamp: now, user, action: 'Edited', tab: 'Bus changes', record_id: student.admission_no, field: k, old_value: String(cur[k] ?? ''), new_value: String(fields[k] ?? '') }]);
+      const limit = Number(settingsOf(tx.read('Settings')).bus_change_days) || 15;
+      return { ...publicChange({ ...cur, ...fields }, student, today(), limit), changed: changed.length > 0 };
+    });
+  }
+  // the office has seen the extra-fee reminder (the fee itself is collected under Fees collected and shows in the income report)
+  async function noteBusChangeFee(changeId) {
+    const now = localNow();
+    return storage.transact((tx) => {
+      const cur = liveChanges(tx.read('Bus changes')).find((c) => c.change_id === changeId);
+      if (!cur) throw new UserError('That bus change was not found.', 404);
+      tx.update('Bus changes', (c) => c.change_id === changeId, { fee_noted_at: now, fee_noted_by: user });
+      const student = liveStudents(tx.read('Students')).find((x) => x.student_id === cur.student_id);
+      tx.append('Change log', [{ timestamp: now, user, action: 'Edited', tab: 'Bus changes', record_id: student?.admission_no || cur.student_id, field: 'extra bus fee', old_value: 'reminder', new_value: 'seen' }]);
+      return { change_id: changeId, fee_noted_at: now, fee_noted_by: user };
+    });
+  }
+  async function removeBusChange(changeId) {
+    const now = localNow();
+    return storage.transact((tx) => {
+      const cur = liveChanges(tx.read('Bus changes')).find((c) => c.change_id === changeId);
+      if (!cur) throw new UserError('That bus change was not found.', 404);
+      tx.update('Bus changes', (c) => c.change_id === changeId, { record_status: 'Removed' });
+      const student = liveStudents(tx.read('Students')).find((x) => x.student_id === cur.student_id);
+      tx.append('Change log', [{ timestamp: now, user, action: 'Removed', tab: 'Bus changes', record_id: student?.admission_no || cur.student_id, field: '', old_value: `Bus ${cur.to_bus_no} from ${cur.from_date}`, new_value: '' }]);
+      return { removed: 1 };
+    });
+  }
+
+  // ---------- Late evening trip: an extra evening-only trip of a bus for the students of some classes. It is a trip of the timetable
+  // (with its own stops, in the order the bus visits them) marked trip_kind "Late evening"; late_time is when it leaves school.
+  async function addLateTrip(busNo, input = {}) {
+    const late_time = String(input.late_time ?? '').trim();
+    if (late_time && !TIME_OF_DAY.test(late_time)) throw new UserError('The time must be like 18:30.');
+    const evening = tripKm(input.evening_km, 'Evening km');
+    const now = localNow();
+    return storage.transact((tx) => {
+      const bus = tx.read('Buses').find((b) => b.bus_no === String(busNo) && b.active !== false);
+      if (!bus) throw new UserError(`Bus ${busNo} is not active or does not exist.`, 404);
+      if (liveTrips(tx.read('Bus trips'), bus.bus_no).some((r) => r.trip_kind === LATE)) throw new UserError(`Bus ${bus.bus_no} already has a late evening trip.`);
+      const trip = (tripNumbers(tx.read('Bus stops'), tx.read('Bus trips'), bus.bus_no).at(-1) || 0) + 1;
+      tx.append('Bus trips', [{ bus_no: bus.bus_no, trip_number: trip, morning_km: '', evening_km: evening, trip_kind: LATE, late_time, record_status: '', entered_by: user, entered_at: now }]);
+      tx.append('Change log', [{ timestamp: now, user, action: 'Added', tab: 'Bus trips', record_id: bus.bus_no, field: 'late evening trip', old_value: '', new_value: `Trip ${trip}${late_time ? ` at ${late_time}` : ''}` }]);
+      return { trip_number: trip, trip_kind: LATE, late_time, evening_km: evening };
+    });
+  }
+
   // The students report: for each village, how many students there are, how many come by school bus, by outbus (their own transport),
   // and how many have not been placed yet. Villages are matched ignoring capitals, spaces and dots.
   async function getStudentReport() {
-    const rows = liveStudents(await storage.read('Students'));
+    const [studentRows, settingRows] = await (storage.readMany ? storage.readMany(['Students', 'Settings']) : Promise.all([storage.read('Students'), storage.read('Settings')]));
+    const rows = liveStudents(studentRows);
+    const lateClasses = lateClassesOf(settingsOf(settingRows));
     const key = (v) => text(v, 60).toLowerCase().replace(/[^a-z0-9]/g, '');
     const groups = new Map();
     for (const s of rows) {
       const k = key(s.village);
-      const g = groups.get(k) || { names: new Map(), total: 0, bus: 0, outbus: 0, pending: 0 };
+      const g = groups.get(k) || { names: new Map(), total: 0, bus: 0, outbus: 0, pending: 0, late: 0 };
       const name = text(s.village, 60);
       if (name) g.names.set(name, (g.names.get(name) || 0) + 1);
       g.total++;
       if (s.bus_no === OUTBUS) g.outbus++; else if (s.bus_no) g.bus++; else g.pending++;
+      if (hasLateEvening(s, lateClasses)) g.late++; // on the late evening trip in the evening (they still ride the usual bus in the morning)
       groups.set(k, g);
     }
     const villages = [...groups.values()].map((g) => ({
       village: [...g.names].sort((a, z) => z[1] - a[1] || a[0].localeCompare(z[0]))[0]?.[0] || '',
-      total: g.total, bus: g.bus, outbus: g.outbus, pending: g.pending,
+      total: g.total, bus: g.bus, outbus: g.outbus, pending: g.pending, late_evening: g.late,
     })).sort((a, z) => (a.village === '') - (z.village === '') || z.total - a.total || a.village.localeCompare(z.village));
     const sum = (f) => villages.reduce((n, v) => n + v[f], 0);
-    return { villages, totals: { villages: villages.filter((v) => v.village).length, total: sum('total'), bus: sum('bus'), outbus: sum('outbus'), pending: sum('pending') } };
+    return { villages, totals: { villages: villages.filter((v) => v.village).length, total: sum('total'), bus: sum('bus'), outbus: sum('outbus'), pending: sum('pending'), late_evening: sum('late_evening') } };
   }
 
   // Puts every student who is not yet on a bus and whose village is `village` on one bus and stop: the office does a village at a time.
@@ -2079,6 +2261,8 @@ export function createService(storage, { readBill = null, today = localToday, us
       const stops = stopsInTrip(stopRows, bus.bus_no, n).map(publicStop);
       return {
         trip_number: n,
+        trip_kind: row.trip_kind || '',
+        late_time: row.late_time || '',
         morning_km: row.morning_km === '' || row.morning_km === undefined || row.morning_km === null ? '' : Number(row.morning_km),
         evening_km: row.evening_km === '' || row.evening_km === undefined || row.evening_km === null ? '' : Number(row.evening_km),
         students: stops.reduce((a, x) => a + (Number(x.students) || 0), 0),
@@ -2173,8 +2357,11 @@ export function createService(storage, { readBill = null, today = localToday, us
       if (!tripNumbers(tx.read('Bus stops'), tx.read('Bus trips'), bus.bus_no).includes(trip)) throw new UserError(`Bus ${bus.bus_no} has no trip ${tripNumber}.`, 404);
       ensureTripRow(tx, bus.bus_no, trip, now);
       const row = liveTrips(tx.read('Bus trips'), bus.bus_no).find((r) => Number(r.trip_number) === trip);
-      const changes = [['morning_km', row.morning_km, morning], ['evening_km', row.evening_km, evening]].filter(([, before, after]) => String(before ?? '') !== String(after ?? ''));
-      if (changes.length) tx.update('Bus trips', (r) => r.bus_no === bus.bus_no && Number(r.trip_number) === trip && r.record_status !== 'Removed', { morning_km: morning, evening_km: evening });
+      const isLate = row.trip_kind === LATE;
+      const lateTime = isLate && 'late_time' in (input || {}) ? String(input.late_time ?? '').trim() : row.late_time || '';
+      if (lateTime && !TIME_OF_DAY.test(lateTime)) throw new UserError('The time must be like 18:30.');
+      const changes = [['morning_km', row.morning_km, isLate ? '' : morning], ['evening_km', row.evening_km, evening], ...(isLate ? [['late_time', row.late_time || '', lateTime]] : [])].filter(([, before, after]) => String(before ?? '') !== String(after ?? ''));
+      if (changes.length) tx.update('Bus trips', (r) => r.bus_no === bus.bus_no && Number(r.trip_number) === trip && r.record_status !== 'Removed', { morning_km: isLate ? '' : morning, evening_km: evening, ...(isLate ? { late_time: lateTime } : {}) });
       for (const [field, before, after] of changes) tx.append('Change log', [{ timestamp: now, user, action: 'Edited', tab: 'Bus stops', record_id: bus.bus_no, field: `trip ${trip} ${field}`, old_value: String(before ?? ''), new_value: String(after ?? '') }]);
       return { trip_number: trip, morning_km: morning, evening_km: evening, changed: changes.length > 0 };
     });
@@ -2428,5 +2615,5 @@ export function createService(storage, { readBill = null, today = localToday, us
     return I.buildTemplate({ kinds: lists.entry_kinds, systems: lists.systems });
   }
 
-  return { getLists, getFleet, getBus, getBusBasic, getEntry, getRepeats, getDailyReport, getMonthlyExpenses, getExpenseDetail, getFees, addFee, updateFee, removeFee, listOutpasses, addOutpass, updateOutpass, returnOutpass, removeOutpass, getFuel, getFuelReport, addFuel, updateFuel, removeFuel, addDieselPrice, removeDieselPrice, getStudents, getStudentReport, addStudent, updateStudent, removeStudent, addStudents, assignVillage, getTimetable, loadTimetable, addStop, updateStop, updateStopLocation, removeStop, setTripKm, removeTrip, saveDailyReport, saveExpense, addExpenseCategory, setTripTimes, updateTrip, getTyres, addTyres, moveTyres, returnRetread, updateTyreCosts, getTripPlans, checkRepeat, readBillFields, addBusDocument, removeBusDocument, saveEntry, voidEntry, addBus, updateBus, listBuses, listBusRoutes, getChangeLog, importWorkbook, importTemplate };
+  return { getLists, getFleet, getBus, getBusBasic, getEntry, getRepeats, getDailyReport, getMonthlyExpenses, getExpenseDetail, getFees, addFee, updateFee, removeFee, listOutpasses, addOutpass, updateOutpass, returnOutpass, removeOutpass, getFuel, getFuelReport, addFuel, updateFuel, removeFuel, addDieselPrice, removeDieselPrice, getStudents, getStudentReport, getSettings, saveSettings, listBusChanges, addBusChange, updateBusChange, noteBusChangeFee, removeBusChange, addLateTrip, addStudent, updateStudent, removeStudent, addStudents, assignVillage, getTimetable, loadTimetable, addStop, updateStop, updateStopLocation, removeStop, setTripKm, removeTrip, saveDailyReport, saveExpense, addExpenseCategory, setTripTimes, updateTrip, getTyres, addTyres, moveTyres, returnRetread, updateTyreCosts, getTripPlans, checkRepeat, readBillFields, addBusDocument, removeBusDocument, saveEntry, voidEntry, addBus, updateBus, listBuses, listBusRoutes, getChangeLog, importWorkbook, importTemplate };
 }

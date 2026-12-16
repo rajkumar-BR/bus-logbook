@@ -126,3 +126,15 @@ test('students and attendance: management and admin staff see, add and edit; a s
     ['driver', 'GET', '/api/attendance', false], ['driver', 'PUT', '/api/attendance', false], ['security', 'GET', '/api/attendance', false], ['security', 'PUT', '/api/attendance', false], ['staff_in_charge', 'POST', '/api/attendance', false], ['staff', 'DELETE', '/api/attendance', false],
   ]) assert.equal(mayCall({ role: r, bus_no: '01' }, m, p), ok, `${r} ${m} ${p}`);
 });
+
+test('bus changes and the late evening trip: management and admin staff; settings: management only', () => {
+  const cases = [
+    ['management', 'GET', '/api/settings', true], ['management', 'PUT', '/api/settings', true],
+    ['staff', 'GET', '/api/settings', false], ['staff', 'PUT', '/api/settings', false], ['staff_in_charge', 'GET', '/api/settings', false], ['driver', 'GET', '/api/settings', false], ['security', 'PUT', '/api/settings', false],
+    ['staff', 'GET', '/api/bus-changes', true], ['staff', 'POST', '/api/bus-changes', true], ['staff', 'PUT', '/api/bus-changes/BC-1', true], ['staff', 'POST', '/api/bus-changes/BC-1/fee-noted', true],
+    ['staff', 'DELETE', '/api/bus-changes/BC-1', false], ['management', 'DELETE', '/api/bus-changes/BC-1', true],
+    ['staff_in_charge', 'GET', '/api/bus-changes', false], ['staff_in_charge', 'POST', '/api/bus-changes', false], ['driver', 'GET', '/api/bus-changes', false], ['security', 'POST', '/api/bus-changes', false],
+    ['staff', 'POST', '/api/buses/04/late-trip', true], ['management', 'POST', '/api/buses/04/late-trip', true], ['staff_in_charge', 'POST', '/api/buses/04/late-trip', false], ['driver', 'POST', '/api/buses/04/late-trip', false],
+  ];
+  for (const [role, method, path, ok] of cases) assert.equal(mayCall({ role, bus_no: '04' }, method, path), ok, `${role} ${method} ${path}`);
+});

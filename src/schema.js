@@ -82,6 +82,13 @@ export const TABS = {
   Students: [
     ['school_id', 'text'], ['student_id', 'text'], ['name', 'text'], ['admission_no', 'text'], ['class_sec', 'text'],
     ['village', 'text'], ['bus_no', 'text'], ['stop', 'text'],
+    ['evening_bus_no', 'text'], ['evening_stop', 'text'], // the late evening trip (classes chosen in Settings): blank = the same bus and stop as the morning
+    ['record_status', 'text'], ['entered_by', 'text'], ['entered_at', 'datetime'],
+  ],
+  // A student who rides another bus for some days (the parents told the office). to_date blank = still open. fee_noted_*: the office has seen the extra-fee reminder.
+  'Bus changes': [
+    ['school_id', 'text'], ['change_id', 'text'], ['student_id', 'text'], ['to_bus_no', 'text'], ['to_stop', 'text'],
+    ['from_date', 'date'], ['to_date', 'date'], ['reason', 'text'], ['informed_by', 'text'], ['fee_noted_at', 'datetime'], ['fee_noted_by', 'text'],
     ['record_status', 'text'], ['entered_by', 'text'], ['entered_at', 'datetime'],
   ],
   'Fuel records': [
@@ -118,6 +125,7 @@ export const TABS = {
   ],
   'Bus trips': [
     ['school_id', 'text'], ['bus_no', 'text'], ['trip_number', 'number'], ['morning_km', 'number'], ['evening_km', 'number'],
+    ['trip_kind', 'text'], ['late_time', 'text'], // trip_kind 'Late evening': an extra evening-only trip for some classes; late_time is when it leaves school (07:30 style)
     ['record_status', 'text'], ['entered_by', 'text'], ['entered_at', 'datetime'],
   ],
   Workshops: [
@@ -193,6 +201,8 @@ export const DEFAULT_SETTINGS = [
   ['default_service_km', '10000'],
   ['default_service_days', '90'],
   ['repeat_window_days', '180'],
+  ['late_evening_classes', 'X,XII'], // classes that can have an evening bus of their own (the late evening trip)
+  ['bus_change_days', '15'], // a temporary bus change this long (or longer) reminds the office to collect the extra bus fee
   ['ai_enabled', 'TRUE'],
   ['allowed_users', ''],
   ['reminder_emails', ''],

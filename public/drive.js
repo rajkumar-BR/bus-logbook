@@ -106,7 +106,7 @@ export async function viewDrive(ctx) {
     main.innerHTML = `<div class="topbar"><div><h1>Drive</h1><p class="sub">Start a trip. The phone then records the stops this bus reaches.</p></div></div>
       <div class="panel drive-start" id="drive-root">
         ${role === 'driver' ? `<p><b>Bus ${esc(bus)}</b></p>` : `<div class="field"><label for="dr-bus">Bus</label><select id="dr-bus">${buses.map((b) => `<option value="${esc(b.bus_no)}" ${b.bus_no === bus ? 'selected' : ''}>${esc(b.label)}</option>`).join('')}</select></div>`}
-        ${tt.trips.length ? `<div class="field"><label for="dr-trip">Trip</label><select id="dr-trip">${tt.trips.map((t) => `<option value="${t.trip_number}">Trip ${t.trip_number} · ${t.stops.length} stops${t.stops[0] ? ` · from ${esc(t.stops[0].stop)}` : ''}</option>`).join('')}</select></div>
+        ${tt.trips.length ? `<div class="field"><label for="dr-trip">Trip</label><select id="dr-trip">${tt.trips.map((t) => `<option value="${t.trip_number}">Trip ${t.trip_number}${t.trip_kind === 'Late evening' ? ' (late evening, run it as evening)' : ''} · ${t.stops.length} stops${t.stops[0] ? ` · from ${esc(t.stops[0].stop)}` : ''}</option>`).join('')}</select></div>
         <div class="field"><label>This trip is</label><div class="drive-dir"><label><input type="radio" name="dr-dir" value="morning" ${morning ? 'checked' : ''}> Morning (to school)</label><label><input type="radio" name="dr-dir" value="evening" ${morning ? '' : 'checked'}> Evening (home)</label></div></div>
         <div class="error" id="dr-error" hidden></div>
         <button class="btn drive-big" type="button" id="dr-start">Start trip</button>

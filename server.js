@@ -421,6 +421,16 @@ app.get('/api/students', wrap((req) => {
 // ---------- Attendance: who was on a bus on a trip (management, admin staff and staff in charge mark it)
 app.get('/api/attendance', wrap((req) => req.attendance.getAttendance({ bus_no: req.query.bus_no, date: req.query.date, session: req.query.session })));
 app.put('/api/attendance', wrap((req) => req.attendance.saveAttendance(req.body || {})));
+// ---------- Settings (management only): the late evening classes, the bus change reminder days and the repeat repair window
+app.get('/api/settings', wrap((req) => req.service.getSettings()));
+app.put('/api/settings', wrap((req) => req.service.saveSettings(req.body || {})));
+// ---------- Bus changes: a student rides another bus for some days (management and admin staff; only management removes one)
+app.get('/api/bus-changes', wrap((req) => req.service.listBusChanges()));
+app.post('/api/bus-changes', wrap((req) => req.service.addBusChange(req.body || {})));
+app.put('/api/bus-changes/:changeId', wrap((req) => req.service.updateBusChange(req.params.changeId, req.body || {})));
+app.post('/api/bus-changes/:changeId/fee-noted', wrap((req) => req.service.noteBusChangeFee(req.params.changeId)));
+app.delete('/api/bus-changes/:changeId', wrap((req) => req.service.removeBusChange(req.params.changeId)));
+app.post('/api/buses/:busNo/late-trip', wrap((req) => req.service.addLateTrip(req.params.busNo, req.body || {})));
 app.post('/api/students/assign', wrap((req) => req.service.assignVillage(req.body || {})));
 app.post('/api/students', wrap((req) => req.service.addStudent(req.body || {})));
 app.put('/api/students/:studentId', wrap((req) => req.service.updateStudent(req.params.studentId, req.body || {})));

@@ -8,7 +8,7 @@ import { opts, freshStorage } from './helpers/pg-storage.js';
 
 // An in-memory stand-in with the same storage.live calls as the Postgres storage (a list of values matches any of them).
 function memoryStorage(initial = {}) {
-  const tables = { Buses: [], Students: [], ...Object.fromEntries(Object.keys(LIVE_TABS).map((t) => [t, []])), ...initial };
+  const tables = { Buses: [], Students: [], 'Bus changes': [], Settings: [], ...Object.fromEntries(Object.keys(LIVE_TABS).map((t) => [t, []])), ...initial };
   const matches = (row, equals) => Object.entries(equals).every(([k, v]) => (Array.isArray(v) ? v.map(String).includes(String(row[k] ?? '')) : String(row[k] ?? '') === String(v)));
   return {
     tables,
@@ -63,7 +63,7 @@ test('attendance: bad requests are refused', async () => {
   const { att } = setup();
   const ok = { bus_no: '01', date: '2026-12-02', session: 'Morning', present: ['S1'] };
   for (const [input, re] of [
-    [{ ...ok, session: 'Noon' }, /morning or the evening/], [{ ...ok, session: '' }, /morning or the evening/],
+    [{ ...ok, session: 'Noon' }, /morning, the evening or the late evening/], [{ ...ok, session: '' }, /morning, the evening or the late evening/],
     [{ ...ok, date: '2026-12-03' }, /not in the future/], [{ ...ok, date: 'abc' }, /valid date/],
     [{ ...ok, bus_no: '09' }, /active bus/], [{ ...ok, bus_no: '77' }, /active bus/],
     [{ ...ok, present: ['S4'] }, /not on this bus/], [{ ...ok, present: ['S5'] }, /not on this bus/], [{ ...ok, present: ['nobody'] }, /not on this bus/],
@@ -87,4 +87,27 @@ test('postgres attendance: saved, replaced and read back through the real live s
     const rows = await storage.live.find('Attendance', { equals: { bus_no: '01' } });
     assert.deepEqual([rows.length, rows.filter((r) => r.status === 'Removed').length, rows[0].att_date], [3, 1, '2026-12-02']);
   } finally { await storage.drop(); }
+});
+
+test('attendance: the late evening trip lists its own students, and a bus change moves a student to the other bus', async () => {
+  const storage = memoryStorage({
+    Buses: [{ bus_no: '01', active: true }, { bus_no: '02', active: true }, { bus_no: '04', active: true }],
+    Students: [
+      { student_id: 'A', name: 'Anu', class_sec: 'X - A', bus_no: '01', stop: 'V1', evening_bus_no: '04', evening_stop: 'SP.V1', record_status: 'Active' },
+      { student_id: 'B', name: 'Babu', class_sec: 'V - A', bus_no: '01', stop: 'V2', record_status: 'Active' },
+      { student_id: 'C', name: 'Chitra', class_sec: 'IV - A', bus_no: '02', stop: 'V3', record_status: 'Active' },
+    ],
+    'Bus changes': [{ change_id: 'BC1', student_id: 'C', to_bus_no: '01', to_stop: 'V2', from_date: '2026-12-01', to_date: '', record_status: 'Active' }],
+  });
+  const att = createAttendance(storage, { user: 'Asha', now: () => new Date('2026-12-02T03:00:00Z'), today: () => '2026-12-02' });
+  const ids = async (bus, session) => (await att.getAttendance({ bus_no: bus, date: '2026-12-02', session })).roster.map((r) => r.student_id + (r.tag ? `:${r.tag}` : ''));
+  assert.deepEqual(await ids('01', 'Morning'), ['A', 'B', 'C:change']);
+  assert.deepEqual(await ids('01', 'Evening'), ['B', 'C:change']); // A is on the late evening trip
+  assert.deepEqual(await ids('02', 'Morning'), []); // C is on bus 01 for now
+  assert.deepEqual(await ids('04', 'Late evening'), ['A:late']);
+  // saving the late evening trip: only its own students
+  assert.equal((await att.saveAttendance({ bus_no: '04', date: '2026-12-02', session: 'Late evening', present: ['A'] })).present, 1);
+  await assert.rejects(att.saveAttendance({ bus_no: '04', date: '2026-12-02', session: 'Late evening', present: ['B'] }), /not on this bus/);
+  await assert.rejects(att.saveAttendance({ bus_no: '01', date: '2026-12-02', session: 'Evening', present: ['A'] }), /not on this bus/); // A is not on the usual evening trip
+  assert.deepEqual((await att.getAttendance({ bus_no: '04', date: '2026-12-02', session: 'Late evening' })).present, ['A']);
 });
