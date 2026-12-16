@@ -4,7 +4,8 @@
 //               No edit or delete, and no Fleet page, Reports, Charts, Change log, Import or Users; a bus page shows no service history.
 //   driver      only the bus linked to the account: its timetable, adding fuel records and recording bus days. Nothing else.
 //   security    only the Outpasses page: looks at the outpasses and adds new ones.
-//   staff_in_charge  the Timetable page (only the location of a stop can be changed) and the Attendance page (marks who is present)
+//   staff_in_charge  the Timetable page (only the location of a stop can be changed) and the Attendance page (marks who is present, and adds and
+//                    edits students and puts them on a bus, as Admin staff do; removing a student stays with management)
 // A login made before roles existed counts as management, so nobody loses access.
 
 export const ROLES = ['management', 'staff', 'security', 'staff_in_charge', 'driver'];
@@ -35,6 +36,7 @@ const SECURITY_GET = /^\/api\/(account|lists|outpasses)$/;
 const INCHARGE_GET = [/^\/api\/(account|lists|students|attendance)$/, new RegExp(`^/api/buses/${BUS}/timetable$`)]; // the students and their attendance: they mark who is present
 const ATTENDANCE = /^\/api\/attendance$/;
 const INCHARGE_PUT = /^\/api\/stops\/[^/]+\/location$/;
+const INCHARGE_STUDENT_POST = /^\/api\/students(\/assign)?$/; // add a student, or put a village on a bus: as Admin staff
 const DRIVER_GET = [/^\/api\/(lists|account|buses|trip-plans|students)$/]; // students: the server returns only the driver's own bus
 const DRIVER_BUS_GET = new RegExp(`^/api/buses/(${BUS})(/(timetable|fuel|run))?$`);
 // a driver starts a trip of their own bus and then reports to it; the server checks the trip is of their bus
@@ -61,7 +63,9 @@ export function mayCall(user, method, path) {
   }
   if (role === 'staff_in_charge') {
     if (!api) return !path.startsWith('/files/');
-    return read ? INCHARGE_GET.some((re) => re.test(path)) : method === 'PUT' && (INCHARGE_PUT.test(path) || ATTENDANCE.test(path));
+    if (read) return INCHARGE_GET.some((re) => re.test(path));
+    if (method === 'POST') return INCHARGE_STUDENT_POST.test(path);
+    return method === 'PUT' && (INCHARGE_PUT.test(path) || ATTENDANCE.test(path) || STAFF_PUT_STUDENT.test(path));
   }
   // driver
   if (!api) return !path.startsWith('/files/'); // the pages, but no bills or photos
@@ -95,9 +99,9 @@ export const ACCESS = {
     can: 'Add outpasses and print them.',
   },
   staff_in_charge: {
-    summary: 'Sees the Timetable page, where only the location of a stop can be changed, and the Attendance page, where students are marked present.',
-    pages: ['Timetable (all buses, location only)', 'Attendance (all buses, mark present)'],
-    can: 'Set the location of a stop. Mark students present on a trip. Cannot add, edit or delete stops, times, km or students.',
+    summary: 'Sees the Timetable page, where only the location of a stop can be changed, and the Attendance page, where students are marked present, added and edited.',
+    pages: ['Timetable (all buses, location only)', 'Attendance (all buses: mark present, add and edit students)'],
+    can: 'Set the location of a stop. Mark students present on a trip. Add and edit students and put them on a bus. Cannot remove students, or add, edit or delete stops, times or km.',
   },
   driver: {
     summary: 'Sees only the bus linked to the account.',

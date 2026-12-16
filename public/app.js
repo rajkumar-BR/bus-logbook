@@ -2345,7 +2345,7 @@ const attState = { date: '', session: '' };
 
 async function viewAttendance(busArg = '') {
   const data = await api('/api/students');
-  const canEdit = userRole === 'management' || userRole === 'staff'; // adds and edits students
+  const canEdit = userRole === 'management' || userRole === 'staff' || userRole === 'staff_in_charge'; // adds and edits students
   const canMark = canEdit || userRole === 'staff_in_charge'; // ticks who was present
   const buses = data.buses;
   if (!buses.length) { main.innerHTML = `<div class="topbar"><h1>Attendance</h1></div><div class="panel empty"><b>No bus to show</b><span>${userRole === 'driver' ? 'Ask management to link your account to your bus on the Users page.' : 'Add a bus and its timetable first.'}</span></div>`; return; }
