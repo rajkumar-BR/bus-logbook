@@ -13,6 +13,7 @@ import { createPostgresStorage } from './src/storage/postgres.js';
 import { createService } from './src/service.js';
 import { createLive } from './src/live.js';
 import { createAttendance } from './src/attendance.js';
+import { planFuelImport, applyFuelImport } from './src/fuel-import.js';
 import { createAccounts } from './src/accounts.js';
 import { contentTypeFor, isSafeLink } from './src/storage/files.js';
 import { createBillReader, UserError } from './src/ai.js';
@@ -480,6 +481,23 @@ app.get('/api/import/template', async (req, res, next) => {
     next(err);
   }
 });
+// Fuel expense: the fuel station's monthly statements (and optionally the km sheet), checked first and saved on commit=1
+const fuelUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: MAX_FILE_MB * 1024 * 1024, files: 13 },
+  fileFilter: (req, file, cb) => {
+    if (/\.xlsx$/i.test(file.originalname)) cb(null, true);
+    else cb(new UserError(`"${file.originalname}" is not an .xlsx workbook. In Excel, use File > Save As > Excel Workbook (.xlsx).`));
+  },
+}).fields([{ name: 'files', maxCount: 12 }, { name: 'km', maxCount: 1 }]);
+app.post('/api/import/fuel', fuelUpload, wrap(async (req) => {
+  const files = (req.files && req.files.files) || [];
+  if (!files.length) throw new UserError('Choose at least one fuel statement (.xlsx).');
+  const km = req.files.km && req.files.km[0] ? { source: req.files.km[0].buffer } : null;
+  const plan = await planFuelImport({ service: req.service, school: storage.forSchool(req.user.school_id), statements: files.map((f) => ({ name: f.originalname, source: f.buffer })), km });
+  if (req.body.commit !== '1') return plan;
+  return { ...plan, ...(await applyFuelImport({ service: req.service, plan })) };
+}));
 app.post('/api/import', importUpload.single('file'), wrap((req) => req.service.importWorkbook(req.file, { commit: req.body.commit === '1' })));
 app.get('/api/entries/:id', wrap((req) => req.service.getEntry(req.params.id)));
 app.post('/api/check-repeat', wrap((req) => req.service.checkRepeat(req.body)));

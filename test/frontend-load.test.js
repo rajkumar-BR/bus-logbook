@@ -65,7 +65,7 @@ test('the main page script starts, asks who is logged in and loads the lists and
 });
 
 test('every page of the Reports, Attendance and Users sections draws without an error', async () => {
-  for (const hash of ['#attendance', '#attendance/04', '#settings', '#timetable/04', '#studentreport', '#monthlyyearlyreport', '#users', '#timetable']) {
+  for (const hash of ['#attendance', '#attendance/04', '#settings', '#import', '#timetable/04', '#studentreport', '#monthlyyearlyreport', '#users', '#timetable']) {
     const { calls, errors } = await startPage('app.js', hash);
     assert.deepEqual(errors.map((e) => e.message), [], hash);
     // the new pages really ran: the settings page asked for the settings; the attendance page for its list and the bus changes

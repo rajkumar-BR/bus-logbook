@@ -3170,10 +3170,112 @@ async function viewEditBus(busNo) {
 const IMPORT_LABELS = { Buses: 'Buses', Entries: 'Service visits', 'Parts changed': 'Parts changed', 'Bus documents': 'Documents', Workshops: 'Workshops' };
 const plural = (n, one, many) => `${n.toLocaleString('en-IN')} ${n === 1 ? one : many}`;
 
+// What the Import page brings in: the bus records of a workbook (bills, parts, documents), or the fuel station's monthly statements
+const importKindPicker = (kind) => `<div class="panel" style="margin-bottom:18px;padding:14px 16px"><div class="field" style="max-width:420px"><label for="imp-kind">What are you importing?</label><select id="imp-kind"><option value="records" ${kind === 'records' ? 'selected' : ''}>Bus records (bills, parts changed, documents…)</option><option value="fuel" ${kind === 'fuel' ? 'selected' : ''}>Fuel expense (monthly fuel station statements)</option></select></div></div>`;
+const wireImportKind = () => $('#imp-kind').addEventListener('change', (e) => { if (e.target.value === 'fuel') viewImportFuel(); else viewImport(); });
+
+// Fuel expense: one or more monthly statements from the fuel station (MAY.xlsx, JUNE.xlsx…), optionally with the km sheet for the odometer readings.
+// The files are read and checked first (nothing is saved); then "Import" saves them. A bill already in the app is skipped, so the same file can be loaded twice.
+function viewImportFuel() {
+  let files = [];
+  let km = null;
+  main.innerHTML = `
+    <div class="topbar"><div><h1>Import from Excel</h1><p class="sub">Bring in the records you already keep in an Excel file</p></div></div>
+    ${importKindPicker('fuel')}
+    <div class="panel" style="margin-bottom:18px">
+      <div class="panel-h"><h2>1. Choose the fuel statements</h2></div>
+      <div class="busform">
+        <div class="drop" id="fimp-drop">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M12 15V4M7 9l5-5 5 5"/><path d="M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4"/></svg>
+          <b>Drop the monthly statements here</b>
+          <div class="row"><label class="btn ghost" for="fimp-files" style="cursor:pointer">Choose files</label></div>
+          <input type="file" id="fimp-files" accept=".xlsx" multiple hidden>
+          <span class="hint" id="fimp-names">One file for each month, for example MAY.xlsx and JUNE.xlsx. Nothing is saved until you confirm in step 2.</span>
+        </div>
+        <div class="field full"><label for="fimp-km">Odometer sheet (optional)</label>
+          <div><label class="btn ghost" for="fimp-km" style="cursor:pointer">Choose the km sheet</label> <span class="hint" id="fimp-kmname">Each fill is looked up here by bus, date and litres: the closing km becomes the odometer reading and the fill counts as a full tank.</span></div>
+          <input type="file" id="fimp-km" accept=".xlsx" hidden></div>
+        <p class="hint" style="grid-column:1/-1;margin:0">Each line of a statement reads like <b>Cr.Bill:19913, TN46AB2266, Petrol, Rate:101.57x38.9</b>: bill number, registration, fuel, price × litres. The bus is found from the registration. Lines that are not for a bus (cars, autos, cans) are listed, not loaded.</p>
+      </div>
+    </div>
+    <div id="fimp-result"></div>`;
+  wireImportKind();
+  const result = $('#fimp-result');
+  const names = $('#fimp-names');
+  const money = (n) => Number(n || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const send = (commit) => {
+    const body = new FormData();
+    files.forEach((f) => body.append('files', f));
+    if (km) body.append('km', km);
+    body.append('commit', commit ? '1' : '0');
+    return api('/api/import/fuel', { method: 'POST', body });
+  };
+  // the lines not loaded, as a CSV file for the office to take to the staff
+  const downloadSkipped = (skipped) => {
+    const q = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const csv = ['File,Row,Date,Bill no,Litres,Amount,What is written,Why it was not loaded', ...skipped.map((k) => [k.file, k.row, k.date, k.bill, k.litres ?? '', k.amount, k.details, k.reason].map(q).join(','))].join('\n');
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
+    a.download = 'Fuel lines not loaded.csv';
+    a.click();
+  };
+  async function check() {
+    names.textContent = files.map((f) => f.name).join(', ') || 'Nothing chosen yet';
+    if (!files.length) { result.innerHTML = ''; return; }
+    result.innerHTML = '<p class="loading">Reading the files…</p>';
+    try { render(await send(false)); } catch (err) { result.innerHTML = `<div class="error">${esc(err.message)}</div>`; }
+  }
+  function render(p) {
+    const s = p.summary;
+    const stRows = p.statements.map((f) => `<tr><td><b>${esc(f.name)}</b></td><td class="mono">${f.lines}</td><td class="mono">${inr(f.to_load)}</td><td class="mono">${f.not_loaded ? inr(f.not_loaded) : '—'}</td><td class="mono">${f.sheet_total === null ? '<span class="hint">not found</span>' : inr(f.sheet_total)}</td></tr>`).join('');
+    const busRows = s.per_bus.map((b) => `<tr><td>${esc(busName(b.bus_no))}</td><td class="mono">${b.bills}</td><td class="mono">${money(b.litres)}</td><td class="mono">${inr(b.amount)}</td><td>${esc(b.fuels.join(' / '))}</td><td class="mono">${b.odometer || '—'}</td></tr>`).join('');
+    const guessRows = p.guesses.map((g) => `<tr><td>${esc(g.file)} · row ${g.row}</td><td>${fullDate(g.date)}</td><td class="mono">${esc(g.bill)}</td><td>${esc(busName(g.bus))}</td><td>${esc(g.how)}</td><td class="hint">${esc(g.details.replace(/Rate:.*/i, '').trim())}</td></tr>`).join('');
+    const skipRows = p.skipped.map((k) => `<tr><td>${esc(k.file)} · row ${k.row}</td><td>${fullDate(k.date)}</td><td class="mono">${esc(k.bill)}</td><td class="mono">${inr(k.amount)}</td><td>${esc(k.reason)}</td><td class="hint">${esc(k.details)}</td></tr>`).join('');
+    const total = s.fuel_new + s.extras_new;
+    result.innerHTML = `<div class="panel">
+      <div class="panel-h"><h2>2. Check, then import</h2></div>
+      <div style="padding:14px 16px"><b style="font-size:16px">${total ? `Ready to import ${plural(s.fuel_new, 'fuel bill', 'fuel bills')} (${inr(s.amount_new)})${s.extras_new ? ` and ${plural(s.extras_new, 'oil or water line', 'oil and water lines')}` : ''}` : 'Nothing new to import'}</b>
+        <span class="hint"> · ${s.fuel_already + s.extras_already} already in the app and skipped${s.km_sheet ? ` · ${s.odometer_found} odometer readings found${s.odometer_unusable ? `, ${s.odometer_unusable} matched but have no usable closing km` : ''}` : ''}${s.skipped ? ` · <span style="color:var(--warn)">${s.skipped} lines not loaded</span>` : ''}</span></div>
+      <div class="tbl-wrap"><table><thead><tr><th>Statement</th><th>Lines</th><th>To load</th><th>Not loaded</th><th>The sheet's total</th></tr></thead><tbody>${stRows}</tbody></table></div>
+      ${s.per_bus.length ? `<div class="tbl-wrap" style="margin-top:12px"><table><thead><tr><th>Bus</th><th>New bills</th><th>Litres</th><th>Amount</th><th>Fuel</th><th>Odometer readings</th></tr></thead><tbody>${busRows}</tbody></table></div>` : ''}
+      ${p.guesses.length ? `<details style="padding:12px 16px"><summary><b>Bus worked out from a typo or a hint (${p.guesses.length})</b> <span class="hint">· please glance at these</span></summary><div class="tbl-wrap"><table><thead><tr><th>Where</th><th>Date</th><th>Bill</th><th>Bus</th><th>How</th><th>As written</th></tr></thead><tbody>${guessRows}</tbody></table></div></details>` : ''}
+      ${p.skipped.length ? `<details style="padding:12px 16px" ${p.skipped.length <= 12 ? 'open' : ''}><summary><b>Not loaded (${p.skipped.length})</b> <span class="hint">· not for a bus here, or unclear: ask the staff</span></summary><div class="tbl-wrap"><table><thead><tr><th>Where</th><th>Date</th><th>Bill</th><th>Amount</th><th>Why</th><th>As written</th></tr></thead><tbody>${skipRows}</tbody></table></div><p style="margin:8px 0 0"><button class="btn ghost" type="button" id="fimp-csv">Download this list (CSV)</button></p></details>` : ''}
+      <div class="btns" style="padding:0 16px 16px"><button class="btn" id="fimp-go" type="button"${total ? '' : ' disabled'}>Import ${total ? plural(total, 'record', 'records') : ''}</button> <button class="btn ghost" id="fimp-other" type="button">Choose different files</button></div>
+    </div>`;
+    $('#fimp-csv')?.addEventListener('click', () => downloadSkipped(p.skipped));
+    $('#fimp-other').addEventListener('click', () => $('#fimp-files').click());
+    $('#fimp-go').addEventListener('click', async (ev) => {
+      ev.target.disabled = true;
+      ev.target.textContent = 'Importing…';
+      try {
+        const done = await send(true);
+        listsCache = null; listsAge = 0;
+        result.innerHTML = `<div class="panel" style="padding:18px 16px"><b style="font-size:16px">Imported ${plural(done.added, 'record', 'records')}.</b>
+          ${done.failed.length ? `<div class="error" style="margin-top:10px"><b>${done.failed.length} could not be saved:</b><ul style="margin:6px 0 0;padding-left:18px">${done.failed.map((f) => `<li>${esc(f)}</li>`).join('')}</ul></div>` : ''}
+          <p class="hint">The fuel records are on each bus's Fuel expense tab, and in the Fuel &amp; mileage report and the Income / Expense report.</p>
+          ${p.skipped.length ? '<p><button class="btn ghost" type="button" id="fimp-csv2">Download the list of lines not loaded (CSV)</button></p>' : ''}
+          <div class="btns"><button class="btn ghost" type="button" id="fimp-again">Import more files</button></div></div>`;
+        $('#fimp-csv2')?.addEventListener('click', () => downloadSkipped(p.skipped));
+        $('#fimp-again').addEventListener('click', () => viewImportFuel());
+      } catch (err) {
+        result.innerHTML = `<div class="error">${esc(err.message)}</div>`;
+      }
+    });
+  }
+  const pick = (list) => { files = [...list].filter((f) => /\.xlsx$/i.test(f.name)); check(); };
+  $('#fimp-files').addEventListener('change', (e) => pick(e.target.files));
+  $('#fimp-km').addEventListener('change', (e) => { km = e.target.files[0] || null; $('#fimp-kmname').textContent = km ? km.name : 'Each fill is looked up here by bus, date and litres: the closing km becomes the odometer reading and the fill counts as a full tank.'; if (files.length) check(); });
+  const drop = $('#fimp-drop');
+  ['dragenter', 'dragover'].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.add('over'); }));
+  ['dragleave', 'drop'].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.remove('over'); }));
+  drop.addEventListener('drop', (e) => pick(e.dataTransfer.files));
+}
+
 function viewImport() {
   let file = null;
   main.innerHTML = `
     <div class="topbar"><div><h1>Import from Excel</h1><p class="sub">Bring in the records you already keep in an Excel file</p></div></div>
+    ${importKindPicker('records')}
     <div class="panel" style="margin-bottom:18px">
       <div class="panel-h"><h2>1. Choose your Excel file</h2></div>
       <div class="busform">
@@ -3189,6 +3291,7 @@ function viewImport() {
     </div>
     <div id="imp-result"></div>`;
 
+  wireImportKind();
   const result = $('#imp-result');
   const nameEl = $('#imp-name');
   const drop = $('#imp-drop');
