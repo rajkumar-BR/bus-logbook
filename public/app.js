@@ -94,7 +94,7 @@ const NAV_FOR = { attendance: '#attendance', drive: '#drive', approvals: '#appro
 let isManager = false;
 let userRole = 'driver';
 let userBus = '';
-const MANAGER_ONLY = new Set(['fleet', 'charts', 'studentreport', 'monthlyyearlyreport', 'fuelreport', 'expensedetail', 'incomereport', 'latereport', 'repeats', 'tyrereport', 'changelog', 'import', 'correct', 'editbus', 'approvals', 'settings']); // staff may open Users (see and add), drivers may not
+const MANAGER_ONLY = new Set(['fleet', 'charts', 'studentreport', 'monthlyyearlyreport', 'fuelreport', 'expensedetail', 'incomereport', 'latereport', 'repeats', 'tyrereport', 'changelog', 'correct', 'editbus', 'approvals', 'settings']); // staff may open Users (see and add), drivers may not
 const DRIVER_BLOCKED = new Set(['outpasses', 'outpassprint', 'tyres', 'tyrebill', 'new', 'users']);
 // security and staff in charge each have only their own page(s)
 const ROLE_PAGES = { security: ['outpasses', 'outpassprint'], staff_in_charge: ['timetable', 'attendance'] };

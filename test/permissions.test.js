@@ -44,13 +44,13 @@ test('staff add data and look at buses and timetables', () => {
   ]) assert.equal(mayCall(staff, m, p), true, `${m} ${p}`);
 });
 
-test('staff cannot see the fleet, reports, charts, change log, import or users, and cannot edit or delete', () => {
+test('staff cannot see the fleet, reports, charts, change log or users, and cannot edit or delete', () => {
   for (const [m, p] of [
     ['GET', '/api/fleet'], ['GET', '/api/reports/daily'], ['GET', '/api/reports/monthly-expenses'], ['GET', '/api/reports/fuel'], ['GET', '/api/reports/expense-detail'],
     ['GET', '/api/live'], ['GET', '/api/runs'], ['GET', '/api/buses/01/run'], ['POST', '/api/buses/01/runs'], ['POST', '/api/runs/R-1/events'], // the phone app is for drivers; management watches
-    ['GET', '/api/repeats'], ['GET', '/api/changelog'], ['GET', '/api/import/template'], ['GET', '/api/entries/E1'],
+    ['GET', '/api/repeats'], ['GET', '/api/changelog'], ['GET', '/api/entries/E1'],
     ['PUT', '/api/buses/01'], ['PUT', '/api/trips/T1'], ['PUT', '/api/routes/R1/times'], ['PUT', '/api/tyres/T1/costs'], ['PUT', '/api/fuel/F1'], ['PUT', '/api/fees/E1'], ['PUT', '/api/outpasses/O1'],
-    ['POST', '/api/entries/E1/void'], ['POST', '/api/entries/E1/correct'], ['POST', '/api/buses/01/documents'], ['POST', '/api/buses/01/documents/remove'], ['POST', '/api/import'],
+    ['POST', '/api/entries/E1/void'], ['POST', '/api/entries/E1/correct'], ['POST', '/api/buses/01/documents'], ['POST', '/api/buses/01/documents/remove'],
     ['POST', '/api/diesel-prices'], ['POST', '/api/users/3/approve'], ['POST', '/api/join-code/regenerate'], ['GET', '/api/approvals'], ['POST', '/api/approvals/accounts/3/approve'], ['POST', '/api/approvals/accounts/3/reject'], ['POST', '/api/approvals/resets/3/approve'], ['POST', '/api/approvals/resets/3/reject'],
     ['DELETE', '/api/stops/S1'], ['DELETE', '/api/fuel/F1'], ['DELETE', '/api/fees/E1'], ['DELETE', '/api/outpasses/O1'], ['DELETE', '/api/users/3'], ['DELETE', '/api/buses/01/trips/1'],
   ]) assert.equal(mayCall(staff, m, p), false, `${m} ${p}`);
@@ -134,7 +134,7 @@ test('bus changes and the late evening trip: management and admin staff; setting
     ['staff', 'GET', '/api/bus-changes', true], ['staff', 'POST', '/api/bus-changes', true], ['staff', 'PUT', '/api/bus-changes/BC-1', true], ['staff', 'POST', '/api/bus-changes/BC-1/fee-noted', true],
     ['staff', 'DELETE', '/api/bus-changes/BC-1', false], ['management', 'DELETE', '/api/bus-changes/BC-1', true],
     ['staff_in_charge', 'GET', '/api/bus-changes', false], ['staff_in_charge', 'POST', '/api/bus-changes', false], ['driver', 'GET', '/api/bus-changes', false], ['security', 'POST', '/api/bus-changes', false],
-    ['management', 'POST', '/api/import/fuel', true], ['staff', 'POST', '/api/import/fuel', false], ['staff_in_charge', 'POST', '/api/import/fuel', false], ['driver', 'POST', '/api/import/fuel', false],
+    ['management', 'POST', '/api/import/fuel', true], ['staff', 'POST', '/api/import/fuel', true], ['staff', 'POST', '/api/import', true], ['staff', 'GET', '/api/import/template', true], ['security', 'POST', '/api/import', false], ['security', 'GET', '/api/import/template', false], ['staff_in_charge', 'POST', '/api/import/fuel', false], ['driver', 'POST', '/api/import/fuel', false],
     ['staff', 'POST', '/api/buses/04/late-trip', true], ['management', 'POST', '/api/buses/04/late-trip', true], ['staff_in_charge', 'POST', '/api/buses/04/late-trip', false], ['driver', 'POST', '/api/buses/04/late-trip', false],
   ];
   for (const [role, method, path, ok] of cases) assert.equal(mayCall({ role, bus_no: '04' }, method, path), ok, `${role} ${method} ${path}`);

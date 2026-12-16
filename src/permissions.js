@@ -2,7 +2,8 @@
 //   management  everything: all pages, edit and delete, the Users page
 //   staff       (shown as "Admin staff") also records bus changes (a student on another bus for some days), but cannot open Settings.
 //               Adds data (bills, bus days, expenses, fuel, fees, tyres, outpasses) and looks at buses and timetables.
-//               No edit or delete, and no Fleet page, Reports, Charts, Change log, Import or Users; a bus page shows no service history.
+//               No edit or delete, and no Fleet page, Reports, Charts, Change log or Users; a bus page shows no service history.
+//               Admin staff may use the Import page (bus records and fuel expense), as management do.
 //   driver      only the bus linked to the account: its timetable, adding fuel records and recording bus days. Nothing else.
 //   security    only the Outpasses page: looks at the outpasses and adds new ones.
 //   staff_in_charge  the Timetable page (only the location of a stop can be changed) and the Attendance page (marks who is present, and adds and
@@ -21,9 +22,10 @@ const STAFF_GET = [
   /^\/api\/(lists|account|buses|trip-plans|tyres|outpasses|users|students|attendance|bus-changes)$/, // staff see the list of users, the students, their attendance and the bus changes
   new RegExp(`^/api/buses/${BUS}$`),
   new RegExp(`^/api/buses/${BUS}/(timetable|fuel|fees)$`),
+  /^\/api\/import\/template$/, // the import template
 ];
 const STAFF_POST = [
-  /^\/api\/(entries|check-repeat|bills\/read|reports\/daily|reports\/expense|tyres|tyres\/retread-return|tyres\/move|outpasses|buses|users|students|students\/assign)$/, // staff add users (the server limits which roles) and students
+  /^\/api\/(entries|check-repeat|bills\/read|reports\/daily|reports\/expense|tyres|tyres\/retread-return|tyres\/move|outpasses|buses|users|students|students\/assign|import|import\/fuel)$/, // staff import files, and add users (the server limits which roles) and students
   new RegExp(`^/api/buses/${BUS}/(fuel|fees|categories|late-trip)$`),
   /^\/api\/outpasses\/[^/]+\/return$/,
   /^\/api\/bus-changes(\/[^/]+\/fee-noted)?$/, // record a bus change, or mark its extra-fee reminder as seen
@@ -93,8 +95,8 @@ export const ACCESS = {
   },
   staff: {
     summary: 'Adds data, buses and users (admin staff and drivers), looks at buses and edits timetables (add and change stops and km). Cannot delete, edit or approve users or anything else, and cannot see the Fleet page, Reports, Charts or Change log.',
-    pages: ['Buses', 'Timetable', 'Attendance (mark present, bus changes)', 'Outpasses', 'Tyres', 'Enter a bill', 'Bus pages without the service history'],
-    can: 'Edit timetables: add and change stops and trip km. Add and edit students (put each on a bus and stop) and record a bus change when a student rides another bus for some days. Add the late evening trip of a bus. Add: users (admin staff and drivers, a driver then waits for the approval of management), buses, bills, bus days, expenses, fuel, fees collected, tyres, outpasses (and mark them returned).',
+    pages: ['Buses', 'Timetable', 'Attendance (mark present, bus changes)', 'Import', 'Outpasses', 'Tyres', 'Enter a bill', 'Bus pages without the service history'],
+    can: 'Edit timetables: add and change stops and trip km. Add and edit students (put each on a bus and stop) and record a bus change when a student rides another bus for some days. Add the late evening trip of a bus. Import files: bus records and the monthly fuel statements. Add: users (admin staff and drivers, a driver then waits for the approval of management), buses, bills, bus days, expenses, fuel, fees collected, tyres, outpasses (and mark them returned).',
   },
   security: {
     summary: 'Sees only the Outpasses page and adds new outpasses. Cannot mark them returned, edit or delete.',
