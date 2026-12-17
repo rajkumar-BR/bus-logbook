@@ -751,11 +751,152 @@ const groupOf = (cat) => {
 };
 const groupName = (cat) => GROUPS.find((g) => g.key === groupOf(cat)).name;
 
+// ---------- Between months: the Income / Expense report and the Fuel & mileage report with one row per month, and the change from the month before
+const ymOf = (y, m) => `${y}-${String(m).padStart(2, '0')}`;
+const addMonths = (ym, n) => { const [y, m] = ym.split('-').map(Number); const d = new Date(Date.UTC(y, m - 1 + n, 1)); return ymOf(d.getUTCFullYear(), d.getUTCMonth() + 1); };
+const monthEnd = (ym) => { const [y, m] = ym.split('-').map(Number); return `${ym}-${String(new Date(y, m, 0).getDate()).padStart(2, '0')}`; };
+const monthLabel = (ym) => { const [y, m] = ym.split('-').map(Number); return `${MONTH_FULL[m - 1].slice(0, 3)} ${y}`; };
+// from and to as "YYYY-MM" (anything else: the last 6 months); at most 12 months, so the whole range is a year or less
+function betweenRange(fromPart, toPart) {
+  const ok = (s) => /^\d{4}-(0[1-9]|1[0-2])$/.test(s);
+  const today = new Date().toLocaleDateString('en-CA').slice(0, 7);
+  let to = ok(toPart) ? toPart : today;
+  let from = ok(fromPart) ? fromPart : addMonths(to, -5);
+  if (from > to) [from, to] = [to, from];
+  if (addMonths(from, 11) < to) from = addMonths(to, -11);
+  const months = [];
+  for (let m = from; m <= to; m = addMonths(m, 1)) months.push(m);
+  return { from, to, months };
+}
+// the change from the month before, shown under a figure. good: true when a rise is good news (income, mileage), false for a cost, null when neither
+function deltaHtml(cur, prev, { good = false, money = true, unit = '' } = {}) {
+  if (cur === '' || prev === '' || cur == null || prev == null) return '';
+  const d = Math.round((Number(cur) - Number(prev)) * 100) / 100;
+  if (d === 0) return Number(cur) === 0 ? '' : '<div class="delta">no change</div>';
+  const size = money ? inr(Math.abs(d)) : `${Math.abs(d).toLocaleString('en-IN')}${unit}`;
+  const pct = Number(prev) ? ` (${d > 0 ? '+' : '−'}${Math.abs((d / Number(prev)) * 100).toFixed(0)}%)` : '';
+  const tone = good === null ? '' : (d > 0) === good ? ' good' : ' bad';
+  return `<div class="delta${tone}" title="Compared with the month before">${d > 0 ? '▲' : '▼'} ${size}${pct}</div>`;
+}
+function rangeFilterHtml(p, view, range, lists, selectedBus) {
+  const thisYear = Number(new Date().toLocaleDateString('en-CA').slice(0, 4));
+  const one = (id, label, ym) => {
+    const [y, m] = ym.split('-').map(Number);
+    const years = [...new Set([...Array.from({ length: 6 }, (_, i) => thisYear - i), y])].sort((a, b) => b - a);
+    return `<div class="fgroup"><label for="${id}-m">${label}</label><select id="${id}-m">${MONTH_FULL.map((n, i) => `<option value="${i + 1}" ${i + 1 === m ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
+      <div class="fgroup"><label for="${id}-y">${label} year</label><select id="${id}-y">${years.map((yy) => `<option ${yy === y ? 'selected' : ''}>${yy}</option>`).join('')}</select></div>`;
+  };
+  return `<form class="report-filter" id="${p}-filter">
+    <div class="fgroup"><label for="${p}-view">View</label><select id="${p}-view"><option value="monthly">Monthly</option><option value="yearly">Yearly</option><option value="between" selected>Between months</option></select></div>
+    ${one(`${p}-from`, 'From', range.from)}${one(`${p}-to`, 'To', range.to)}
+    <div class="fgroup"><label for="${p}-bus">Bus</label><select id="${p}-bus"><option value="">All buses</option>${lists.buses.map((bus) => `<option value="${esc(bus.bus_no)}" ${bus.bus_no === selectedBus ? 'selected' : ''}>${esc(bus.label)}</option>`).join('')}</select></div>
+  </form>`;
+}
+function wireRangeFilter(p, base) {
+  const ym = (id) => ymOf($(`#${id}-y`).value, $(`#${id}-m`).value);
+  const go = () => { location.hash = `#${base}/${encodeURIComponent(`between!${ym(`${p}-from`)}!${ym(`${p}-to`)}!${$(`#${p}-bus`).value}`)}`; };
+  for (const id of ['from-m', 'from-y', 'to-m', 'to-y', 'bus']) $(`#${p}-${id}`).addEventListener('change', go);
+  $(`#${p}-view`).addEventListener('change', (e) => { location.hash = `#${base}/${encodeURIComponent(`${e.target.value}!!!${$(`#${p}-bus`).value}`)}`; });
+}
+
+async function viewIncomeBetween(fromPart, toPart, busPart) {
+  const lists = await getLists(true);
+  const selectedBus = lists.buses.some((b) => b.bus_no === busPart) ? busPart : '';
+  const range = betweenRange(fromPart, toPart);
+  const all = [addMonths(range.from, -1), ...range.months]; // the month before the first one is only there to show its change
+  const reports = await Promise.all(all.map((ym) => api(`/api/reports/daily?start_date=${ym}-01&end_date=${monthEnd(ym)}&bus_no=${encodeURIComponent(selectedBus)}`)));
+  const figures = reports.map((r) => {
+    const t = { income: 0, running: 0, compliance: 0, repair: 0 };
+    for (const day of r.buses) { t.income += day.income_collected; for (const [k, v] of Object.entries(day.category_expenses || {})) t[groupOf(k)] += v; }
+    t.expenses = t.running + t.compliance + t.repair;
+    t.net = t.income - t.expenses;
+    return t;
+  });
+  const rows = range.months.map((ym, i) => ({ ym, cur: figures[i + 1], prev: figures[i] }));
+  const sum = rows.reduce((t, { cur }) => ({ income: t.income + cur.income, running: t.running + cur.running, compliance: t.compliance + cur.compliance, repair: t.repair + cur.repair, expenses: t.expenses + cur.expenses, net: t.net + cur.net }), { income: 0, running: 0, compliance: 0, repair: 0, expenses: 0, net: 0 });
+  const cell = (cur, prev, key, good) => `<td class="mono">${inr(cur[key])}${deltaHtml(cur[key], prev[key], { good })}</td>`;
+  main.innerHTML = `
+    ${reportTabs('monthlyyearlyreport')}<div class="topbar"><div><h1>Income / Expense report</h1><p class="sub">Income and expenses per month, from one month to another · under each figure, how much it changed from the month before · click a month for its expense details</p></div></div>
+    ${rangeFilterHtml('myb', 'between', range, lists, selectedBus)}
+    <div class="strip">
+      <div><div class="n">${inr(sum.income)}</div><div class="d">Income collected</div></div>
+      ${GROUPS.map((g) => `<div><div class="n">${inr(sum[g.key])}</div><div class="d">${g.name}</div></div>`).join('')}
+      <div><div class="n">${inr(sum.expenses)}</div><div class="d">Total expenses</div></div>
+      <div><div class="n" style="color:${sum.net < 0 ? 'var(--crit)' : 'inherit'}">${inr(sum.net)}</div><div class="d">Net (income − expenses)</div></div>
+    </div>
+    <div class="panel report-panel">
+      <div class="panel-h"><h2>${selectedBus ? esc(busName(selectedBus)) : 'All buses'} · ${monthLabel(range.from)} to ${monthLabel(range.to)}</h2><span class="hint">▲ ▼ = change from the month before · for expenses red is a rise, green a fall; for income and net it is the other way round</span></div>
+      <div class="tbl-wrap"><table><thead><tr><th>Month</th><th>Income</th>${GROUPS.map((g) => `<th>${g.name}</th>`).join('')}<th>Total expenses</th><th>Net</th></tr></thead>
+      <tbody>${rows.map(({ ym, cur, prev }) => `<tr class="rowlink" data-ym="${ym}" tabindex="0" title="Click for the expense details of ${esc(monthLabel(ym))}"><td><b>${esc(monthLabel(ym))}</b></td>${cell(cur, prev, 'income', true)}${GROUPS.map((g) => cell(cur, prev, g.key, false)).join('')}${cell(cur, prev, 'expenses', false)}${cell(cur, prev, 'net', true)}</tr>`).join('')}
+      <tr><td><b>Whole period</b></td><td class="mono"><b>${inr(sum.income)}</b></td>${GROUPS.map((g) => `<td class="mono"><b>${inr(sum[g.key])}</b></td>`).join('')}<td class="mono"><b>${inr(sum.expenses)}</b></td><td class="mono"><b>${inr(sum.net)}</b></td></tr>
+      </tbody></table></div>
+    </div>`;
+  wireRangeFilter('myb', 'monthlyyearlyreport');
+  document.querySelectorAll('.rowlink').forEach((tr) => {
+    const open = () => { const [y, m] = tr.dataset.ym.split('-'); location.hash = `#expensedetail/${encodeURIComponent(`monthly!${y}!${Number(m)}!${selectedBus}`)}`; };
+    tr.addEventListener('click', open);
+    tr.addEventListener('keydown', (e) => { if (e.key === 'Enter') open(); });
+  });
+}
+
+async function viewFuelBetween(fromPart, toPart, busPart) {
+  const lists = await getLists(true);
+  const selectedBus = lists.buses.some((b) => b.bus_no === busPart) ? busPart : '';
+  const range = betweenRange(fromPart, toPart);
+  const all = [addMonths(range.from, -1), ...range.months];
+  const bus = encodeURIComponent(selectedBus);
+  const [reports, whole] = await Promise.all([
+    Promise.all(all.map((ym) => api(`/api/reports/fuel?start_date=${ym}-01&end_date=${monthEnd(ym)}&bus_no=${bus}`))),
+    api(`/api/reports/fuel?start_date=${range.from}-01&end_date=${monthEnd(range.to)}&bus_no=${bus}`),
+  ]);
+  const km = (v) => (v === '' || !v ? '—' : `${Number(v).toLocaleString('en-IN')} km`);
+  const kmpl = (v, est) => (v === '' ? '—' : `${est ? '≈ ' : ''}${v} km/L`);
+  const rupee = (v) => (v === '' ? '—' : `₹${Number(v).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`);
+  const rows = range.months.map((ym, i) => ({ ym, cur: reports[i + 1].totals, prev: reports[i].totals }));
+  const t = whole.totals;
+  const row = (label, c, p, bold) => {
+    const b = (x) => (bold ? `<b>${x}</b>` : x);
+    return `<td>${b(label)}</td><td class="mono">${b(c.fills)}${p ? deltaHtml(c.fills, p.fills, { good: null, money: false }) : ''}</td>
+      <td class="mono">${b(Number(c.litres).toLocaleString('en-IN'))}${p ? deltaHtml(c.litres, p.litres, { good: null, money: false, unit: ' L' }) : ''}</td>
+      <td class="mono">${b(inr(c.amount))}${p ? deltaHtml(c.amount, p.amount, { good: false }) : ''}</td>
+      <td class="mono">${b(rupee(c.avg_price))}${p ? deltaHtml(c.avg_price, p.avg_price, { good: false }) : ''}</td>
+      <td class="mono">${b(km(c.km))}${p ? deltaHtml(c.km, p.km, { good: null, money: false, unit: ' km' }) : ''}</td>
+      <td class="mono">${b(kmpl(c.mileage, c.estimated))}${p ? deltaHtml(c.mileage, p.mileage, { good: true, money: false, unit: ' km/L' }) : ''}</td>
+      <td class="mono">${b(rupee(c.cost_per_km))}${p ? deltaHtml(c.cost_per_km, p.cost_per_km, { good: false }) : ''}</td>`;
+  };
+  main.innerHTML = `
+    ${reportTabs('fuelreport')}<div class="topbar"><div><h1>Fuel &amp; mileage report</h1><p class="sub">Diesel / petrol bought and spent, and mileage, per month from one month to another · under each figure, how much it changed from the month before</p></div></div>
+    ${rangeFilterHtml('frb', 'between', range, lists, selectedBus)}
+    <div class="strip">
+      <div><div class="n">${Number(t.litres).toLocaleString('en-IN')} L</div><div class="d">Diesel / petrol bought · ${t.fills} fill${t.fills === 1 ? '' : 's'}</div></div>
+      <div><div class="n">${inr(t.amount)}</div><div class="d">Fuel cost</div></div>
+      <div><div class="n">${rupee(t.avg_price)}</div><div class="d">Average price per litre</div></div>
+      <div><div class="n">${km(t.km)}</div><div class="d">Km covered (from odometer readings)</div></div>
+      <div><div class="n">${kmpl(t.mileage, t.estimated)}</div><div class="d">Mileage${t.cost_per_km !== '' ? ` · ${rupee(t.cost_per_km)} per km` : ''}</div></div>
+    </div>
+    <div class="panel report-panel">
+      <div class="panel-h"><h2>${selectedBus ? esc(busName(selectedBus)) : 'All buses'} · ${monthLabel(range.from)} to ${monthLabel(range.to)}</h2><span class="hint">▲ ▼ = change from the month before · for cost and price red is a rise; for mileage green is a rise · ≈ means an estimate</span></div>
+      <div class="tbl-wrap"><table><thead><tr><th>Month</th><th>Fills</th><th>Litres</th><th>Fuel cost</th><th>Avg ₹ / L</th><th>Km covered</th><th>Mileage</th><th>₹ per km</th></tr></thead>
+      <tbody>${rows.map(({ ym, cur, prev }) => `<tr>${row(monthLabel(ym), cur, prev, false)}</tr>`).join('')}
+      <tr>${row('Whole period', t, null, true)}</tr></tbody></table></div>
+    </div>
+    ${selectedBus ? '' : `<div class="panel report-panel">
+      <div class="panel-h"><h2>Mileage of each bus, month by month</h2><span class="hint">km per litre · under each figure, the change from the month before (green = better) · ≈ means an estimate</span></div>
+      <div class="tbl-wrap"><table><thead><tr><th>Bus / registration</th>${range.months.map((ym) => `<th>${esc(monthLabel(ym))}</th>`).join('')}</tr></thead>
+      <tbody>${lists.buses.map((b) => {
+        const at = (i) => reports[i].buses.find((x) => x.bus_no === b.bus_no);
+        return `<tr><td><b>${esc(busName(b.bus_no))}</b><div class="hint">${esc(at(0)?.reg_no || '')}</div></td>${range.months.map((ym, i) => { const c = at(i + 1); return `<td class="mono">${c && c.mileage !== '' ? kmpl(c.mileage, c.estimated) : '<span class="hint">—</span>'}${c ? deltaHtml(c.mileage, at(i)?.mileage ?? '', { good: true, money: false, unit: ' km/L' }) : ''}</td>`; }).join('')}</tr>`;
+      }).join('') || '<tr><td class="hint">No buses.</td></tr>'}</tbody></table></div>
+    </div>`}`;
+  wireRangeFilter('frb', 'fuelreport');
+}
+
 // ---------- Income / Expense report: income and expenses per bus for one month or one year
 
 async function viewMonthlyYearlyReport(arg = '') {
-  // hash: view ! year ! month ! bus   (view is "monthly" or "yearly"; year and month default to today's)
+  // hash: view ! year ! month ! bus   (view is "monthly", "yearly" or "between"; year and month default to today's; between: view ! from YYYY-MM ! to YYYY-MM ! bus)
   const [viewPart = '', yearPart = '', monthPart = '', busPart = ''] = arg ? arg.split('!') : [];
+  if (viewPart === 'between') return viewIncomeBetween(yearPart, monthPart, busPart);
   const yearly = viewPart === 'yearly';
   const todayDate = new Date().toLocaleDateString('en-CA');
   const thisYear = Number(todayDate.slice(0, 4));
@@ -791,7 +932,7 @@ async function viewMonthlyYearlyReport(arg = '') {
   main.innerHTML = `
     ${reportTabs('monthlyyearlyreport')}<div class="topbar"><div><h1>Income / Expense report</h1><p class="sub">Income and expenses per bus for one month or one year, in three expense groups · to record a bus day or add an expense, open the bus</p></div></div>
     <form class="report-filter" id="myreport-filter">
-      ${sel('my-view', 'View', [['monthly', 'Monthly'], ['yearly', 'Yearly']], yearly ? 'yearly' : 'monthly')}
+      ${sel('my-view', 'View', [['monthly', 'Monthly'], ['yearly', 'Yearly'], ['between', 'Between months']], yearly ? 'yearly' : 'monthly')}
       ${yearly ? '' : sel('my-month', 'Month', MONTH_FULL.map((n, i) => [i + 1, n]), month)}
       ${sel('my-year', 'Year', Array.from({ length: 6 }, (_, i) => [thisYear - i, thisYear - i]), year)}
       <div class="fgroup"><label for="my-bus">Bus</label><select id="my-bus"><option value="">All buses</option>${lists.buses.map((bus) => `<option value="${esc(bus.bus_no)}" ${bus.bus_no === selectedBus ? 'selected' : ''}>${esc(bus.label)}</option>`).join('')}</select></div>
@@ -869,8 +1010,9 @@ async function viewExpenseDetail(arg = '') {
 // ---------- Fuel & mileage report: what each bus bought, spent and its mileage, for a month or a year
 
 async function viewFuelReport(arg = '') {
-  // hash: view ! year ! month ! bus   (view is "monthly" or "yearly"; year and month default to today's)
+  // hash: view ! year ! month ! bus   (view is "monthly", "yearly" or "between"; year and month default to today's; between: view ! from YYYY-MM ! to YYYY-MM ! bus)
   const [viewPart = '', yearPart = '', monthPart = '', busPart = ''] = arg ? arg.split('!') : [];
+  if (viewPart === 'between') return viewFuelBetween(yearPart, monthPart, busPart);
   const yearly = viewPart === 'yearly';
   const todayDate = new Date().toLocaleDateString('en-CA');
   const thisYear = Number(todayDate.slice(0, 4));
@@ -881,7 +1023,15 @@ async function viewFuelReport(arg = '') {
   const to = yearly ? `${year}-12-31` : `${year}-${pad(month)}-${pad(new Date(year, month, 0).getDate())}`;
   const lists = await getLists(true);
   const selectedBus = lists.buses.some((b) => b.bus_no === busPart) ? busPart : '';
-  const report = await api(`/api/reports/fuel?start_date=${from}&end_date=${to}&bus_no=${encodeURIComponent(selectedBus)}`);
+  // the period before (the month before, or the year before), to show how the mileage changed
+  const prevFrom = yearly ? `${year - 1}-01-01` : `${addMonths(ymOf(year, month), -1)}-01`;
+  const prevTo = yearly ? `${year - 1}-12-31` : monthEnd(addMonths(ymOf(year, month), -1));
+  const [report, prevReport] = await Promise.all([
+    api(`/api/reports/fuel?start_date=${from}&end_date=${to}&bus_no=${encodeURIComponent(selectedBus)}`),
+    api(`/api/reports/fuel?start_date=${prevFrom}&end_date=${prevTo}&bus_no=${encodeURIComponent(selectedBus)}`),
+  ]);
+  const prevOf = new Map(prevReport.buses.map((b) => [b.bus_no, b]));
+  const mileChange = (cur, prev) => deltaHtml(cur, prev, { good: true, money: false, unit: ' km/L' }) || '<span class="hint">—</span>';
   const periodName = yearly ? String(year) : `${MONTH_FULL[month - 1]} ${year}`;
   const km = (v) => (v === '' ? '—' : `${Number(v).toLocaleString('en-IN')} km`);
   const kmpl = (v, est) => (v === '' ? '—' : `${est ? '≈ ' : ''}${v} km/L`);
@@ -895,7 +1045,7 @@ async function viewFuelReport(arg = '') {
   main.innerHTML = `
     ${reportTabs('fuelreport')}<div class="topbar"><div><h1>Fuel &amp; mileage report</h1><p class="sub">Diesel and petrol bought and spent, and the mileage worked out from the odometer readings, for one month or one year · record fuel on each bus's Fuel expense tab</p></div></div>
     <form class="report-filter" id="fuelreport-filter">
-      ${sel('fr-view', 'View', [['monthly', 'Monthly'], ['yearly', 'Yearly']], yearly ? 'yearly' : 'monthly')}
+      ${sel('fr-view', 'View', [['monthly', 'Monthly'], ['yearly', 'Yearly'], ['between', 'Between months']], yearly ? 'yearly' : 'monthly')}
       ${yearly ? '' : sel('fr-month', 'Month', MONTH_FULL.map((n, i) => [i + 1, n]), month)}
       ${sel('fr-year', 'Year', Array.from({ length: 6 }, (_, i) => [thisYear - i, thisYear - i]), year)}
       <div class="fgroup"><label for="fr-bus">Bus</label><select id="fr-bus"><option value="">All buses</option>${lists.buses.map((bus) => `<option value="${esc(bus.bus_no)}" ${bus.bus_no === selectedBus ? 'selected' : ''}>${esc(bus.label)}</option>`).join('')}</select></div>
@@ -911,13 +1061,13 @@ async function viewFuelReport(arg = '') {
       <div class="mbars">${withMileage.map((b) => `<div class="mbar"><span class="mlabel">${esc(busName(b.bus_no))}</span><div class="mtrack"><div class="mfill" style="width:${((b.mileage / best) * 100).toFixed(1)}%;background:${CHART_COLORS[busNos.indexOf(b.bus_no) % CHART_COLORS.length]}"></div></div><span class="mval">${kmpl(b.mileage, b.estimated)}</span></div>`).join('')}</div></div>` : ''}
     <div class="panel report-panel">
       <div class="panel-h"><h2>${selectedBus ? `${esc(busName(selectedBus))}` : 'Buses'} · ${esc(periodName)}</h2><span class="hint">Mileage = km between odometer readings ÷ litres put in · ≈ means an estimate, because the tank was not marked full at both readings</span></div>
-      <div class="tbl-wrap"><table><thead><tr><th>Bus / registration</th><th>Fills</th><th>Litres</th><th>Fuel cost</th><th>Avg ₹ / L</th><th>Km covered</th><th>Mileage</th><th>₹ per km</th></tr></thead>
+      <div class="tbl-wrap"><table><thead><tr><th>Bus / registration</th><th>Fills</th><th>Litres</th><th>Fuel cost</th><th>Avg ₹ / L</th><th>Km covered</th><th>Mileage</th><th title="Compared with the ${yearly ? 'year' : 'month'} before">Mileage change</th><th>₹ per km</th></tr></thead>
       <tbody>${report.buses.map((b) => `<tr>
         <td><button class="text-link" data-go="#bus/${encodeURIComponent(b.bus_no)}">${esc(busName(b.bus_no))}</button><div class="hint">${esc(b.reg_no || 'Registration not recorded')}</div></td>
         <td class="mono">${b.fills}</td><td class="mono">${b.litres ? Number(b.litres).toLocaleString('en-IN') : '—'}</td><td class="mono">${b.amount ? inr(b.amount) : '—'}</td><td class="mono">${rupee(b.avg_price)}${(b.avg_by_fuel || []).length > 1 ? b.avg_by_fuel.map((x) => `<div class="hint">${esc(x.fuel)} ${rupee(x.avg_price)}</div>`).join('') : ''}</td>
-        <td class="mono">${b.km ? km(b.km) : '—'}</td><td class="mono">${b.mileage === '' ? '<span class="hint">no readings</span>' : `<b>${kmpl(b.mileage, b.estimated)}</b>`}</td><td class="mono">${rupee(b.cost_per_km)}</td>
-      </tr>`).join('') || '<tr><td colspan="8" class="hint">No buses.</td></tr>'}
-      ${report.buses.length > 1 ? `<tr><td><b>All buses</b></td><td class="mono"><b>${t.fills}</b></td><td class="mono"><b>${Number(t.litres).toLocaleString('en-IN')}</b></td><td class="mono"><b>${inr(t.amount)}</b></td><td class="mono"><b>${rupee(t.avg_price)}</b></td><td class="mono"><b>${km(t.km)}</b></td><td class="mono"><b>${kmpl(t.mileage, t.estimated)}</b></td><td class="mono"><b>${rupee(t.cost_per_km)}</b></td></tr>` : ''}
+        <td class="mono">${b.km ? km(b.km) : '—'}</td><td class="mono">${b.mileage === '' ? '<span class="hint">no readings</span>' : `<b>${kmpl(b.mileage, b.estimated)}</b>`}</td><td class="mono">${mileChange(b.mileage, prevOf.get(b.bus_no)?.mileage ?? '')}</td><td class="mono">${rupee(b.cost_per_km)}</td>
+      </tr>`).join('') || '<tr><td colspan="9" class="hint">No buses.</td></tr>'}
+      ${report.buses.length > 1 ? `<tr><td><b>All buses</b></td><td class="mono"><b>${t.fills}</b></td><td class="mono"><b>${Number(t.litres).toLocaleString('en-IN')}</b></td><td class="mono"><b>${inr(t.amount)}</b></td><td class="mono"><b>${rupee(t.avg_price)}</b></td><td class="mono"><b>${km(t.km)}</b></td><td class="mono"><b>${kmpl(t.mileage, t.estimated)}</b></td><td class="mono">${mileChange(t.mileage, prevReport.totals.mileage)}</td><td class="mono"><b>${rupee(t.cost_per_km)}</b></td></tr>` : ''}
       </tbody></table></div>
     </div>`;
 
