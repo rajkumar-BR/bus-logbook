@@ -14,6 +14,7 @@ import { createService } from './src/service.js';
 import { createLive } from './src/live.js';
 import { createAttendance } from './src/attendance.js';
 import { planFuelImport, applyFuelImport } from './src/fuel-import.js';
+import { planFeeImport, applyFeeImport, feeTemplate } from './src/fee-import.js';
 import { createAccounts } from './src/accounts.js';
 import { contentTypeFor, isSafeLink } from './src/storage/files.js';
 import { createBillReader, UserError } from './src/ai.js';
@@ -498,6 +499,28 @@ app.post('/api/import/fuel', fuelUpload, wrap(async (req) => {
   const plan = await planFuelImport({ service: req.service, school: storage.forSchool(req.user.school_id), statements: files.map((f) => ({ name: f.originalname, source: f.buffer })), km });
   if (req.body.commit !== '1') return plan;
   return { ...plan, ...(await applyFuelImport({ service: req.service, plan })) };
+}));
+app.get('/api/import/fees/template', async (req, res, next) => {
+  try {
+    res.set({ 'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'Content-Disposition': 'attachment; filename="Bus fees collection template.xlsx"' });
+    res.send(await feeTemplate());
+  } catch (err) { next(err); }
+});
+// Fee collection: the fee receipt report(s), checked first and saved on commit=1
+const feeUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: MAX_FILE_MB * 1024 * 1024, files: 12 },
+  fileFilter: (req, file, cb) => {
+    if (/\.xlsx$/i.test(file.originalname)) cb(null, true);
+    else cb(new UserError(`"${file.originalname}" is not an .xlsx workbook. In Excel, use File > Save As > Excel Workbook (.xlsx).`));
+  },
+}).array('files', 12);
+app.post('/api/import/fees', feeUpload, wrap(async (req) => {
+  const files = req.files || [];
+  if (!files.length) throw new UserError('Choose at least one fee collection report (.xlsx).');
+  const plan = await planFeeImport({ school: storage.forSchool(req.user.school_id), files: files.map((f) => ({ name: f.originalname, source: f.buffer })), today: new Date().toLocaleDateString('en-CA') });
+  if (req.body.commit !== '1') return plan;
+  return { ...plan, ...(await applyFeeImport({ service: req.service, plan })) };
 }));
 app.post('/api/import', importUpload.single('file'), wrap((req) => req.service.importWorkbook(req.file, { commit: req.body.commit === '1' })));
 app.get('/api/entries/:id', wrap((req) => req.service.getEntry(req.params.id)));

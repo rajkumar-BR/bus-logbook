@@ -3393,8 +3393,95 @@ const IMPORT_LABELS = { Buses: 'Buses', Entries: 'Service visits', 'Parts change
 const plural = (n, one, many) => `${n.toLocaleString('en-IN')} ${n === 1 ? one : many}`;
 
 // What the Import page brings in: the bus records of a workbook (bills, parts, documents), or the fuel station's monthly statements
-const importKindPicker = (kind) => `<div class="panel" style="margin-bottom:18px;padding:14px 16px"><div class="field" style="max-width:420px"><label for="imp-kind">What are you importing?</label><select id="imp-kind"><option value="records" ${kind === 'records' ? 'selected' : ''}>Bus records (bills, parts changed, documents…)</option><option value="fuel" ${kind === 'fuel' ? 'selected' : ''}>Fuel expense (monthly fuel station statements)</option></select></div></div>`;
-const wireImportKind = () => $('#imp-kind').addEventListener('change', (e) => { if (e.target.value === 'fuel') viewImportFuel(); else viewImport(); });
+const importKindPicker = (kind) => `<div class="panel" style="margin-bottom:18px;padding:14px 16px"><div class="field" style="max-width:420px"><label for="imp-kind">What are you importing?</label><select id="imp-kind"><option value="records" ${kind === 'records' ? 'selected' : ''}>Bus records (bills, parts changed, documents…)</option><option value="fuel" ${kind === 'fuel' ? 'selected' : ''}>Fuel expense (monthly fuel station statements)</option><option value="fees" ${kind === 'fees' ? 'selected' : ''}>Fee collection (bus fee receipts)</option></select></div>
+  <p class="hint" style="margin:12px 0 0;max-width:760px"><b>Duplicate check.</b> ${{
+    records: 'A repair or service visit that is already in the app (the same Entry ID, or the same bus, date, kind, system, problem, bill number and amount) is skipped, and so are its parts. A bus already in the app is skipped. Loading the same file twice does not add anything twice.',
+    fuel: 'A fuel bill already loaded for a bus (the same bill number on the same bus) is skipped, and so is an oil, water or acid line already loaded with the same bill number on that bus. Loading the same statement twice does not add anything twice.',
+    fees: 'A payment already in the app is skipped: the same receipt number, student, term, amount and date. A student paying Term 1, Term 2 and Term 3 is not a duplicate, because the term is different, even when the amounts match. Fee income already entered earlier for that bus and day is also skipped, and so is the same payment appearing twice in the files.',
+  }[kind]}</p></div>`;
+const wireImportKind = () => $('#imp-kind').addEventListener('change', (e) => { if (e.target.value === 'fuel') viewImportFuel(); else if (e.target.value === 'fees') viewImportFees(); else viewImport(); });
+
+// Fee collection: the school's fee receipt report (the MAY (3-10) Bus fees collection report layout). Checked first, saved on "Import".
+// A payment already in the app (same receipt, student, term and amount) is skipped; paying term 1, 2 and 3 is not a duplicate.
+function viewImportFees() {
+  let files = [];
+  main.innerHTML = `
+    <div class="topbar"><div><h1>Import from Excel</h1><p class="sub">Bring in the records you already keep in an Excel file</p></div></div>
+    ${importKindPicker('fees')}
+    <div class="panel" style="margin-bottom:18px">
+      <div class="panel-h"><h2>1. Choose the fee collection report</h2></div>
+      <div class="busform">
+        <div class="drop" id="feimp-drop">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M12 15V4M7 9l5-5 5 5"/><path d="M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4"/></svg>
+          <b>Drop the fee collection report here</b>
+          <div class="row"><label class="btn ghost" for="feimp-files" style="cursor:pointer">Choose files</label></div>
+          <input type="file" id="feimp-files" accept=".xlsx" multiple hidden>
+          <span class="hint" id="feimp-names">Nothing is saved until you confirm in step 2.</span>
+        </div>
+        <div style="grid-column:1/-1"><b>Sample template</b> <a href="/api/import/fees/template" download>Download the sample file (.xlsx)</a>
+          <div class="tbl-wrap" style="margin-top:8px"><table><thead><tr>${['SL', 'ReceiptNo', 'ReceiptDate', 'Name', 'Admnno', 'Class-Sec', 'Payment Mode', 'BUS FEES I - (26-27)', 'BUS FEES II -(26-27)', 'BUS FEES III -(26-27)', 'Total'].map((h) => `<th>${h}</th>`).join('')}</tr></thead>
+          <tbody>${[['1', '101', '05/05/2026', 'ANU.R', 'MS1001', 'I-C', 'UPI - 1 - QR Code', '2,000', '-', '-', '2,000'], ['2', '102', '06/05/2026', 'BABU.M', 'MS1002', 'V-B', 'Cash-In-Hand', '3,600', '-', '-', '3,600'], ['3', '230', '10/08/2026', 'BABU.M', 'MS1002', 'V-B', 'Cash-In-Hand', '-', '3,600', '-', '3,600']].map((r) => `<tr>${r.map((c) => `<td class="mono">${c}</td>`).join('')}</tr>`).join('')}
+          <tr><td>Total</td><td colspan="9"></td><td class="mono">9,200</td></tr></tbody></table></div></div>
+        <p class="hint" style="grid-column:1/-1;margin:0">The columns are: <b>SL, ReceiptNo, ReceiptDate, Name, Admnno, Class-Sec, Payment Mode, BUS FEES I, BUS FEES II, BUS FEES III, Total</b> (like the MAY (3-10) Bus fees collection report). Dates are day/month/year. Put each term's amount in its own column and "-" where there is none. Each amount is saved as Fees collected on the student's bus, on the receipt date. A payment already in the app is skipped, so the same file can be loaded twice; a student paying term 1, 2 and 3 is not counted as a duplicate.</p>
+      </div>
+    </div>
+    <div id="feimp-result"></div>`;
+  wireImportKind();
+  const result = $('#feimp-result');
+  const send = (commit) => { const body = new FormData(); files.forEach((f) => body.append('files', f)); body.append('commit', commit ? '1' : '0'); return api('/api/import/fees', { method: 'POST', body }); };
+  const csv = (skipped) => {
+    const q = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const text = ['File,Row,Receipt no,Date,Student,Admission no,Class,Term,Amount,Why it was not loaded', ...skipped.map((s) => [s.file, s.row, s.receipt, s.date, s.name, s.adm, s.cls, s.term, s.amount, s.reason].map(q).join(','))].join('\n');
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([text], { type: 'text/csv' }));
+    a.download = 'Fee payments not loaded.csv';
+    a.click();
+  };
+  async function check() {
+    $('#feimp-names').textContent = files.map((f) => f.name).join(', ') || 'Nothing chosen yet';
+    if (!files.length) { result.innerHTML = ''; return; }
+    result.innerHTML = '<p class="loading">Reading the files…</p>';
+    try { render(await send(false)); } catch (err) { result.innerHTML = `<div class="error">${esc(err.message)}</div>`; }
+  }
+  function render(p) {
+    const s = p.summary;
+    const fileRows = p.files.map((f) => `<tr><td><b>${esc(f.name)}</b></td><td class="mono">${f.rows}</td><td class="mono">${inr(f.total)}</td><td class="mono">${f.sheet_total === null ? '<span class="hint">not found</span>' : inr(f.sheet_total)}</td><td>${f.problem ? `<span style="color:var(--crit)">${esc(f.problem)}</span>` : ''}</td></tr>`).join('');
+    const busRows = s.per_bus.map((b) => `<tr><td>${esc(busName(b.bus_no))}</td><td class="mono">${b.payments}</td><td class="mono">${inr(b.amount)}</td></tr>`).join('');
+    const line = (x, why) => `<tr><td>${esc(x.file)} · row ${x.row}</td><td class="mono">${esc(x.receipt)}</td><td>${fullDate(x.date)}</td><td>${esc(x.name)} <span class="hint">${esc(x.adm)}</span></td><td>${esc(x.term)}</td><td class="mono">${inr(x.amount)}</td><td>${esc(why)}</td></tr>`;
+    const head = '<thead><tr><th>Where</th><th>Receipt</th><th>Date</th><th>Student</th><th>Term</th><th>Amount</th><th>Why</th></tr></thead>';
+    result.innerHTML = `<div class="panel">
+      <div class="panel-h"><h2>2. Check, then import</h2></div>
+      <div style="padding:14px 16px"><b style="font-size:16px">${s.new ? `Ready to import ${plural(s.new, 'payment', 'payments')} (${inr(s.new_amount)})` : 'Nothing new to import'}</b>
+        <span class="hint"> · ${s.already} already in the app and skipped${s.skipped ? ` · <span style="color:var(--warn)">${s.skipped} not loaded</span>` : ''}</span></div>
+      <div class="tbl-wrap"><table><thead><tr><th>File</th><th>Payments</th><th>Total of the rows</th><th>The sheet's total</th><th></th></tr></thead><tbody>${fileRows}</tbody></table></div>
+      ${s.per_bus.length ? `<div class="tbl-wrap" style="margin-top:12px"><table><thead><tr><th>Bus</th><th>New payments</th><th>Amount</th></tr></thead><tbody>${busRows}</tbody></table></div>` : ''}
+      ${p.already.length ? `<details style="padding:12px 16px"><summary><b>Already in the app (${p.already.length})</b> <span class="hint">· skipped, so nothing is entered twice</span></summary><div class="tbl-wrap"><table>${head}<tbody>${p.already.map((x) => line(x, x.why)).join('')}</tbody></table></div></details>` : ''}
+      ${p.skipped.length ? `<details style="padding:12px 16px" open><summary><b>Not loaded (${p.skipped.length})</b> <span class="hint">· follow these up</span> <button class="btn ghost" type="button" id="feimp-csv" style="margin-left:8px">Download as CSV</button></summary><div class="tbl-wrap"><table>${head}<tbody>${p.skipped.map((x) => line(x, x.reason)).join('')}</tbody></table></div></details>` : ''}
+      <div class="btns" style="padding:0 16px 16px"><button class="btn" id="feimp-go" type="button"${s.new ? '' : ' disabled'}>Import ${s.new ? plural(s.new, 'payment', 'payments') : ''}</button> <button class="btn ghost" id="feimp-other" type="button">Choose different files</button></div>
+    </div>`;
+    $('#feimp-csv')?.addEventListener('click', (e) => { e.preventDefault(); csv(p.skipped); });
+    $('#feimp-other').addEventListener('click', () => $('#feimp-files').click());
+    $('#feimp-go').addEventListener('click', async (ev) => {
+      ev.target.disabled = true;
+      ev.target.textContent = 'Importing…';
+      try {
+        const done = await send(true);
+        listsCache = null; listsAge = 0;
+        result.innerHTML = `<div class="panel" style="padding:18px 16px"><b style="font-size:16px">Imported ${plural(done.added, 'payment', 'payments')}.</b>
+          ${done.failed.length ? `<div class="error" style="margin-top:10px"><b>${done.failed.length} could not be saved:</b><ul style="margin:6px 0 0;padding-left:18px">${done.failed.map((f) => `<li>${esc(f)}</li>`).join('')}</ul></div>` : ''}
+          <p class="hint">The payments are on each bus's Fees collected tab, and count as income in the Income / Expense report.</p>
+          <div class="btns"><button class="btn ghost" type="button" id="feimp-again">Import more files</button></div></div>`;
+        $('#feimp-again').addEventListener('click', () => viewImportFees());
+      } catch (err) { result.innerHTML = `<div class="error">${esc(err.message)}</div>`; }
+    });
+  }
+  const pick = (list) => { files = [...list].filter((f) => /\.xlsx$/i.test(f.name)); check(); };
+  $('#feimp-files').addEventListener('change', (e) => pick(e.target.files));
+  const drop = $('#feimp-drop');
+  ['dragenter', 'dragover'].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.add('over'); }));
+  ['dragleave', 'drop'].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.remove('over'); }));
+  drop.addEventListener('drop', (e) => pick(e.dataTransfer.files));
+}
 
 // Fuel expense: one or more monthly statements from the fuel station (MAY.xlsx, JUNE.xlsx…), optionally with the km sheet for the odometer readings.
 // The files are read and checked first (nothing is saved); then "Import" saves them. A bill already in the app is skipped, so the same file can be loaded twice.

@@ -97,7 +97,7 @@ export const TABS = {
     ['record_status', 'text'], ['entered_by', 'text'], ['entered_at', 'datetime'],
   ],
   'Fee collections': [
-    ['school_id', 'text'], ['fee_id', 'text'], ['bus_no', 'text'], ['collected_date', 'date'], ['term', 'text'], ['amount', 'number'], ['note', 'text'],
+    ['school_id', 'text'], ['fee_id', 'text'], ['bus_no', 'text'], ['collected_date', 'date'], ['term', 'text'], ['amount', 'number'], ['note', 'text'], ['receipt_no', 'text'], ['admission_no', 'text'],
     ['record_status', 'text'], ['entered_by', 'text'], ['entered_at', 'datetime'],
   ],
   Outpasses: [

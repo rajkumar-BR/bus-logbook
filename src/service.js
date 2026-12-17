@@ -1657,7 +1657,11 @@ export function createService(storage, { readBill = null, today = localToday, us
     const amount = Number(raw);
     if (raw === '' || !Number.isFinite(amount) || amount <= 0 || amount > 100000000) throw new UserError('Enter the amount collected in rupees.');
     const note = String(input.note ?? '').trim().replace(/\s+/g, ' ').slice(0, 120);
-    return { collected_date, term, amount: Math.round(amount * 100) / 100, note };
+    // a payment loaded from the school's fee receipts also keeps its receipt number and the student's admission number (the duplicate check uses them)
+    const extra = {};
+    if ('receipt_no' in input) extra.receipt_no = String(input.receipt_no ?? '').trim().slice(0, 40);
+    if ('admission_no' in input) extra.admission_no = String(input.admission_no ?? '').trim().slice(0, 40);
+    return { collected_date, term, amount: Math.round(amount * 100) / 100, note, ...extra };
   };
 
   async function getFees(busNo) {
