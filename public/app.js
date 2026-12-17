@@ -895,11 +895,11 @@ async function viewFuelBetween(fromPart, toPart, busPart) {
     </div>`}`;
   wireRangeFilter('frb', 'fuelreport');
 
-  // line chart under the table: mileage or fuel cost, month by month (one line per bus, and the whole fleet)
+  // line chart under the table: mileage or fuel cost, month by month (one line per bus)
   const drawLines = (metric) => {
     const isCost = metric === 'cost';
     const pick = (t) => { const v = isCost ? t.amount : t.mileage; return v === '' || v == null || (isCost && !Number(v)) ? null : Number(v); };
-    const series = [{ name: selectedBus ? busName(selectedBus) : 'All buses', color: 'var(--ink)', width: 3, vals: range.months.map((_, i) => pick(reports[i + 1].totals)) }];
+    const series = selectedBus ? [{ name: busName(selectedBus), color: CHART_COLORS[0], width: 2.4, vals: range.months.map((_, i) => pick(reports[i + 1].totals)) }] : [];
     if (!selectedBus) lists.buses.forEach((b, bi) => series.push({ name: busName(b.bus_no), color: CHART_COLORS[bi % CHART_COLORS.length], width: 1.8, dash: bi >= CHART_COLORS.length ? '5 3' : '', vals: range.months.map((_, i) => { const r = reports[i + 1].buses.find((x) => x.bus_no === b.bus_no); return r ? pick(r) : null; }) }));
     const all = series.flatMap((x) => x.vals).filter((v) => v !== null);
     $('#frb-chart-title').textContent = `${isCost ? 'Fuel cost' : 'Mileage'} · ${monthLabel(range.from)} to ${monthLabel(range.to)}`;
