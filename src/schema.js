@@ -12,7 +12,7 @@ export const TABS = {
   Buses: [
     ['school_id', 'text'], ['bus_no', 'text'], ['reg_no', 'text'], ['chassis_no', 'text'], ['engine_no', 'text'], ['make_model', 'text'], ['year', 'number'],
     ['seats', 'number'], ['driver_name', 'text'], ['cleaner_name', 'text'], ['incharge_name', 'text'], ['status', 'text'],
-    ['service_every_km', 'number'], ['service_every_days', 'number'], ['active', 'bool'], ['school_trips', 'bool'],
+    ['service_every_km', 'number'], ['service_every_days', 'number'], ['active', 'bool'], ['school_trips', 'bool'], ['min_mileage', 'number'],
   ],
   Routes: [
     ['school_id', 'text'], ['route_id', 'text'], ['route_name', 'text'], ['notes', 'text'],

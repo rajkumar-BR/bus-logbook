@@ -251,7 +251,7 @@ const MILEAGE_PILL = { good: ['ok', 'Good'], average: ['warn', 'Average'], bad: 
 const mileagePill = (b) => {
   if (b.mileage === '' || !b.mileage_band) return '<span class="hint" title="Needs odometer readings on the fuel records">—</span>';
   const [cls, label] = MILEAGE_PILL[b.mileage_band];
-  return `<span class="pill ${cls}" title="${label}: ${b.mileage} km per litre at the last full-tank fill${b.mileage_date ? ` (${b.mileage_date})` : ''}${b.mileage_estimated ? ' (an estimate: the tank was not marked full at both readings)' : ''}"><i></i>${b.mileage_estimated ? '≈ ' : ''}${b.mileage} km/L</span>`;
+  return `<span class="pill ${cls}" title="${label}: ${b.mileage} km per litre at the last full-tank fill${b.min_mileage ? ` · this bus's lowest is ${b.min_mileage}` : ''}${b.mileage_date ? ` (${b.mileage_date})` : ''}${b.mileage_estimated ? ' (an estimate: the tank was not marked full at both readings)' : ''}"><i></i>${b.mileage_estimated ? '≈ ' : ''}${b.mileage} km/L</span>`;
 };
 
 // ---------- Outpasses: permission for a vehicle to go out; print one or save it as a PDF with the browser
@@ -3257,6 +3257,7 @@ async function viewEditBus(busNo) {
         <div class="field"><label for="eb-reg">Registration</label><input id="eb-reg" value="${esc(b.reg_no)}"></div>
         <div class="field"><label for="eb-chassis">Chassis number</label><input id="eb-chassis" autocomplete="off" value="${esc(b.chassis_no || '')}"></div>
         <div class="field"><label for="eb-engine">Engine number</label><input id="eb-engine" autocomplete="off" value="${esc(b.engine_no || '')}"></div>
+        <div class="field"><label for="eb-minmile">Lowest mileage (km per litre)</label><input id="eb-minmile" inputmode="decimal" value="${esc(b.min_mileage ?? '')}" placeholder="e.g. 5"><span class="hint">The Fleet page shows red when the last full-tank mileage is below this</span></div>
         <div class="field"><label for="eb-year">Year</label><input id="eb-year" inputmode="numeric" value="${esc(b.year)}"></div>
         <div class="field"><label for="eb-seats">Seats</label><input id="eb-seats" inputmode="numeric" value="${esc(b.seats)}"></div>
         <div class="field"><label for="eb-driver">Driver</label><input id="eb-driver" value="${esc(b.driver_name)}"></div>
@@ -3367,7 +3368,7 @@ async function viewEditBus(busNo) {
   $('#editform').addEventListener('submit', async (ev) => {
     ev.preventDefault();
     const body = {
-      route_name: $('#eb-route').value, make_model: $('#eb-model').value, reg_no: $('#eb-reg').value, chassis_no: $('#eb-chassis').value, engine_no: $('#eb-engine').value, year: $('#eb-year').value,
+      route_name: $('#eb-route').value, make_model: $('#eb-model').value, reg_no: $('#eb-reg').value, chassis_no: $('#eb-chassis').value, engine_no: $('#eb-engine').value, min_mileage: $('#eb-minmile').value, year: $('#eb-year').value,
       seats: $('#eb-seats').value, driver_name: $('#eb-driver').value, cleaner_name: $('#eb-cleaner').value, incharge_name: $('#eb-incharge').value, service_every_km: $('#eb-km').value,
       service_every_days: $('#eb-days').value, active: $('#eb-active').checked, school_trips: $('#eb-trips').checked,
     };

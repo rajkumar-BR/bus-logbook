@@ -1500,6 +1500,27 @@ test('the fleet mileage follows the latest full-tank fill, and changes when a ne
   assert.deepEqual([fleet.buses[0].mileage, fleet.buses[0].mileage_band], [6, 'good']);
 });
 
+test("each bus can have its own lowest mileage: red below it, green at or above it", async () => {
+  const fuel = (id, bus, date, litres, odo) => ({ fuel_id: id, bus_no: bus, record_type: 'Refuelling', full_tank: true, fuel_date: date, litres, odometer_km: odo, record_status: 'Active', amount: litres * 100 });
+  const storage = memoryStorage({
+    Buses: [1, 2, 3].map((n) => ({ bus_no: `0${n}`, driver_name: 'D', active: true })),
+    'Fuel records': [
+      fuel('a1', '01', '2026-11-01', 50, 1000), fuel('a2', '01', '2026-11-10', 50, 1190), // 190 / 50 = 3.8
+      fuel('b1', '02', '2026-11-01', 50, 1000), fuel('b2', '02', '2026-11-10', 50, 1190), // 3.8
+      fuel('c1', '03', '2026-11-01', 50, 1000), fuel('c2', '03', '2026-11-10', 50, 1190), // 3.8
+    ],
+  });
+  const service = createService(storage, { today: () => '2026-12-01', user: 'test' });
+  await service.updateBus('01', { min_mileage: '3.7' }); // 3.8 is above it: green (the general bands would say red)
+  await service.updateBus('02', { min_mileage: 4 }); // 3.8 is below it: red
+  await assert.rejects(service.updateBus('03', { min_mileage: 'abc' }), /km per litre/);
+  const fleet = await service.getFleet();
+  const of = (n) => fleet.buses.find((b) => b.bus_no === n);
+  assert.deepEqual([of('01').mileage_band, of('01').min_mileage], ['good', 3.7]);
+  assert.deepEqual([of('02').mileage_band, of('02').min_mileage], ['bad', 4]);
+  assert.deepEqual([of('03').mileage_band, of('03').min_mileage], ['bad', '']); // no own limit: the general bands (under 4 is red)
+});
+
 test('a bus has a chassis number and an engine number, each unique to one bus', async () => {
   const storage = memoryStorage({ Buses: [{ bus_no: '01', driver_name: 'D', active: true }, { bus_no: '02', driver_name: 'D', active: true }] });
   const service = createService(storage, { today: () => '2026-12-01', user: 'test' });

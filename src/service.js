@@ -196,14 +196,15 @@ export function createService(storage, { readBill = null, today = localToday, us
     const [fitments, stopRows, fuelRows] = await (storage.readMany ? storage.readMany(['Tyre fitments', 'Bus stops', 'Fuel records']) : Promise.all([storage.read('Tyre fitments'), storage.read('Bus stops'), storage.read('Fuel records')]));
     // each bus's mileage at its last full-tank fill: km since the previous full tank / litres put in since then (the interval that ended at the latest
     // verified fill). A bus with no verified interval falls back to its latest estimate (as in the Fuel & mileage report).
-    const mileageOf = (busNo) => {
+    const minOf = (b) => { const n = Number(b.min_mileage); return Number.isFinite(n) && n > 0 ? n : 0; }; // the bus's own lowest acceptable km/L (0 = none set)
+    const mileageOf = (busNo, min = 0) => {
       const recs = withMileage(fuelRows.filter((r) => r.bus_no === busNo && r.record_status !== 'Removed' && r.fuel_date && r.fuel_date <= t));
       const verified = recs.filter((r) => r.mileage);
       const last = verified.at(-1) || recs.filter((r) => r.est_mileage).at(-1);
       if (!last) return { mileage: '', estimated: false, band: '', date: '' };
       const estimated = !verified.length;
       const m = estimated ? last.est_mileage : last.mileage;
-      return { mileage: m, estimated, band: m >= MILEAGE_GOOD ? 'good' : m >= MILEAGE_AVERAGE ? 'average' : 'bad', date: last.fuel_date };
+      return { mileage: m, estimated, band: min ? (m < min ? 'bad' : 'good') : m >= MILEAGE_GOOD ? 'good' : m >= MILEAGE_AVERAGE ? 'average' : 'bad', date: last.fuel_date };
     };
     const tyreChanges = (busNo) => fitments.filter((f) => f.bus_no === busNo && f.removed_date && f.removed_to && f.removed_to !== 'Position changed').length;
     // the students a bus carries: the total of its timetable's stops
@@ -238,7 +239,7 @@ export function createService(storage, { readBill = null, today = localToday, us
         service: { state: svc.state, progress: svc.progress, kmLeft: svc.kmLeft ?? null, daysLeft: svc.daysLeft ?? null },
         spent_since_service: spent.total,
         spent_year: spentYear,
-        ...(() => { const m = mileageOf(b.bus_no); return { mileage: m.mileage, mileage_estimated: m.estimated, mileage_band: m.band, mileage_date: m.date }; })(),
+        ...(() => { const m = mileageOf(b.bus_no, minOf(b)); return { mileage: m.mileage, mileage_estimated: m.estimated, mileage_band: m.band, mileage_date: m.date, min_mileage: minOf(b) || '' }; })(),
         fuel_expense: cents(fuelOf[b.bus_no] || 0),
         driver_expense: cents(driverOf[b.bus_no] || 0),
         bus_expense: cents(spentYear - (fuelOf[b.bus_no] || 0) - (driverOf[b.bus_no] || 0)), // everything else, so the three always add up to the year's total
@@ -2485,6 +2486,12 @@ export function createService(storage, { readBill = null, today = localToday, us
     if ('seats' in input) next.seats = whole(input.seats, 'Seats', 1, 200);
     if ('service_every_km' in input) next.service_every_km = whole(input.service_every_km, 'Service every (km)', 100, 200000);
     if ('service_every_days' in input) next.service_every_days = whole(input.service_every_days, 'Service every (days)', 1, 1000);
+    if ('min_mileage' in input) {
+      const raw = String(input.min_mileage ?? '').trim();
+      const n = Number(raw);
+      if (raw !== '' && (!Number.isFinite(n) || n <= 0 || n > 100)) throw new UserError('The lowest mileage must be a number of km per litre, more than 0.');
+      next.min_mileage = raw === '' ? '' : Math.round(n * 100) / 100;
+    }
     if ('active' in input) next.active = Boolean(input.active);
     if ('school_trips' in input) next.school_trips = Boolean(input.school_trips);
     const routeIn = 'route_name' in input ? text(input.route_name) : null;
