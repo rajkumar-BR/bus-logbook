@@ -880,6 +880,11 @@ async function viewFuelBetween(fromPart, toPart, busPart) {
       <tbody>${rows.map(({ ym, cur, prev }) => `<tr>${row(monthLabel(ym), cur, prev, false)}</tr>`).join('')}
       <tr>${row('Whole period', t, null, true)}</tr></tbody></table></div>
     </div>
+    <div class="panel report-panel">
+      <div class="panel-h"><h2 id="frb-chart-title">Mileage · ${monthLabel(range.from)} to ${monthLabel(range.to)}</h2>
+        <div class="fgroup"><label for="frb-metric" class="sr-only">Chart</label><select id="frb-metric" aria-label="Chart"><option value="mileage" selected>Mileage (km per litre)</option><option value="cost">Fuel cost (₹)</option></select></div></div>
+      <div id="frb-chart"></div>
+    </div>
     ${selectedBus ? '' : `<div class="panel report-panel">
       <div class="panel-h"><h2>Mileage of each bus, month by month</h2><span class="hint">km per litre · under each figure, the change from the month before (green = better) · ≈ means an estimate</span></div>
       <div class="tbl-wrap"><table><thead><tr><th>Bus / registration</th>${range.months.map((ym) => `<th>${esc(monthLabel(ym))}</th>`).join('')}</tr></thead>
@@ -889,6 +894,37 @@ async function viewFuelBetween(fromPart, toPart, busPart) {
       }).join('') || '<tr><td class="hint">No buses.</td></tr>'}</tbody></table></div>
     </div>`}`;
   wireRangeFilter('frb', 'fuelreport');
+
+  // line chart under the table: mileage or fuel cost, month by month (one line per bus, and the whole fleet)
+  const drawLines = (metric) => {
+    const isCost = metric === 'cost';
+    const pick = (t) => { const v = isCost ? t.amount : t.mileage; return v === '' || v == null || (isCost && !Number(v)) ? null : Number(v); };
+    const series = [{ name: selectedBus ? busName(selectedBus) : 'All buses', color: 'var(--ink)', width: 3, vals: range.months.map((_, i) => pick(reports[i + 1].totals)) }];
+    if (!selectedBus) lists.buses.forEach((b, bi) => series.push({ name: busName(b.bus_no), color: CHART_COLORS[bi % CHART_COLORS.length], width: 1.8, dash: bi >= CHART_COLORS.length ? '5 3' : '', vals: range.months.map((_, i) => { const r = reports[i + 1].buses.find((x) => x.bus_no === b.bus_no); return r ? pick(r) : null; }) }));
+    const all = series.flatMap((x) => x.vals).filter((v) => v !== null);
+    $('#frb-chart-title').textContent = `${isCost ? 'Fuel cost' : 'Mileage'} · ${monthLabel(range.from)} to ${monthLabel(range.to)}`;
+    if (!all.length) { $('#frb-chart').innerHTML = `<p class="hint" style="padding:14px">No ${isCost ? 'fuel bills' : 'mileage readings'} in these months.</p>`; return; }
+    const rough = Math.max(...all);
+    const step = 10 ** Math.floor(Math.log10(rough / 4 || 1)) * ([1, 2, 5, 10].find((m) => rough / (m * 10 ** Math.floor(Math.log10(rough / 4 || 1))) <= 5) || 10);
+    const top = Math.ceil(rough / step) * step || step;
+    const W = 720; const H = 300; const L = 60; const R = 16; const T = 14; const B = 34;
+    const x = (i) => L + (range.months.length === 1 ? (W - L - R) / 2 : (i * (W - L - R)) / (range.months.length - 1));
+    const y = (v) => T + (1 - v / top) * (H - T - B);
+    const fmt = (v) => (isCost ? inr(v) : `${Math.round(v * 100) / 100}`);
+    const ticks = Array.from({ length: Math.round(top / step) + 1 }, (_, k) => k * step);
+    const grid = ticks.map((v) => `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="currentColor" opacity=".12"/><text class="ax" x="${L - 6}" y="${y(v) + 4}" text-anchor="end">${fmt(v)}</text>`).join('');
+    const labels = range.months.map((ym, i) => `<text class="ax" x="${x(i)}" y="${H - 10}" text-anchor="middle">${esc(monthLabel(ym))}</text>`).join('');
+    const lines = series.map((sr) => {
+      let d = ''; let pen = false;
+      sr.vals.forEach((v, i) => { if (v === null) { pen = false; return; } d += `${pen ? 'L' : 'M'}${x(i).toFixed(1)} ${y(v).toFixed(1)} `; pen = true; });
+      const dots = sr.vals.map((v, i) => (v === null ? '' : `<circle cx="${x(i).toFixed(1)}" cy="${y(v).toFixed(1)}" r="${sr.width > 2 ? 4 : 3}" fill="${sr.color}"><title>${esc(sr.name)} · ${esc(monthLabel(range.months[i]))}: ${isCost ? inr(v) : `${v} km/L`}</title></circle>`)).join('');
+      return `<path d="${d}" fill="none" stroke="${sr.color}" stroke-width="${sr.width}" ${sr.dash ? `stroke-dasharray="${sr.dash}"` : ''} stroke-linejoin="round" stroke-linecap="round"/>${dots}`;
+    }).join('');
+    $('#frb-chart').innerHTML = `<div class="chart-scroll"><svg viewBox="0 0 ${W} ${H}" class="barchart linechart" role="img" aria-label="${isCost ? 'Fuel cost' : 'Mileage'} by month">${grid}${labels}${lines}</svg></div>
+      <div class="legend" style="padding:0 14px 12px">${series.map((sr) => `<span style="display:inline-flex;align-items:center;gap:5px;margin-right:10px"><i style="background:${sr.color};height:${sr.width > 2 ? 4 : 3}px"></i>${esc(sr.name)}</span>`).join('')}</div>`;
+  };
+  drawLines('mileage');
+  $('#frb-metric').addEventListener('change', (e) => drawLines(e.target.value));
 }
 
 // ---------- Income / Expense report: income and expenses per bus for one month or one year
