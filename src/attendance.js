@@ -7,7 +7,7 @@
 
 import { randomUUID } from 'node:crypto';
 import { UserError } from './ai.js';
-import { SESSIONS, LATE, tripRoster, lateClassesOf } from './placement.js';
+import { SESSIONS, LATE, tripRoster, awayRoster, lateClassesOf } from './placement.js';
 import * as L from './logic.js';
 
 export { SESSIONS };
@@ -30,7 +30,8 @@ export function createAttendance(storage, { user = '', now = () => new Date(), t
   // the students expected on this bus, date and trip: [{ student_id, stop, tag }]
   async function rosterOf({ bus_no, date, session }) {
     const [students, changes, settings] = await Promise.all([storage.read('Students'), storage.read('Bus changes'), storage.read('Settings')]);
-    return tripRoster(students.filter((x) => x.student_id && x.record_status !== 'Removed'), changes, { bus_no, date, session, classes: lateClassesOf(L.settingsMap(settings)) });
+    const active = students.filter((x) => x.student_id && x.record_status !== 'Removed');
+    return [...tripRoster(active, changes, { bus_no, date, session, classes: lateClassesOf(L.settingsMap(settings)) }), ...awayRoster(active, changes, { bus_no, date, session })];
   }
   const present = async ({ bus_no, date, session }) => (await live.find('Attendance', { equals: { bus_no, att_date: date, session } })).filter((r) => r.status !== 'Removed');
 
@@ -46,7 +47,7 @@ export function createAttendance(storage, { user = '', now = () => new Date(), t
   async function saveAttendance(input = {}) {
     const trip = await checkTrip(input);
     const wanted = [...new Set((Array.isArray(input.present) ? input.present : []).map(String))];
-    const onBus = new Set((await rosterOf(trip)).map((r) => r.student_id));
+    const onBus = new Set((await rosterOf(trip)).filter((r) => r.tag !== 'away').map((r) => r.student_id));
     const stranger = wanted.find((id) => !onBus.has(id));
     if (stranger) throw new UserError('A student in the list is not on this bus. Reload the page and try again.');
     const have = await present(trip);

@@ -2427,21 +2427,23 @@ async function viewAttendance(busArg = '') {
   const att = canMark && !isOut ? await api(`/api/attendance?bus_no=${encodeURIComponent(bus)}&date=${attState.date}&session=${encodeURIComponent(attState.session)}`) : null;
   const marked = new Set(att ? att.present : []);
   const byId = new Map(data.students.map((s) => [s.student_id, s]));
-  const mine = att ? att.roster.map((r) => ({ ...byId.get(r.student_id), stop: r.stop, tag: r.tag })).filter((s) => s.student_id) : data.students.filter((s) => s.bus_no === bus);
+  const rosterAll = att ? att.roster.map((r) => ({ ...byId.get(r.student_id), stop: r.stop, tag: r.tag, to_bus_no: r.to_bus_no })).filter((s) => s.student_id) : [];
+  const away = rosterAll.filter((s) => s.tag === 'away'); // moved to another bus for some days: shown greyed out
+  const mine = att ? rosterAll.filter((s) => s.tag !== 'away') : data.students.filter((s) => s.bus_no === bus);
   const lateAway = data.students.filter((s) => s.bus_no === bus && s.evening_bus_no && (data.late_classes || []).includes(classOfText(s.class_sec))).length;
-  const tagPill = (s) => (s.tag === 'change' ? '<span class="pill warn" title="Comes by this bus for some days (a bus change)"><i></i>Temporary</span>' : s.tag === 'late' ? '<span class="pill ok" title="On the late evening trip"><i></i>Late trip</span>' : '');
+  const tagPill = (s) => (s.tag === 'change' ? '<span class="pill warn" title="Comes by this bus for some days (a bus change)"><i></i>Temporary</span>' : s.tag === 'late' ? '<span class="pill ok" title="On the late evening trip"><i></i>Late trip</span>' : s.tag === 'away' ? `<span class="pill" title="Comes by another bus for some days (a bus change)"><i></i>On bus ${esc(s.to_bus_no)}</span>` : '');
   const waiting = data.students.filter((s) => !s.bus_no).sort((a, b) => (a.village || '~').toLowerCase().localeCompare((b.village || '~').toLowerCase()) || a.name.localeCompare(b.name));
   const searchText = (s) => esc(`${s.name} ${s.admission_no} ${s.class_sec} ${s.village}`.toLowerCase());
   const editCell = (s) => (canEdit ? `<td class="tt-acts"><button type="button" class="icon-btn" data-sedit="${esc(s.student_id)}" aria-label="Edit ${esc(s.name)}" title="Edit">${ICON_EDIT}</button></td>` : '');
-  const tick = (s) => (canMark ? `<td class="att-tick"><input type="checkbox" class="att-present" data-sid="${esc(s.student_id)}" aria-label="${esc(s.name)} present" ${marked.has(s.student_id) ? 'checked' : ''}></td>` : '');
-  const row = (s, onBus) => `<tr data-text="${searchText(s)}">${onBus ? tick(s) : ''}<td>${esc(s.name)} ${tagPill(s)}</td><td class="mono">${esc(s.admission_no)}</td><td>${esc(s.class_sec || '—')}</td><td>${esc(s.village || '—')}</td>${editCell(s)}</tr>`;
+  const tick = (s) => (canMark ? (s.tag === 'away' ? `<td class="att-tick"><input type="checkbox" disabled aria-label="${esc(s.name)} is on bus ${esc(s.to_bus_no)}"></td>` : `<td class="att-tick"><input type="checkbox" class="att-present" data-sid="${esc(s.student_id)}" aria-label="${esc(s.name)} present" ${marked.has(s.student_id) ? 'checked' : ''}></td>`) : '');
+  const row = (s, onBus) => `<tr data-text="${searchText(s)}"${s.tag === 'away' ? ' class="att-away"' : ''}>${onBus ? tick(s) : ''}<td>${esc(s.name)} ${tagPill(s)}</td><td class="mono">${esc(s.admission_no)}</td><td>${esc(s.class_sec || '—')}</td><td>${esc(s.village || '—')}</td>${editCell(s)}</tr>`;
   const head = (onBus) => `<thead><tr>${onBus && canMark ? '<th class="att-tick">Present</th>' : ''}<th>Student</th><th>Admission no</th><th>Class</th><th>Village</th>${canEdit ? '<th></th>' : ''}</tr></thead>`;
   const byStop = new Map((attState.session === 'Late evening' ? cur.late_stops || [] : cur.stops).map((s) => [s, []]));
   const noStop = [];
-  for (const s of mine) (byStop.get(s.stop) || noStop).push(s);
+  for (const s of [...mine, ...away]) (byStop.get(s.stop) || noStop).push(s);
   const cols = (canMark ? 1 : 0) + 4 + (canEdit ? 1 : 0);
   // extra: a class for the students who have no stop yet, shown in orange
-  const stopRows = (title, list, extra = '') => `<tr class="att-village att-stop ${extra}" data-stop-head><th colspan="${cols}">${esc(title)} · <span class="att-count">${list.length} student${list.length === 1 ? '' : 's'}</span></th></tr>`
+  const stopRows = (title, list, extra = '') => `<tr class="att-village att-stop ${extra}" data-stop-head><th colspan="${cols}">${esc(title)} · <span class="att-count">${list.filter((s) => s.tag !== 'away').length} student${list.filter((s) => s.tag !== 'away').length === 1 ? '' : 's'}</span></th></tr>`
     + (list.length ? list.map((s) => (extra ? row(s, true).replace('<tr ', `<tr class="${extra}-row" `) : row(s, true))).join('') : `<tr data-stop-empty><td colspan="${cols}" class="hint">No students at this stop yet.</td></tr>`);
   const villageRows = [];
   let lastVillage = null;

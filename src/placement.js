@@ -44,6 +44,19 @@ export function tripRoster(students, changes, { bus_no, date, session, classes }
   return out;
 }
 
+// Students whose usual bus is this one but who ride another bus on this date (a bus change): [{ student_id, stop, tag: 'away', to_bus_no }]
+// They are shown greyed out on their usual bus's list and cannot be marked present there.
+export function awayRoster(students, changes, { bus_no, date, session }) {
+  if (session === LATE) return [];
+  const out = [];
+  for (const s of students) {
+    if (s.bus_no !== bus_no) continue;
+    const c = changeOn(changes, s.student_id, date);
+    if (c && c.to_bus_no !== bus_no) out.push({ student_id: s.student_id, stop: s.stop || '', tag: 'away', to_bus_no: c.to_bus_no });
+  }
+  return out;
+}
+
 // Days a bus change lasts: from its first day to its last day (or to today while it is still open), both counted.
 const dayNumber = (d) => Math.floor(Date.parse(`${d}T00:00:00Z`) / 86400000);
 export const changeDays = (change, today) => Math.max(1, dayNumber(change.to_date || today) - dayNumber(change.from_date) + 1);

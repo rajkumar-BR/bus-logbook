@@ -544,3 +544,4 @@ body.nav-open .burger .b-close{display:block}
 .bus-changes>summary{cursor:pointer;padding:12px 14px;list-style:revert}
 .bc-bar{display:flex;gap:10px;align-items:center;padding:0 14px 10px}
 .bc-due{margin-bottom:12px}
+.att-away td{color:var(--muted,#8a8f98);opacity:.6}.att-away .att-tick input{cursor:not-allowed}

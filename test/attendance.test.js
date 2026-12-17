@@ -103,7 +103,8 @@ test('attendance: the late evening trip lists its own students, and a bus change
   const ids = async (bus, session) => (await att.getAttendance({ bus_no: bus, date: '2026-12-02', session })).roster.map((r) => r.student_id + (r.tag ? `:${r.tag}` : ''));
   assert.deepEqual(await ids('01', 'Morning'), ['A', 'B', 'C:change']);
   assert.deepEqual(await ids('01', 'Evening'), ['B', 'C:change']); // A is on the late evening trip
-  assert.deepEqual(await ids('02', 'Morning'), []); // C is on bus 01 for now
+  assert.deepEqual(await ids('02', 'Morning'), ['C:away']); // C is on bus 01 for now: still listed on bus 02, greyed out
+  await assert.rejects(att.saveAttendance({ bus_no: '02', date: '2026-12-02', session: 'Morning', present: ['C'] }), /not on this bus/); // and cannot be marked there
   assert.deepEqual(await ids('04', 'Late evening'), ['A:late']);
   // saving the late evening trip: only its own students
   assert.equal((await att.saveAttendance({ bus_no: '04', date: '2026-12-02', session: 'Late evening', present: ['A'] })).present, 1);
