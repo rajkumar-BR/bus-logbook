@@ -3508,7 +3508,7 @@ function viewImportFuel() {
         <div style="grid-column:1/-1"><b>Sample templates</b> <a href="/api/import/fuel/statement-template" download>Fuel statement (.xlsx)</a> · <a href="/api/import/fuel/km-template" download>Km sheet (.xlsx)</a>
           <p class="hint" style="margin:4px 0 0"><b>Statement:</b> columns Sl.No, Date, Details, Debit and a Total row; the bus registration, fuel, rate and litres are read from the Details text, like <i>Cr.Bill:100, TN01AB1234, Diesel, Rate:100.35x50.00 lt/nos</i>. <b>Km sheet:</b> one block for each bus, starting with a line <i>VECHILE NO. &lt;registration&gt;</i>, then the headings <i>DATE, BILL NO., LITRE, QTY, OPENING K.M, CLOSING K.M</i> and one row for each fill. A fill is matched by bus, date and litres.</p></div>
         <div class="field full"><label for="fimp-km">Odometer sheet (optional)</label>
-          <div><label class="btn ghost" for="fimp-km" style="cursor:pointer">Choose the km sheet</label> <span class="hint" id="fimp-kmname">Each fill is looked up here by bus, date and litres: the closing km becomes the odometer reading and the fill counts as a full tank.</span></div>
+          <div><label class="btn ghost" for="fimp-km" style="cursor:pointer">Choose the km sheet</label> <span class="hint" id="fimp-kmname">Each fill is looked up here by bus, date and litres: the closing km becomes the odometer reading and the fill counts as a full tank. It also fills in the odometer of bills already in the app that have none, so the km sheet can come later.</span></div>
           <input type="file" id="fimp-km" accept=".xlsx" hidden></div>
         <p class="hint" style="grid-column:1/-1;margin:0">Each line of a statement reads like <b>Cr.Bill:19913, TN46AB2266, Petrol, Rate:101.57x38.9</b>: bill number, registration, fuel, price × litres. The bus is found from the registration. Lines that are not for a bus (cars, autos, cans) are listed, not loaded.</p>
       </div>
@@ -3544,13 +3544,13 @@ function viewImportFuel() {
     const s = p.summary;
     const stRows = p.statements.map((f) => `<tr><td><b>${esc(f.name)}</b></td><td class="mono">${f.lines}</td><td class="mono">${inr(f.to_load)}</td><td class="mono">${f.not_loaded ? inr(f.not_loaded) : '—'}</td><td class="mono">${f.sheet_total === null ? '<span class="hint">not found</span>' : inr(f.sheet_total)}</td></tr>`).join('');
     const busRows = s.per_bus.map((b) => `<tr><td>${esc(busName(b.bus_no))}</td><td class="mono">${b.bills}</td><td class="mono">${money(b.litres)}</td><td class="mono">${inr(b.amount)}</td><td>${esc(b.fuels.join(' / '))}</td><td class="mono">${b.odometer || '—'}</td></tr>`).join('');
-    const dupRows = (p.duplicates || []).map((d) => `<tr><td>${esc(d.file)} · row ${d.row}</td><td>${fullDate(d.date)}</td><td class="mono">${esc(d.bill)}</td><td>${esc(busName(d.bus))}</td><td>${esc(d.what)}</td><td class="num">${inr(d.amount)}</td><td>${esc(d.already)}</td></tr>`).join('');
+    const dupRows = (p.duplicates || []).map((d) => `<tr><td>${esc(d.file)} · row ${d.row}</td><td>${fullDate(d.date)}</td><td class="mono">${esc(d.bill)}</td><td>${esc(busName(d.bus))}</td><td>${esc(d.what)}</td><td class="num">${inr(d.amount)}</td><td>${esc(d.already)}${d.update ? '<div class="hint"><b>Odometer reading will be added</b> from the km sheet</div>' : ''}</td></tr>`).join('');
     const guessRows = p.guesses.map((g) => `<tr><td>${esc(g.file)} · row ${g.row}</td><td>${fullDate(g.date)}</td><td class="mono">${esc(g.bill)}</td><td>${esc(busName(g.bus))}</td><td>${esc(g.how)}</td><td class="hint">${esc(g.details.replace(/Rate:.*/i, '').trim())}</td></tr>`).join('');
     const skipRows = p.skipped.map((k) => `<tr><td>${esc(k.file)} · row ${k.row}</td><td>${fullDate(k.date)}</td><td class="mono">${esc(k.bill)}</td><td class="mono">${inr(k.amount)}</td><td>${esc(k.reason)}</td><td class="hint">${esc(k.details)}</td></tr>`).join('');
-    const total = s.fuel_new + s.extras_new;
+    const total = s.fuel_new + s.extras_new + (s.odometer_updates || 0);
     result.innerHTML = `<div class="panel">
       <div class="panel-h"><h2>2. Check, then import</h2></div>
-      <div style="padding:14px 16px"><b style="font-size:16px">${total ? `Ready to import ${plural(s.fuel_new, 'fuel bill', 'fuel bills')} (${inr(s.amount_new)})${s.extras_new ? ` and ${plural(s.extras_new, 'oil or water line', 'oil and water lines')}` : ''}` : 'Nothing new to import'}</b>
+      <div style="padding:14px 16px"><b style="font-size:16px">${total ? `Ready to import ${plural(s.fuel_new, 'fuel bill', 'fuel bills')} (${inr(s.amount_new)})${s.odometer_updates ? ` and add the odometer reading to ${plural(s.odometer_updates, 'bill already in the app', 'bills already in the app')}` : ''}${s.extras_new ? ` and ${plural(s.extras_new, 'oil or water line', 'oil and water lines')}` : ''}` : 'Nothing new to import'}</b>
         <span class="hint"> · ${s.fuel_already + s.extras_already} already in the app and skipped${s.km_sheet ? ` · ${s.odometer_found} odometer readings found${s.odometer_unusable ? `, ${s.odometer_unusable} matched but have no usable closing km` : ''}` : ''}${s.skipped ? ` · <span style="color:var(--warn)">${s.skipped} lines not loaded</span>` : ''}</span></div>
       <div class="tbl-wrap"><table><thead><tr><th>Statement</th><th>Lines</th><th>To load</th><th>Not loaded</th><th>The sheet's total</th></tr></thead><tbody>${stRows}</tbody></table></div>
       ${s.per_bus.length ? `<div class="tbl-wrap" style="margin-top:12px"><table><thead><tr><th>Bus</th><th>New bills</th><th>Litres</th><th>Amount</th><th>Fuel</th><th>Odometer readings</th></tr></thead><tbody>${busRows}</tbody></table></div>` : ''}
@@ -3567,7 +3567,7 @@ function viewImportFuel() {
       try {
         const done = await send(true);
         listsCache = null; listsAge = 0;
-        result.innerHTML = `<div class="panel" style="padding:18px 16px"><b style="font-size:16px">Imported ${plural(done.added, 'record', 'records')}.</b>
+        result.innerHTML = `<div class="panel" style="padding:18px 16px"><b style="font-size:16px">Imported ${plural(done.added, 'record', 'records')}${done.updated ? ` and added the odometer reading to ${plural(done.updated, 'bill already in the app', 'bills already in the app')}` : ''}.</b>
           ${done.failed.length ? `<div class="error" style="margin-top:10px"><b>${done.failed.length} could not be saved:</b><ul style="margin:6px 0 0;padding-left:18px">${done.failed.map((f) => `<li>${esc(f)}</li>`).join('')}</ul></div>` : ''}
           ${(() => { const need = p.summary.per_bus.map((b) => ({ ...b, missing: b.bills - b.odometer })).filter((b) => b.missing > 0);
             return need.length ? `<div class="notice-warn" role="status" style="margin-top:12px"><b>Next: add the odometer reading to the new fuel bills.</b> The statements have no odometer reading, so mileage cannot be worked out until it is added. Open each bus's <b>Fuel expense</b> tab, press <b>Add</b> beside the blank odometer, enter the reading and tick <b>Full tank</b> if the tank was filled to the top.
@@ -3584,7 +3584,7 @@ function viewImportFuel() {
   }
   const pick = (list) => { files = [...list].filter((f) => /\.xlsx$/i.test(f.name)); check(); };
   $('#fimp-files').addEventListener('change', (e) => pick(e.target.files));
-  $('#fimp-km').addEventListener('change', (e) => { km = e.target.files[0] || null; $('#fimp-kmname').textContent = km ? km.name : 'Each fill is looked up here by bus, date and litres: the closing km becomes the odometer reading and the fill counts as a full tank.'; if (files.length) check(); });
+  $('#fimp-km').addEventListener('change', (e) => { km = e.target.files[0] || null; $('#fimp-kmname').textContent = km ? km.name : 'Each fill is looked up here by bus, date and litres: the closing km becomes the odometer reading and the fill counts as a full tank. It also fills in the odometer of bills already in the app that have none, so the km sheet can come later.'; if (files.length) check(); });
   const drop = $('#fimp-drop');
   ['dragenter', 'dragover'].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.add('over'); }));
   ['dragleave', 'drop'].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.remove('over'); }));

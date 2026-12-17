@@ -117,3 +117,20 @@ test('the sample statement and km sheet are read by the importer: bills load and
   assert.deepEqual([plan.summary.odometer_found, plan.summary.odometer_unusable], [2, 0]);
   assert.equal(plan.statements[0].to_load, plan.statements[0].sheet_total);
 });
+
+test('a km sheet loaded later gives the odometer reading to bills already in the app, once', async () => {
+  const { storage, service } = setup();
+  const file = await statement([['2026-06-10', 'Cr.Bill:200, TN646655, Diesel, Rate:100.35x50.00 lt/nos', 5017.5], ['2026-06-20', 'Cr.Bill:201, TN646655, Diesel, Rate:100.35x40.00 lt/nos', 4014]]);
+  await applyFuelImport({ service, plan: await planFuelImport({ service, school: storage, statements: [{ name: 'JUNE.xlsx', source: file }] }) }); // the statement first, no km sheet
+  assert.deepEqual(storage.tables['Fuel records'].map((f) => f.odometer_km), ['', '']);
+  const km = await kmSheet([['10/6/26', 9, 50, 50, 1000, 1300], ['20/6/26', 10, 40, 40, null, null]]);
+  const plan = await planFuelImport({ service, school: storage, statements: [{ name: 'JUNE.xlsx', source: file }], km: { source: km } });
+  assert.deepEqual([plan.summary.fuel_new, plan.summary.odometer_updates], [0, 1]);
+  const done = await applyFuelImport({ service, plan });
+  assert.deepEqual([done.added, done.updated, done.failed.length], [0, 1, 0]);
+  const rec = storage.tables['Fuel records'].find((f) => f.bill_no === '200');
+  assert.deepEqual([rec.odometer_km, rec.full_tank, rec.litres, rec.amount], [1300, true, 50, 5017.5]);
+  assert.equal(storage.tables['Expense items'].filter((x) => x.record_status !== 'Removed' && x.fuel_id).length, 2); // the expense is not doubled
+  const again = await planFuelImport({ service, school: storage, statements: [{ name: 'JUNE.xlsx', source: file }], km: { source: km } });
+  assert.equal(again.summary.odometer_updates, 0);
+});

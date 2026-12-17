@@ -167,10 +167,12 @@ export async function planFuelImport({ service, school, statements, km = null, b
   // what is already in the app: the same bill number on the same bus, or the same bus, day, litres and amount (a bill typed in by hand)
   const have = new Set();
   const haveFill = new Set();
+  const recOf = new Map(); // the record already in the app, by bill or by fill, to give it an odometer reading from the km sheet
   const fillKey = (bus, date, litres, amount) => `${bus}|${date}|${Number(litres)}|${Number(amount)}`;
   for (const bus of new Set(fuel.map((r) => r.bus))) for (const f of (await service.getFuel(bus)).records || []) {
-    if (f.bill_no) have.add(`${bus}|${f.bill_no}`);
+    if (f.bill_no) { have.add(`${bus}|${f.bill_no}`); recOf.set(`${bus}|${f.bill_no}`, f); }
     haveFill.add(fillKey(bus, f.fuel_date, f.litres, f.amount));
+    recOf.set(fillKey(bus, f.fuel_date, f.litres, f.amount), f);
   }
   const items = await school.read('Expense items');
   const noteOf = (x) => `${x.kind} · bill ${x.bill}`;
@@ -179,6 +181,9 @@ export async function planFuelImport({ service, school, statements, km = null, b
     const k = `${r.bus}|${r.bill}`;
     r.already = have.has(k) ? 'bill already in the app' : haveFill.has(fillKey(r.bus, r.date, r.litres, r.amount)) ? 'same bus, day, litres and amount already in the app' : r.bill && seen.has(k) ? 'same bill twice in the files' : '';
     if (r.bill) seen.add(k);
+    // already in the app without an odometer reading, and the km sheet has it: give the record its reading
+    const rec = have.has(k) ? recOf.get(k) : haveFill.has(fillKey(r.bus, r.date, r.litres, r.amount)) ? recOf.get(fillKey(r.bus, r.date, r.litres, r.amount)) : null;
+    if (r.already && r.already !== 'same bill twice in the files' && rec && r.odo && (rec.odometer_km === '' || rec.odometer_km == null)) r.update = { fuel_id: rec.fuel_id, record: rec };
   }
   const seenX = new Set();
   for (const x of extras) {
@@ -200,6 +205,7 @@ export async function planFuelImport({ service, school, statements, km = null, b
     summary: {
       fuel_new: fresh.length, fuel_already: fuel.length - fresh.length, amount_new: r2(fresh.reduce((s, r) => s + r.amount, 0)),
       extras_new: extras.filter((x) => !x.already).length, extras_already: extras.filter((x) => x.already).length,
+      odometer_updates: fuel.filter((r) => r.update).length,
       odometer_found: fresh.filter((r) => r.odo).length, odometer_unusable: fresh.filter((r) => r.km_found && !r.odo).length, km_sheet: Boolean(km),
       skipped: skipped.length,
       per_bus: Object.values(perBus).sort((a, b) => a.bus_no.localeCompare(b.bus_no)).map((p) => ({ ...p, litres: r2(p.litres), amount: r2(p.amount), fuels: [...p.fuels] })),
@@ -210,16 +216,22 @@ export async function planFuelImport({ service, school, statements, km = null, b
 // ---- save what a plan says is new
 export async function applyFuelImport({ service, plan }) {
   let added = 0;
+  let updated = 0;
   const failed = [];
   for (const r of plan.fuel.filter((x) => !x.already)) {
     try { await service.addFuel(r.bus, { record_type: 'Refuelling', fuel_type: r.fuel_type, fuel_date: r.date, litres: r.litres, amount: r.amount, bill_no: r.bill, ...(r.odo ? { odometer_km: r.odo, full_tank: true } : {}) }); added++; }
     catch (e) { failed.push(`${r.file} row ${r.row} (bill ${r.bill}): ${e.message}`); }
   }
+  for (const r of plan.fuel.filter((x) => x.update)) { // a bill already in the app: only its odometer reading and full tank are added
+    const o = r.update.record;
+    try { await service.updateFuel(r.update.fuel_id, { record_type: o.record_type, fuel_type: o.fuel_type, fuel_date: o.fuel_date, litres: o.litres, amount: o.amount, bill_no: o.bill_no, station: o.station, odometer_km: r.odo, full_tank: true }); updated++; }
+    catch (e) { failed.push(`${r.file} row ${r.row} (bill ${r.bill}): odometer not added: ${e.message}`); }
+  }
   for (const x of plan.extras.filter((e) => !e.already)) {
     try { await service.saveExpense({ bus_no: x.bus, report_date: x.date, category: x.kind, amount: x.amount, note: x.note }); added++; }
     catch (e) { failed.push(`${x.file} row ${x.row} (${x.kind}): ${e.message}`); }
   }
-  return { added, failed };
+  return { added, updated, failed };
 }
 
 // the lines that were not loaded, as CSV text for the office to take to the staff
