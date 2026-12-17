@@ -64,7 +64,7 @@ const LISTS_FRESH_MS = 60 * 1000;
 // What a vehicle is called on screen: "Bus 04" for a bus; a car, auto or van that runs no school trips goes by its model.
 function busName(no) {
   const b = (listsCache?.buses || []).find((x) => x.bus_no === String(no));
-  if (no === 'Outbus') return 'Outbus'; // students who come by other transport: not a bus
+  if (no === 'Outbus' || no === 'Hostel') return no; // students who come by other transport, or stay in the hostel: not a bus
   return b && b.school_trips === false && b.model ? b.model : `Bus ${no}`;
 }
 
@@ -1124,20 +1124,21 @@ async function viewStudentReport() {
   const t = r.totals;
   const n = (v) => Number(v).toLocaleString('en-IN');
   main.innerHTML = `
-    ${reportTabs('studentreport')}<div class="topbar"><div><h1>Students report</h1><p class="sub">Each village: its students, how many come in a school bus, how many by outbus (other public or private transport), and how many are not placed yet · choose the bus or Outbus on the <a href="#attendance">Attendance page</a></p></div></div>
+    ${reportTabs('studentreport')}<div class="topbar"><div><h1>Students report</h1><p class="sub">Each village: its students, how many come in a school bus, how many by outbus (other public or private transport), how many stay in the hostel, and how many are not placed yet · choose the bus or Outbus on the <a href="#attendance">Attendance page</a></p></div></div>
     <div class="strip">
       <div><div class="n">${n(t.total)}</div><div class="d">Students</div></div>
       <div><div class="n">${n(t.villages)}</div><div class="d">Villages</div></div>
       <div><div class="n">${n(t.bus)}</div><div class="d">In a school bus</div></div>
       <div><div class="n">${n(t.outbus)}</div><div class="d">By outbus</div></div>
+      <div><div class="n">${n(t.hostel)}</div><div class="d">In the hostel</div></div>
       ${t.late_evening ? `<div><div class="n">${n(t.late_evening)}</div><div class="d">On the late evening trip</div></div>` : ''}
       <div><div class="n">${n(t.pending)}</div><div class="d">Not placed yet</div></div>
     </div>
     <div class="panel report-panel">
       <div class="panel-h"><h2>By village</h2><input type="search" id="sr-search" placeholder="Search villages…" aria-label="Search villages"></div>
-      <div class="tbl-wrap"><table><thead><tr><th>Village</th><th class="num">Students</th><th class="num">School bus</th><th class="num">Outbus</th><th class="num">Not placed yet</th></tr></thead>
-      <tbody>${r.villages.map((v) => `<tr data-text="${esc(v.village.toLowerCase())}"><td><b>${esc(v.village || 'No village')}</b></td><td class="num mono">${n(v.total)}</td><td class="num mono">${n(v.bus)}</td><td class="num mono">${n(v.outbus)}</td><td class="num mono">${v.pending ? `<span class="pill warn"><i></i>${n(v.pending)}</span>` : '0'}</td></tr>`).join('') || '<tr><td colspan="5" class="hint">No students yet.</td></tr>'}</tbody>
-      <tfoot><tr><th>Total</th><th class="num mono">${n(t.total)}</th><th class="num mono">${n(t.bus)}</th><th class="num mono">${n(t.outbus)}</th><th class="num mono">${n(t.pending)}</th></tr></tfoot></table></div>
+      <div class="tbl-wrap"><table><thead><tr><th>Village</th><th class="num">Students</th><th class="num">School bus</th><th class="num">Outbus</th><th class="num">Hostel</th><th class="num">Not placed yet</th></tr></thead>
+      <tbody>${r.villages.map((v) => `<tr data-text="${esc(v.village.toLowerCase())}"><td><b>${esc(v.village || 'No village')}</b></td><td class="num mono">${n(v.total)}</td><td class="num mono">${n(v.bus)}</td><td class="num mono">${n(v.outbus)}</td><td class="num mono">${n(v.hostel)}</td><td class="num mono">${v.pending ? `<span class="pill warn"><i></i>${n(v.pending)}</span>` : '0'}</td></tr>`).join('') || '<tr><td colspan="6" class="hint">No students yet.</td></tr>'}</tbody>
+      <tfoot><tr><th>Total</th><th class="num mono">${n(t.total)}</th><th class="num mono">${n(t.bus)}</th><th class="num mono">${n(t.outbus)}</th><th class="num mono">${n(t.hostel)}</th><th class="num mono">${n(t.pending)}</th></tr></tfoot></table></div>
     </div>`;
   $('#sr-search').addEventListener('input', (e) => {
     const q = e.target.value.trim().toLowerCase();
@@ -2632,10 +2633,10 @@ async function viewAttendance(busArg = '') {
   const canMark = canEdit || userRole === 'staff_in_charge'; // ticks who was present
   const buses = data.buses;
   if (!buses.length) { main.innerHTML = `<div class="topbar"><h1>Attendance</h1></div><div class="panel empty"><b>No bus to show</b><span>${userRole === 'driver' ? 'Ask management to link your account to your bus on the Users page.' : 'Add a bus and its timetable first.'}</span></div>`; return; }
-  const isOut = busArg === 'Outbus' && userRole !== 'driver'; // students who come by other transport: a list only, nobody rides a school bus to be ticked
-  const bus = isOut ? 'Outbus' : buses.some((b) => b.bus_no === busArg) ? busArg : buses[0].bus_no;
-  const cur = isOut ? { bus_no: 'Outbus', stops: [] } : buses.find((b) => b.bus_no === bus);
-  const label = isOut ? 'Outbus' : busName(bus);
+  const isOut = (busArg === 'Outbus' || busArg === 'Hostel') && userRole !== 'driver'; // students who come by other transport or stay in the hostel: a list only, nobody rides a school bus to be ticked
+  const bus = isOut ? busArg : buses.some((b) => b.bus_no === busArg) ? busArg : buses[0].bus_no;
+  const cur = isOut ? { bus_no: busArg, stops: [] } : buses.find((b) => b.bus_no === bus);
+  const label = isOut ? busArg : busName(bus);
   const todayStr = new Date().toLocaleDateString('en-CA');
   if (!attState.date) attState.date = todayStr;
   if (!attState.session) attState.session = new Date().getHours() < 12 ? 'Morning' : 'Evening'; // the trip that is likely running now
@@ -2686,9 +2687,9 @@ async function viewAttendance(busArg = '') {
   const tripName = { Morning: 'Morning trip (to school)', Evening: 'Evening trip (home)', 'Late evening': `Late evening trip${cur.late_time ? ` (${clock12(cur.late_time)})` : ''}` };
 
   main.innerHTML = `
-    <div class="topbar"><div><h1>Attendance</h1><p class="sub">${userRole === 'driver' ? 'The students on your bus, by stop' : isOut ? 'Students who come by other public or private transport instead of a school bus, by village' : canMark ? 'Tick the students who were on the bus for a trip, then save · the students not on a bus yet are at the bottom' : 'The students on each bus, by stop'}</p></div>
+    <div class="topbar"><div><h1>Attendance</h1><p class="sub">${userRole === 'driver' ? 'The students on your bus, by stop' : isOut ? (busArg === 'Hostel' ? 'Students who stay in the school hostel and ride no bus, by village' : 'Students who come by other public or private transport instead of a school bus, by village') : canMark ? 'Tick the students who were on the bus for a trip, then save · the students not on a bus yet are at the bottom' : 'The students on each bus, by stop'}</p></div>
       ${canEdit ? '<button class="btn" type="button" id="st-add">+ Add a student</button>' : ''}</div>
-    <div class="panel tt-head"><div class="fgroup"><label for="att-bus">Bus</label>${userRole === 'driver' ? `<b>${esc(busName(bus))}</b>` : `<select id="att-bus">${buses.map((b) => `<option value="${esc(b.bus_no)}" ${b.bus_no === bus ? 'selected' : ''}>${esc(busName(b.bus_no))} · ${b.count} student${b.count === 1 ? '' : 's'}</option>`).join('')}<option value="Outbus" ${isOut ? 'selected' : ''}>Outbus · ${data.outbus} student${data.outbus === 1 ? '' : 's'}</option></select>`}</div>
+    <div class="panel tt-head"><div class="fgroup"><label for="att-bus">Bus</label>${userRole === 'driver' ? `<b>${esc(busName(bus))}</b>` : `<select id="att-bus">${buses.map((b) => `<option value="${esc(b.bus_no)}" ${b.bus_no === bus ? 'selected' : ''}>${esc(busName(b.bus_no))} · ${b.count} student${b.count === 1 ? '' : 's'}</option>`).join('')}<option value="Outbus" ${isOut && busArg === 'Outbus' ? 'selected' : ''}>Outbus · ${data.outbus} student${data.outbus === 1 ? '' : 's'}</option><option value="Hostel" ${isOut && busArg === 'Hostel' ? 'selected' : ''}>Hostel · ${data.hostel || 0} student${data.hostel === 1 ? '' : 's'}</option></select>`}</div>
       ${canMark && !isOut ? `<div class="fgroup"><label for="att-date">Date</label><input type="date" id="att-date" max="${todayStr}" value="${esc(attState.date)}"></div>
       <div class="fgroup"><label for="att-session">Trip</label><select id="att-session">${['Morning', 'Evening', ...(cur.has_late_trip ? ['Late evening'] : [])].map((t) => `<option value="${t}" ${t === attState.session ? 'selected' : ''}>${tripName[t]}</option>`).join('')}</select></div>` : ''}
       <input type="search" id="att-search" placeholder="Search students…" aria-label="Search students"></div>
@@ -2700,7 +2701,7 @@ async function viewAttendance(busArg = '') {
     ${canMark && !isOut && attState.session === 'Evening' && lateAway ? `<p class="hint">${lateAway} student${lateAway === 1 ? '' : 's'} of ${esc(label)} go${lateAway === 1 ? 'es' : ''} on the late evening trip instead, so they are not in this list.</p>` : ''}
     <div id="bus-changes-slot"></div>
     ${canMark && !isOut && mine.length ? `<div class="att-bar"><button type="button" class="btn ghost" id="att-all">Mark all present</button> <button type="button" class="btn ghost" id="att-none">Clear</button> <button type="button" class="btn" id="att-save">Save attendance</button> <span class="hint" id="att-dirty"></span></div>` : ''}
-    ${isOut ? (outRows.length ? `<div class="panel report-panel"><div class="tbl-wrap"><table>${head(false)}<tbody>${outRows.join('')}</tbody></table></div></div>` : '<div class="panel report-panel"><p class="hint" style="padding:14px">No student is on Outbus yet. Choose Outbus when you edit a student, or for a whole village under Not on a bus yet.</p></div>') : cur.stops.length || noStop.length ? `<div class="panel report-panel att-group"><div class="tbl-wrap"><table>${head(true)}<tbody>${cur.stops.map((s) => stopRows(s, byStop.get(s))).join('')}${noStop.length ? stopRows('No stop chosen yet', noStop, 'att-nostop') : ''}</tbody></table></div></div>` : '<div class="panel report-panel"><p class="hint" style="padding:14px">This bus has no stops yet. Add its stops on the Timetable page.</p></div>'}
+    ${isOut ? (outRows.length ? `<div class="panel report-panel"><div class="tbl-wrap"><table>${head(false)}<tbody>${outRows.join('')}</tbody></table></div></div>` : '<div class="panel report-panel"><p class="hint" style="padding:14px">No student is on ${busArg} yet. Choose ${busArg} when you edit a student, or for a whole village under Not on a bus yet.</p></div>') : cur.stops.length || noStop.length ? `<div class="panel report-panel att-group"><div class="tbl-wrap"><table>${head(true)}<tbody>${cur.stops.map((s) => stopRows(s, byStop.get(s))).join('')}${noStop.length ? stopRows('No stop chosen yet', noStop, 'att-nostop') : ''}</tbody></table></div></div>` : '<div class="panel report-panel"><p class="hint" style="padding:14px">This bus has no stops yet. Add its stops on the Timetable page.</p></div>'}
     ${canEdit && waiting.length ? `<div class="panel report-panel" id="att-waiting"><div class="panel-h"><h2>Not on a bus yet · ${waiting.length}</h2><span class="hint">Put a whole village on a bus at once, or open a student to choose the bus and stop</span></div>
       <div class="tbl-wrap"><table>${head(false)}<tbody>${villageRows.join('')}</tbody></table></div></div>` : ''}`;
 
@@ -2748,7 +2749,7 @@ async function viewAttendance(busArg = '') {
 
 // The bus and stop choice used by both dialogs: choosing a bus fills the stop list with that bus's stops.
 function busStopFields(data, busNo, stop, prefix) {
-  return `<div class="field"><label for="${prefix}-bus">Bus</label><select id="${prefix}-bus"><option value="">Not on a bus yet</option>${data.buses.map((b) => `<option value="${esc(b.bus_no)}" ${b.bus_no === busNo ? 'selected' : ''}>${esc(busName(b.bus_no))}</option>`).join('')}<option value="Outbus" ${busNo === 'Outbus' ? 'selected' : ''}>Outbus (other transport)</option></select></div>
+  return `<div class="field"><label for="${prefix}-bus">Bus</label><select id="${prefix}-bus"><option value="">Not on a bus yet</option>${data.buses.map((b) => `<option value="${esc(b.bus_no)}" ${b.bus_no === busNo ? 'selected' : ''}>${esc(busName(b.bus_no))}</option>`).join('')}<option value="Outbus" ${busNo === 'Outbus' ? 'selected' : ''}>Outbus (other transport)</option><option value="Hostel" ${busNo === 'Hostel' ? 'selected' : ''}>Hostel (stays in the hostel)</option></select></div>
     <div class="field"><label for="${prefix}-stop">Stop</label><select id="${prefix}-stop"></select></div>`;
 }
 function wireBusStop(dlg, data, prefix, stop) {
@@ -2806,7 +2807,7 @@ async function wireBusChanges(slot, data, again) {
 function busChangeDialog(c, data, again) {
   const dlg = document.createElement('dialog');
   dlg.className = 'dlg';
-  const onBus = data.students.filter((s) => s.bus_no && s.bus_no !== 'Outbus');
+  const onBus = data.students.filter((s) => s.bus_no && s.bus_no !== 'Outbus' && s.bus_no !== 'Hostel');
   const today = new Date().toLocaleDateString('en-CA');
   dlg.innerHTML = `<form id="bc-form" novalidate><h2>${c ? 'Edit the bus change' : 'Add a bus change'}</h2>
     <div class="error" id="bc-error" hidden></div>

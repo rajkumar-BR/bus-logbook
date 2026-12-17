@@ -25,7 +25,7 @@ export const changeOn = (changes, studentId, date) => (changes || []).filter((c)
 
 // Where a student is on a date and trip: { bus_no, stop, tag } or null when they are on no bus for it.
 export function placementOn(student, changes, date, session, classes) {
-  if (!student.bus_no || student.bus_no === 'Outbus') return null;
+  if (!student.bus_no || student.bus_no === 'Outbus' || student.bus_no === 'Hostel') return null;
   const change = changeOn(changes, student.student_id, date);
   if (change) return session === LATE ? null : { bus_no: change.to_bus_no, stop: change.to_stop || '', tag: 'change' }; // on the other bus's usual trips; the late evening trip is not theirs then
   const late = hasLateEvening(student, classes);

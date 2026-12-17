@@ -1808,6 +1808,8 @@ export function createService(storage, { readBill = null, today = localToday, us
   // ---------- Students: who rides which bus (the roster the attendance page shows). A student with no bus yet is "not on a bus".
   // "Outbus" is a choice of its own for students who come by other public or private transport: it is kept in the bus_no column but is no bus.
   const OUTBUS = 'Outbus';
+  const HOSTEL = 'Hostel'; // like Outbus: kept in the bus_no column, but the student stays in the school hostel and rides no bus
+  const noBus = (v) => v === OUTBUS || v === HOSTEL;
   const SETTING_DEFAULTS = Object.fromEntries(DEFAULT_SETTINGS);
   const settingsOf = (rows) => ({ ...SETTING_DEFAULTS, ...L.settingsMap(rows || []) });
 
@@ -1842,6 +1844,7 @@ export function createService(storage, { readBill = null, today = localToday, us
       late_classes: lateClassesOf(settingsOf(settingRows)),
       unassigned: busNo ? 0 : all.filter((s) => !s.bus_no).length,
       outbus: busNo ? 0 : all.filter((s) => s.bus_no === OUTBUS).length,
+      hostel: busNo ? 0 : all.filter((s) => s.bus_no === HOSTEL).length,
     };
   }
 
@@ -1851,6 +1854,7 @@ export function createService(storage, { readBill = null, today = localToday, us
     const bus_no = text(busIn, 10);
     const stop = text(stopIn, 80);
     if (bus_no.toLowerCase() === OUTBUS.toLowerCase()) return { bus_no: OUTBUS, stop: '' }; // no stop: they do not use a school bus
+    if (bus_no.toLowerCase() === HOSTEL.toLowerCase()) return { bus_no: HOSTEL, stop: '' };
     if (!bus_no) { if (stop) throw new UserError('Choose a bus before choosing a stop.'); return { bus_no: '', stop: '' }; }
     const bus = tx.read('Buses').find((b) => b.bus_no === bus_no && b.active !== false);
     if (!bus) throw new UserError(`Bus ${bus_no} is not active or does not exist.`);
@@ -2001,9 +2005,9 @@ export function createService(storage, { readBill = null, today = localToday, us
     const student_id = String(cur ? cur.student_id : input.student_id || '').trim();
     const student = liveStudents(tx.read('Students')).find((x) => x.student_id === student_id);
     if (!student) throw new UserError('Choose a student.');
-    if (!student.bus_no || student.bus_no === OUTBUS) throw new UserError(`${student.name} is not on a school bus, so there is no bus to change.`);
+    if (!student.bus_no || noBus(student.bus_no)) throw new UserError(`${student.name} is not on a school bus, so there is no bus to change.`);
     const place = placement(tx, get('to_bus_no'), get('to_stop'));
-    if (!place.bus_no || place.bus_no === OUTBUS) throw new UserError('Choose the bus the student will come by.');
+    if (!place.bus_no || noBus(place.bus_no)) throw new UserError('Choose the bus the student will come by.');
     if (place.bus_no === student.bus_no) throw new UserError(`${student.name} is already on Bus ${place.bus_no}. Choose a different bus.`);
     const from_date = String(get('from_date') ?? '').trim();
     const to_date = String(get('to_date') ?? '').trim();
@@ -2091,20 +2095,20 @@ export function createService(storage, { readBill = null, today = localToday, us
     const groups = new Map();
     for (const s of rows) {
       const k = key(s.village);
-      const g = groups.get(k) || { names: new Map(), total: 0, bus: 0, outbus: 0, pending: 0, late: 0 };
+      const g = groups.get(k) || { names: new Map(), total: 0, bus: 0, outbus: 0, hostel: 0, pending: 0, late: 0 };
       const name = text(s.village, 60);
       if (name) g.names.set(name, (g.names.get(name) || 0) + 1);
       g.total++;
-      if (s.bus_no === OUTBUS) g.outbus++; else if (s.bus_no) g.bus++; else g.pending++;
+      if (s.bus_no === OUTBUS) g.outbus++; else if (s.bus_no === HOSTEL) g.hostel++; else if (s.bus_no) g.bus++; else g.pending++;
       if (hasLateEvening(s, lateClasses)) g.late++; // on the late evening trip in the evening (they still ride the usual bus in the morning)
       groups.set(k, g);
     }
     const villages = [...groups.values()].map((g) => ({
       village: [...g.names].sort((a, z) => z[1] - a[1] || a[0].localeCompare(z[0]))[0]?.[0] || '',
-      total: g.total, bus: g.bus, outbus: g.outbus, pending: g.pending, late_evening: g.late,
+      total: g.total, bus: g.bus, outbus: g.outbus, hostel: g.hostel, pending: g.pending, late_evening: g.late,
     })).sort((a, z) => (a.village === '') - (z.village === '') || z.total - a.total || a.village.localeCompare(z.village));
     const sum = (f) => villages.reduce((n, v) => n + v[f], 0);
-    return { villages, totals: { villages: villages.filter((v) => v.village).length, total: sum('total'), bus: sum('bus'), outbus: sum('outbus'), pending: sum('pending'), late_evening: sum('late_evening') } };
+    return { villages, totals: { villages: villages.filter((v) => v.village).length, total: sum('total'), bus: sum('bus'), outbus: sum('outbus'), hostel: sum('hostel'), pending: sum('pending'), late_evening: sum('late_evening') } };
   }
 
   // Puts every student who is not yet on a bus and whose village is `village` on one bus and stop: the office does a village at a time.

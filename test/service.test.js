@@ -1432,8 +1432,14 @@ test('students: Outbus is a choice of its own (no school bus, no stop), and the 
   assert.deepEqual([moved.assigned, moved.bus_no], [1, 'Outbus']);
   const r = await service.getStudentReport();
   assert.deepEqual(r.villages.map((v) => [v.village, v.total, v.bus, v.outbus, v.pending]), [['Kurur', 3, 1, 2, 0], ['Puthur', 1, 0, 1, 0], ['', 1, 0, 0, 1]]);
-  assert.deepEqual(r.totals, { villages: 2, total: 5, bus: 1, outbus: 3, pending: 1, late_evening: 0 });
+  assert.deepEqual(r.totals, { villages: 2, total: 5, bus: 1, outbus: 3, hostel: 0, pending: 1, late_evening: 0 });
   assert.equal((await service.getStudents('01')).students.length, 1); // a bus's own list has no Outbus students
+  // Hostel is another choice that is no bus: no stop, counted on its own, not "not on a bus yet"
+  const kid = (await service.getStudents()).students.find((x) => x.admission_no === 'A2');
+  assert.deepEqual([(await service.updateStudent(kid.student_id, { bus_no: 'hostel', stop: 'Kurur' })).bus_no, (await service.updateStudent(kid.student_id, {})).stop], ['Hostel', '']);
+  const after = await service.getStudents();
+  assert.deepEqual([after.hostel, after.unassigned], [1, 1]);
+  assert.deepEqual([(await service.getStudentReport()).totals.hostel, (await service.getStudentReport()).totals.outbus], [1, 2]);
 });
 
 test('an insurance discount comes off the amount saved, and only insurance takes one', async () => {

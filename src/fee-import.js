@@ -91,7 +91,7 @@ export async function planFeeImport({ school, files, today }) {
       if (p.date > today) { skip('the receipt date is in the future'); continue; }
       const s = byAdm.get(p.adm.toUpperCase());
       if (!s) { skip('the admission number is not in the app'); continue; }
-      if (!s.bus_no || s.bus_no === 'Outbus') { skip(`${s.name} is not on a bus yet: put the student on a bus (Attendance page), then load again`); continue; }
+      if (!s.bus_no || s.bus_no === 'Outbus' || s.bus_no === 'Hostel') { skip(`${s.name} is not on a bus yet: put the student on a bus (Attendance page), then load again`); continue; }
       const k = key(p.receipt, p.adm, p.term, p.amount, p.date);
       const item = { ...p, bus: s.bus_no, student: s.name };
       if (have.has(k)) { out.already.push({ ...item, why: 'already in the app (same receipt, student, term and amount)' }); continue; }
