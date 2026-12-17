@@ -164,13 +164,30 @@ export async function planFuelImport({ service, school, statements, km = null, b
     perFile.push({ name: st.name, lines: lines.length, to_load: loaded, not_loaded: notLoaded, sheet_total: sheetTotal });
   }
 
-  // what is already in the app: the same bill number on the same bus
+  // what is already in the app: the same bill number on the same bus, or the same bus, day, litres and amount (a bill typed in by hand)
   const have = new Set();
-  for (const bus of new Set(fuel.map((r) => r.bus))) for (const f of (await service.getFuel(bus)).records || []) if (f.bill_no) have.add(`${bus}|${f.bill_no}`);
+  const haveFill = new Set();
+  const fillKey = (bus, date, litres, amount) => `${bus}|${date}|${Number(litres)}|${Number(amount)}`;
+  for (const bus of new Set(fuel.map((r) => r.bus))) for (const f of (await service.getFuel(bus)).records || []) {
+    if (f.bill_no) have.add(`${bus}|${f.bill_no}`);
+    haveFill.add(fillKey(bus, f.fuel_date, f.litres, f.amount));
+  }
   const items = await school.read('Expense items');
   const noteOf = (x) => `${x.kind} · bill ${x.bill}`;
-  for (const r of fuel) r.already = have.has(`${r.bus}|${r.bill}`);
-  for (const x of extras) { x.note = noteOf(x); x.already = items.some((i) => i.bus_no === x.bus && i.category === x.kind && i.record_status !== 'Removed' && i.note === x.note); }
+  const seen = new Set(); // the same bill twice in the files given
+  for (const r of fuel) {
+    const k = `${r.bus}|${r.bill}`;
+    r.already = have.has(k) ? 'bill already in the app' : haveFill.has(fillKey(r.bus, r.date, r.litres, r.amount)) ? 'same bus, day, litres and amount already in the app' : r.bill && seen.has(k) ? 'same bill twice in the files' : '';
+    if (r.bill) seen.add(k);
+  }
+  const seenX = new Set();
+  for (const x of extras) {
+    x.note = noteOf(x);
+    const live = items.filter((i) => i.bus_no === x.bus && i.category === x.kind && i.record_status !== 'Removed');
+    const k = `${x.bus}|${x.kind}|${x.bill}|${x.amount}`;
+    x.already = live.some((i) => i.note === x.note) ? 'bill already in the app' : live.some((i) => i.report_date === x.date && Number(i.amount) === Number(x.amount)) ? 'same bus, day and amount already in the app' : seenX.has(k) ? 'same bill twice in the files' : '';
+    seenX.add(k);
+  }
 
   const fresh = fuel.filter((r) => !r.already);
   const perBus = {};
@@ -179,6 +196,7 @@ export async function planFuelImport({ service, school, statements, km = null, b
   return {
     statements: perFile,
     fuel, extras, guesses, skipped,
+    duplicates: [...fuel.filter((r) => r.already).map((r) => ({ ...r, what: r.fuel_type })), ...extras.filter((x) => x.already).map((x) => ({ ...x, what: x.kind }))],
     summary: {
       fuel_new: fresh.length, fuel_already: fuel.length - fresh.length, amount_new: r2(fresh.reduce((s, r) => s + r.amount, 0)),
       extras_new: extras.filter((x) => !x.already).length, extras_already: extras.filter((x) => x.already).length,

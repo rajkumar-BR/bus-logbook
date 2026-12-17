@@ -95,3 +95,16 @@ test('the km sheet gives the odometer reading and marks the fill as a full tank'
   const other = storage.tables['Fuel records'].find((f) => f.bill_no === '201');
   assert.deepEqual([other.odometer_km, other.full_tank], ['', false]);
 });
+
+test('duplicate check: a bill typed by hand, or the same bill twice in the files, is not loaded again', async () => {
+  const { storage, service } = setup();
+  await service.addFuel('04', { record_type: 'Refuelling', fuel_type: 'Diesel', fuel_date: '2026-07-02', litres: 50, amount: 5017.5, bill_no: '' }); // typed in by hand
+  const file = await statement([
+    ['2026-07-02', 'Cr.Bill:300, TN646655, Diesel, Rate:100.35x50.00 lt/nos', 5017.5], // same day, litres and amount as the hand entry
+    ['2026-07-05', 'Cr.Bill:301, TN646655, Diesel, Rate:100.35x40.00 lt/nos', 4014],
+    ['2026-07-05', 'Cr.Bill:301, TN646655, Diesel, Rate:100.35x40.00 lt/nos', 4014], // the same bill again
+  ]);
+  const plan = await planFuelImport({ service, school: storage, statements: [{ name: 'JULY.xlsx', source: file }] });
+  assert.deepEqual([plan.summary.fuel_new, plan.summary.fuel_already], [1, 2]);
+  assert.deepEqual(plan.duplicates.map((d) => d.bill).sort(), ['300', '301']);
+});
