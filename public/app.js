@@ -1600,14 +1600,15 @@ async function renderFuelTab(busNo, slot) {
     </div>
     <div class="panel report-panel">
       <div class="panel-h"><h2>Fuel records · ${esc(busName(busNo))}</h2><span class="hint">Mileage = km since the previous odometer reading ÷ litres put in since then · exact between two full tanks, ≈ an estimate otherwise</span></div>
-      <div class="tbl-wrap"><table><thead><tr><th>Date</th><th>Type</th><th>Litres</th><th>Odometer</th><th>₹ / L</th><th>Amount</th><th>Station / bill</th><th>Mileage</th><th class="mgr-only">Actions</th></tr></thead>
+      <div class="tbl-wrap"><table><thead><tr><th>Date</th><th>Type</th><th>Litres</th><th>Odometer</th><th>Full tank</th><th>₹ / L</th><th>Amount</th><th>Station / bill</th><th>Mileage</th><th class="mgr-only">Actions</th></tr></thead>
       <tbody>${data.records.map((r) => `<tr>
-        <td>${fullDate(r.fuel_date)}</td><td>${esc(r.record_type)}<div class="hint">${esc(r.fuel_type)}</div>${r.full_tank ? '<div class="hint">Full tank</div>' : ''}</td><td class="mono">${r.litres}</td><td class="mono">${r.odometer_km === '' ? '—' : Number(r.odometer_km).toLocaleString('en-IN')}</td>
+        <td>${fullDate(r.fuel_date)}</td><td>${esc(r.record_type)}<div class="hint">${esc(r.fuel_type)}</div></td><td class="mono">${r.litres}</td><td class="mono">${r.odometer_km === '' ? `—${r.record_type === 'Refuelling' ? ' <button type="button" class="btn ghost mgr-only" data-fedit="${esc(r.fuel_id)}" data-odo="1" title="Add the odometer reading">Add</button>' : ''}` : Number(r.odometer_km).toLocaleString('en-IN')}</td>
+        <td>${r.full_tank ? '<b>Yes</b>' : '—'}</td>
         <td class="mono">${r.price_per_litre === '' ? '—' : r.price_per_litre}</td><td class="mono">${r.amount === '' ? '—' : inr(r.amount)}${r.record_type === 'Interval' ? '<div class="hint">not an expense</div>' : ''}${Object.entries(r.extras || {}).map(([k, v]) => `<div class="hint">+ ${esc(k)} ${inr(v)}</div>`).join('')}</td>
         <td>${esc(r.station || '—')}${r.bill_no ? `<div class="hint">Bill ${esc(r.bill_no)}</div>` : ''}</td>
         <td class="mono">${r.mileage ? `<b>${r.mileage} km/L</b><div class="hint">${Number(r.interval_km).toLocaleString('en-IN')} km on ${r.interval_litres} L</div>` : r.est_mileage ? `≈ ${r.est_mileage} km/L<div class="hint">estimate: ${Number(r.est_km).toLocaleString('en-IN')} km on ${r.est_litres} L, tank not full</div>` : '—'}</td>
         <td class="tt-acts mgr-only"><button type="button" class="icon-btn" data-fedit="${esc(r.fuel_id)}" aria-label="Edit this fuel record" title="Edit">${ICON_EDIT}</button><button type="button" class="icon-btn danger" data-fdel="${esc(r.fuel_id)}" aria-label="Delete this fuel record" title="Delete">${ICON_TRASH}</button></td>
-      </tr>`).join('') || '<tr><td colspan="9" class="hint">No fuel records yet.</td></tr>'}</tbody></table></div>
+      </tr>`).join('') || '<tr><td colspan="10" class="hint">No fuel records yet.</td></tr>'}</tbody></table></div>
     </div>
 `;
 
@@ -1683,7 +1684,7 @@ async function renderFuelTab(busNo, slot) {
     q('fu-full').checked = r.full_tank;
     q('fu-date').value = r.fuel_date;
     q('fu-litres').value = r.litres;
-    q('fu-odo').value = r.odometer_km === '' ? 0 : r.odometer_km;
+    q('fu-odo').value = r.odometer_km === '' ? '' : r.odometer_km;
     q('fu-bill').value = r.bill_no;
     q('fu-amount').value = r.amount;
     q('fu-station').value = r.station;
@@ -1692,6 +1693,7 @@ async function renderFuelTab(busNo, slot) {
     q('fu-cancel').hidden = false;
     syncType();
     form.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    if (b.dataset.odo) q('fu-odo').focus({ preventScroll: true }); // "Add" beside a blank odometer: straight to the field
   }));
   $$('[data-fdel]', slot).forEach((b) => b.addEventListener('click', async () => {
     const r = data.records.find((x) => x.fuel_id === b.dataset.fdel);
