@@ -881,8 +881,7 @@ async function viewFuelBetween(fromPart, toPart, busPart) {
       <tr>${row('Whole period', t, null, true)}</tr></tbody></table></div>
     </div>
     <div class="panel report-panel">
-      <div class="panel-h"><h2 id="frb-chart-title">Mileage and fuel cost</h2>
-        <div class="fgroup"><label for="frb-bus-chart" class="sr-only">Bus</label><select id="frb-bus-chart" aria-label="Bus for the chart">${lists.buses.map((b) => `<option value="${esc(b.bus_no)}">${esc(b.label)}</option>`).join('')}</select></div></div>
+      <div class="panel-h"><h2 id="frb-chart-title">Mileage and fuel cost</h2></div>
       <div id="frb-chart"></div>
     </div>
     ${selectedBus ? '' : `<div class="panel report-panel">
@@ -897,13 +896,13 @@ async function viewFuelBetween(fromPart, toPart, busPart) {
 
   // line chart under the table: for one bus, mileage (left scale) and fuel cost (right scale) in the same graph, month by month
   const niceTop = (max) => { const step = 10 ** Math.floor(Math.log10(max / 4 || 1)) * ([1, 2, 5, 10].find((m) => max / (m * 10 ** Math.floor(Math.log10(max / 4 || 1))) <= 5) || 10); return { step, top: Math.ceil(max / step) * step || step }; };
-  const drawLines = (busNo) => {
-    const at = (i) => (busNo ? reports[i + 1].buses.find((x) => x.bus_no === busNo) : null);
+  const drawLines = (busNo) => { // the bus chosen at the top of the page; with All buses, the whole fleet together
+    const at = (i) => (busNo ? reports[i + 1].buses.find((x) => x.bus_no === busNo) : reports[i + 1].totals);
     const num = (v) => (v === '' || v == null || !Number(v) ? null : Number(v));
     const mile = range.months.map((_, i) => num(at(i)?.mileage));
     const cost = range.months.map((_, i) => num(at(i)?.amount));
-    $('#frb-chart-title').textContent = `${busName(busNo)} · mileage and fuel cost · ${monthLabel(range.from)} to ${monthLabel(range.to)}`;
-    if (!mile.some((v) => v !== null) && !cost.some((v) => v !== null)) { $('#frb-chart').innerHTML = '<p class="hint" style="padding:14px">No fuel bills or mileage readings for this bus in these months.</p>'; return; }
+    $('#frb-chart-title').textContent = `${busNo ? busName(busNo) : 'All buses'} · mileage and fuel cost · ${monthLabel(range.from)} to ${monthLabel(range.to)}`;
+    if (!mile.some((v) => v !== null) && !cost.some((v) => v !== null)) { $('#frb-chart').innerHTML = '<p class="hint" style="padding:14px">No fuel bills or mileage readings in these months.</p>'; return; }
     const W = 720; const H = 300; const L = 56; const R = 72; const T = 14; const B = 34;
     const x = (i) => L + (range.months.length === 1 ? (W - L - R) / 2 : (i * (W - L - R)) / (range.months.length - 1));
     const m = niceTop(Math.max(1, ...mile.filter((v) => v !== null)));
@@ -920,13 +919,10 @@ async function viewFuelBetween(fromPart, toPart, busPart) {
       const dots = vals.map((v, i) => (v === null ? '' : `<circle cx="${x(i).toFixed(1)}" cy="${ym(v, sc.top).toFixed(1)}" r="4" fill="${color}"><title>${esc(name)} · ${esc(monthLabel(range.months[i]))}: ${show(v)}</title></circle>`)).join('');
       return `<path d="${d}" fill="none" stroke="${color}" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>${dots}`;
     };
-    $('#frb-chart').innerHTML = `<div class="chart-scroll"><svg viewBox="0 0 ${W} ${H}" class="barchart linechart" role="img" aria-label="Mileage and fuel cost of ${esc(busName(busNo))} by month">${grid}${labels}${line(mile, m, MC, 'Mileage', (v) => `${v} km/L`)}${line(cost, c, CC, 'Fuel cost', inr)}</svg></div>
+    $('#frb-chart').innerHTML = `<div class="chart-scroll"><svg viewBox="0 0 ${W} ${H}" class="barchart linechart" role="img" aria-label="Mileage and fuel cost of ${busNo ? esc(busName(busNo)) : 'all buses'} by month">${grid}${labels}${line(mile, m, MC, 'Mileage', (v) => `${v} km/L`)}${line(cost, c, CC, 'Fuel cost', inr)}</svg></div>
       <div class="legend" style="padding:0 14px 12px"><span style="display:inline-flex;align-items:center;gap:5px;margin-right:12px"><i style="background:${MC};height:4px"></i>Mileage, km per litre (left scale)</span><span style="display:inline-flex;align-items:center;gap:5px"><i style="background:${CC};height:4px"></i>Fuel cost, ₹ (right scale)</span></div>`;
   };
-  const firstBus = selectedBus || (lists.buses.find((b) => reports.some((r) => r.buses.some((x) => x.bus_no === b.bus_no && (x.amount || x.mileage !== ''))))?.bus_no) || lists.buses[0]?.bus_no || '';
-  $('#frb-bus-chart').value = firstBus;
-  drawLines(firstBus);
-  $('#frb-bus-chart').addEventListener('change', (e) => drawLines(e.target.value));
+  drawLines(selectedBus);
 }
 
 // ---------- Income / Expense report: income and expenses per bus for one month or one year
