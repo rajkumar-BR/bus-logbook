@@ -21,7 +21,7 @@ const BUS = '[^/]+';
 const STAFF_GET = [
   /^\/api\/(lists|account|buses|trip-plans|tyres|outpasses|users|students|attendance|bus-changes)$/, // staff see the list of users, the students, their attendance and the bus changes
   new RegExp(`^/api/buses/${BUS}$`),
-  new RegExp(`^/api/buses/${BUS}/(timetable|fuel|fees)$`),
+  new RegExp(`^/api/buses/${BUS}/(timetable|fuel|fees|gps-day)$`),
   /^\/api\/import\/template$/, // the import template
 ];
 const STAFF_POST = [
@@ -43,7 +43,7 @@ const ATTENDANCE = /^\/api\/attendance$/;
 const INCHARGE_PUT = /^\/api\/stops\/[^/]+\/location$/;
 const INCHARGE_STUDENT_POST = /^\/api\/students(\/assign)?$/; // add a student, or put a village on a bus: as Admin staff
 const DRIVER_GET = [/^\/api\/(lists|account|buses|trip-plans|students)$/]; // students: the server returns only the driver's own bus
-const DRIVER_BUS_GET = new RegExp(`^/api/buses/(${BUS})(/(timetable|fuel|run))?$`);
+const DRIVER_BUS_GET = new RegExp(`^/api/buses/(${BUS})(/(timetable|fuel|run|gps-day))?$`);
 // a driver starts a trip of their own bus and then reports to it; the server checks the trip is of their bus
 const DRIVER_POST = [/^\/api\/reports\/daily$/, /^\/api\/runs\/[^/]+\/(end|events|positions)$/];
 const DRIVER_BUS_POST = new RegExp(`^/api/buses/(${BUS})/(fuel|runs)$`);

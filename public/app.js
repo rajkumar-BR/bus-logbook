@@ -1188,7 +1188,7 @@ function busEntryPanels(lists, busNo) {
           <div class="field"><label for="${id}-actual-start">Actual start</label><input id="${id}-actual-start" type="time" required></div>
           <div class="field"><label for="${id}-scheduled-end">Scheduled end <span class="hint">(from Trip times)</span></label><input id="${id}-scheduled-end" type="time" required></div>
           <div class="field"><label for="${id}-actual-end">Actual end</label><input id="${id}-actual-end" type="time" required></div>
-        </div></fieldset>`; })).join('')}
+        </div><p class="hint gps-note" id="${id}-gps" hidden></p></fieldset>`; })).join('')}
         <div class="btns full"><button class="btn" type="submit" id="trip-save">Save daily report</button></div>
       </form>
     </div>`,
@@ -1285,8 +1285,40 @@ function wireBusEntryForms(lists) {
       }
     });
   };
-  $('#trip-bus').addEventListener('change', refreshPlans);
-  $('#trip-date').addEventListener('change', refreshPlans);
+  // The actual start and end come from the GPS when the trip was driven with the phone app. Only empty boxes are filled, and a time the
+  // person typed is never replaced; they can change what the GPS put there. Times from another date or bus are cleared first.
+  const fillFromGps = async () => {
+    const bus = $('#trip-bus').value;
+    const date = $('#trip-date').value;
+    document.querySelectorAll('#trip-form [data-from-gps]').forEach((input) => { input.value = ''; delete input.dataset.fromGps; });
+    document.querySelectorAll('#trip-form .gps-note').forEach((note) => { note.hidden = true; note.textContent = ''; });
+    if (!bus || !date) return;
+    let gps;
+    try { gps = await api(`/api/buses/${encodeURIComponent(bus)}/gps-day?date=${encodeURIComponent(date)}`); } catch { return; } // no GPS data is not an error here
+    if ($('#trip-bus').value !== bus || $('#trip-date').value !== date) return;
+    for (const leg of gps.legs) {
+      const id = `trip-${leg.trip_number}-${leg.session === 'Morning' ? 'm' : 'e'}`;
+      const start = $(`#${id}-actual-start`);
+      const end = $(`#${id}-actual-end`);
+      if (!start || !end || start.closest('fieldset').disabled) continue;
+      const used = [];
+      for (const [input, value, label] of [[start, leg.actual_start, 'started'], [end, leg.actual_end, 'ended']]) {
+        if (!value || input.value) continue;
+        input.value = value;
+        input.dataset.fromGps = '1';
+        input.addEventListener('input', () => { delete input.dataset.fromGps; }, { once: true });
+        used.push(`${label} ${value}`);
+      }
+      if (used.length) {
+        const note = $(`#${id}-gps`);
+        note.textContent = `Filled from the GPS: ${used.join(', ')}${leg.running ? ' (the trip is still running)' : ''}. You can change the times.`;
+        note.hidden = false;
+      }
+    }
+  };
+  const refreshAll = async () => { await refreshPlans(); await fillFromGps(); };
+  $('#trip-bus').addEventListener('change', refreshAll);
+  $('#trip-date').addEventListener('change', refreshAll);
   $('#trip-form').addEventListener('submit', async (event) => {
     event.preventDefault();
     const error = $('#trip-error');
@@ -1337,7 +1369,7 @@ function wireBusEntryForms(lists) {
       button.textContent = 'Save daily report';
     }
   });
-  refreshPlans();
+  refreshAll();
 }
 
 // ---------- Fuel expense tab on a bus's page: refuelling and interval records, mileage, and the diesel price list

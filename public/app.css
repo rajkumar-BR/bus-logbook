@@ -510,6 +510,9 @@ body:not(.is-manager):not(.is-staff):not(.is-incharge) .tt-loc{display:none!impo
 /* the sticky save bar of the Attendance page sits under the top bar with Log out */
 @media (min-width:901px){.att-bar{top:48px}}
 
+/* Record a bus day: the times filled from the GPS */
+.gps-note{margin:6px 0 2px;color:var(--ok)}
+
 /* the burger button of the phone menu (shown only on narrow screens, see the 900px rules) */
 .burger{all:unset;display:none;cursor:pointer;align-items:center;justify-content:center;width:42px;height:42px;border-radius:8px;flex:none;color:inherit}
 .burger:hover{background:rgba(255,255,255,.08)}

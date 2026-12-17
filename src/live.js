@@ -216,6 +216,34 @@ export function createLive(storage, { user = '', now = () => new Date(), today =
     return out;
   }
 
+  // What the GPS recorded for a bus on a date, as the times "Record a bus day" asks for: for each trip and leg (morning, evening) when it
+  // started and when it ended, as HH:MM. The form is filled from these and the person can change them.
+  //   morning: starts when the bus leaves the first stop, ends when it reaches the school (else when the driver ended the trip)
+  //   evening: starts when it leaves the school (else when the driver started the trip), ends at the last stop (else when the trip was ended)
+  // A trip still running has no end yet. If a trip was started twice, the later one counts.
+  async function getGpsDay(busNo, date) {
+    const day = String(date || '').trim() || today();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) throw new UserError('The date must look like 2026-12-02.');
+    const runs = (await live.find('Trip runs', { equals: { bus_no: String(busNo), run_date: day }, orderBy: 'started_at' })).filter((r) => r.started_at);
+    const hhmm = (t) => { const d = t ? new Date(t) : null; return d && !Number.isNaN(d.getTime()) ? `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}` : ''; };
+    const latest = new Map(); // one run per trip and leg: the last one started
+    for (const r of runs) latest.set(`${Number(r.trip_number) || 1}|${r.direction}`, r);
+    const legs = [];
+    for (const run of latest.values()) {
+      const morning = run.direction === 'morning';
+      const events = (await live.find('Stop events', { equals: { run_id: run.run_id } })).sort((a, b) => (Number(a.stop_order) || 0) - (Number(b.stop_order) || 0));
+      const school = events.find((e) => /^school$/i.test(String(e.stop || '').trim()));
+      const running = run.status === 'Running';
+      const first = events[0];
+      const last = [...events].reverse().find((e) => e.arrived_at && e !== school);
+      const ended = running ? '' : run.ended_at;
+      const start = morning ? (first?.left_at || first?.arrived_at || run.started_at) : (school?.left_at || run.started_at);
+      const end = morning ? (school?.arrived_at || ended) : (last?.arrived_at || ended);
+      legs.push({ trip_number: Number(run.trip_number) || 1, session: morning ? 'Morning' : 'Evening', actual_start: hhmm(start), actual_end: hhmm(end), run_id: run.run_id, running });
+    }
+    return { bus_no: String(busNo), date: day, legs: legs.sort((a, b) => a.trip_number - b.trip_number || (a.session === 'Morning' ? -1 : 1)) };
+  }
+
   // Management: the path of one trip (kept POSITION_DAYS days).
   async function getTrail(runId) {
     const run = await getRun(runId);
@@ -223,5 +251,5 @@ export function createLive(storage, { user = '', now = () => new Date(), today =
     return { run: publicRun(run), days_kept: POSITION_DAYS, points: rows.map((p) => ({ at: p.recorded_at, latitude: Number(p.latitude), longitude: Number(p.longitude), accuracy_m: num(p.accuracy_m), speed_kmh: num(p.speed_kmh) })) };
   }
 
-  return { startRun, currentRun, endRun, recordEvent, addPositions, pruneOldPositions, getLive, getRuns, getTrail, getRun };
+  return { startRun, currentRun, endRun, recordEvent, addPositions, pruneOldPositions, getLive, getRuns, getGpsDay, getTrail, getRun };
 }

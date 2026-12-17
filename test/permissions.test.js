@@ -34,7 +34,7 @@ test('management may do everything', () => {
 
 test('staff add data and look at buses and timetables', () => {
   for (const [m, p] of [
-    ['GET', '/api/lists'], ['GET', '/api/account'], ['GET', '/api/buses'], ['GET', '/api/buses/01'], ['GET', '/api/buses/02/timetable'], ['GET', '/api/buses/02/fuel'], ['GET', '/api/buses/02/fees'],
+    ['GET', '/api/lists'], ['GET', '/api/account'], ['GET', '/api/buses'], ['GET', '/api/buses/01'], ['GET', '/api/buses/02/timetable'], ['GET', '/api/buses/02/fuel'], ['GET', '/api/buses/02/fees'], ['GET', '/api/buses/02/gps-day'],
     ['GET', '/api/trip-plans'], ['GET', '/api/tyres'], ['GET', '/api/outpasses'], ['GET', '/'], ['GET', '/files/schools/s/bill.pdf'],
     ['POST', '/api/entries'], ['POST', '/api/check-repeat'], ['POST', '/api/bills/read'], ['POST', '/api/reports/daily'], ['POST', '/api/reports/expense'],
     ['POST', '/api/tyres'], ['POST', '/api/tyres/move'], ['POST', '/api/tyres/retread-return'], ['POST', '/api/buses/02/fuel'], ['POST', '/api/buses/02/fees'],
@@ -58,12 +58,12 @@ test('staff cannot see the fleet, reports, charts, change log or users, and cann
 
 test('a driver reaches only their own bus: its timetable and fuel, adding fuel and recording bus days', () => {
   for (const [m, p] of [
-    ['GET', '/api/lists'], ['GET', '/api/account'], ['GET', '/api/buses'], ['GET', '/api/trip-plans'], ['GET', '/api/buses/01'], ['GET', '/api/buses/01/timetable'], ['GET', '/api/buses/01/fuel'],
+    ['GET', '/api/lists'], ['GET', '/api/account'], ['GET', '/api/buses'], ['GET', '/api/trip-plans'], ['GET', '/api/buses/01'], ['GET', '/api/buses/01/timetable'], ['GET', '/api/buses/01/fuel'], ['GET', '/api/buses/01/gps-day'], // the GPS times for Record a bus day
     ['POST', '/api/buses/01/fuel'], ['POST', '/api/reports/daily'], ['GET', '/'], ['GET', '/app.js'],
     ['GET', '/api/buses/01/run'], ['POST', '/api/buses/01/runs'], ['POST', '/api/runs/R-1/end'], ['POST', '/api/runs/R-1/events'], ['POST', '/api/runs/R-1/positions'], // the phone app's trips
   ]) assert.equal(mayCall(driver, m, p), true, `${m} ${p}`);
   for (const [m, p] of [
-    ['GET', '/api/buses/02'], ['GET', '/api/buses/02/timetable'], ['GET', '/api/buses/02/fuel'], ['POST', '/api/buses/02/fuel'], ['GET', '/api/buses/02/run'], ['POST', '/api/buses/02/runs'], // another bus
+    ['GET', '/api/buses/02'], ['GET', '/api/buses/02/timetable'], ['GET', '/api/buses/02/fuel'], ['GET', '/api/buses/02/gps-day'], ['POST', '/api/buses/02/fuel'], ['GET', '/api/buses/02/run'], ['POST', '/api/buses/02/runs'], // another bus
     ['GET', '/api/live'], ['GET', '/api/runs'], ['GET', '/api/runs/R-1/trail'], // management watches the buses
     ['GET', '/api/buses/01/fees'], ['POST', '/api/buses/01/fees'], // fees are not for drivers
     ['GET', '/api/fleet'], ['GET', '/api/tyres'], ['GET', '/api/outpasses'], ['GET', '/api/reports/daily'], ['GET', '/api/changelog'], ['GET', '/api/users'], ['GET', '/api/approvals'], ['POST', '/api/approvals/resets/3/approve'],

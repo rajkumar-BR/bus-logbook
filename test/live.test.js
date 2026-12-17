@@ -172,3 +172,38 @@ test('postgres: live tables work one query at a time and stay inside their organ
     await assert.rejects(mine.live.find('Bus positions', { equals: { 'run_id" OR 1=1 --': 'x' } }), /no column/);
   } finally { await base.drop(); }
 });
+
+test('the GPS day: the start and end times of each trip leg, for the Record a bus day form', async () => {
+  const { live, storage } = setup();
+  const at = (hhmm, day = '2026-12-02') => new Date(`${day}T${hhmm}:00`).toISOString().replace(/\.\d{3}Z$/, 'Z'); // local clock time, so the test does not depend on the zone
+  const hhmm = (iso) => { const d = new Date(iso); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
+  const run = (run_id, direction, started, status, ended = '') => ({ run_id, bus_no: '01', trip_number: 1, direction, run_date: '2026-12-02', started_at: at(started), ended_at: ended ? at(ended) : '', status });
+  const ev = (run_id, stop_id, stop, stop_order, arrived, left) => ({ event_id: `V-${run_id}-${stop_id}`, run_id, stop_id, stop, stop_order, arrived_at: arrived ? at(arrived) : '', left_at: left ? at(left) : '' });
+  storage.tables['Trip runs'].push(
+    run('R-old', 'morning', '07:00', 'Ended', '07:10'), // started by mistake, then started again: the later one counts
+    run('R-m', 'morning', '07:30', 'Ended', '09:00'),
+    run('R-e', 'evening', '15:55', 'Running'),
+  );
+  storage.tables['Stop events'].push(
+    ev('R-old', 'S1', 'Valaiyur', 1, '07:01', '07:02'),
+    ev('R-m', 'S1', 'Valaiyur', 1, '07:41', '07:42'), ev('R-m', 'S2', 'School', 2, '08:58', ''),
+    ev('R-e', 'S2', 'School', 2, '', '16:02'),
+  );
+  const day = await live.getGpsDay('01', '2026-12-02');
+  assert.deepEqual(day.legs.map((l) => [l.trip_number, l.session, l.actual_start, l.actual_end, l.running]), [
+    [1, 'Morning', hhmm(at('07:42')), hhmm(at('08:58')), false], // leaves the first stop, reaches the school
+    [1, 'Evening', hhmm(at('16:02')), '', true], // leaves the school; still running, so no end yet
+  ]);
+  // the evening trip reaches its last stop and is ended
+  storage.tables['Stop events'].push(ev('R-e', 'S1', 'Valaiyur', 1, '17:20', ''));
+  Object.assign(storage.tables['Trip runs'].find((r) => r.run_id === 'R-e'), { status: 'Ended', ended_at: at('17:25') });
+  assert.equal((await live.getGpsDay('01', '2026-12-02')).legs[1].actual_end, hhmm(at('17:20')));
+  // with no stop events the driver's own start and end of the trip are used
+  storage.tables['Trip runs'].push({ ...run('R-x', 'morning', '07:35', 'Ended', '08:50'), trip_number: 2 });
+  const second = (await live.getGpsDay('01', '2026-12-02')).legs.find((l) => l.trip_number === 2);
+  assert.deepEqual([second.actual_start, second.actual_end], [hhmm(at('07:35')), hhmm(at('08:50'))]);
+  // another day or another bus has nothing; a bad date is refused
+  assert.deepEqual((await live.getGpsDay('01', '2026-12-01')).legs, []);
+  assert.deepEqual((await live.getGpsDay('02', '2026-12-02')).legs, []);
+  await assert.rejects(live.getGpsDay('01', 'yesterday'), /must look like/);
+});

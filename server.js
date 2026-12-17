@@ -405,6 +405,7 @@ app.post('/api/buses/:busNo/runs', wrap((req) => { ownBus(req, req.params.busNo)
 app.post('/api/runs/:runId/end', wrap(async (req) => { await ownRun(req); return req.live.endRun(req.params.runId); }));
 app.post('/api/runs/:runId/events', wrap(async (req) => { await ownRun(req); return req.live.recordEvent(req.params.runId, req.body || {}); }));
 app.post('/api/runs/:runId/positions', wrap(async (req) => { await ownRun(req); return req.live.addPositions(req.params.runId, req.body?.points); }));
+app.get('/api/buses/:busNo/gps-day', wrap((req) => { ownBus(req, req.params.busNo); return req.live.getGpsDay(req.params.busNo, String(req.query.date || '')); })); // the times the GPS recorded, for Record a bus day
 app.get('/api/live', wrap((req) => req.live.getLive()));
 app.get('/api/runs', wrap((req) => req.live.getRuns({ date: String(req.query.date || ''), bus_no: String(req.query.bus_no || '') })));
 app.get('/api/runs/:runId/trail', wrap((req) => req.live.getTrail(req.params.runId)));
