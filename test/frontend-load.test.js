@@ -12,16 +12,19 @@ const pub = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'publi
 const read = (name) => fs.readFileSync(path.join(pub, name), 'utf8');
 
 // An object that answers any property, call or assignment, so page code can touch the page without a real browser.
+// pages that fail are caught by the router and shown as "Something went wrong": note the message so a test can see it
+const shown = [];
 const anything = () => new Proxy(function () {}, {
   get: (t, k) => (k === 'style' ? {} : k === 'classList' ? { add() {}, remove() {}, toggle() {}, contains: () => false } : k === 'dataset' ? {} : k === Symbol.toPrimitive ? () => '' : k === 'then' ? undefined : anything()),
   apply: () => anything(),
-  set: () => true,
+  set: (t, k, v) => { if (k === 'innerHTML' && /Something went wrong/.test(String(v))) shown.push(String(v).replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim()); return true; },
 });
 
 async function startPage(file, hash) {
   const source = read(file).replace(/^import .*$/gm, '').replace(/\bexport\b/g, '');
   const calls = [];
   const errors = [];
+  shown.length = 0;
   const onRejection = (err) => errors.push(err);
   process.on('unhandledRejection', onRejection);
   const location = { hash, href: '', origin: 'http://localhost', pathname: '/' };
@@ -42,6 +45,10 @@ async function startPage(file, hash) {
         '/api/buses/04/timetable': { bus_no: '04', label: 'Bus 04', driver_name: '', cleaner_name: '', incharge_name: '', stop_count: 2, trips: [
           { trip_number: 1, trip_kind: '', late_time: '', morning_km: 10, evening_km: 10, students: 3, stops: [{ stop_id: 'S1', bus_no: '04', trip_number: 1, stop_order: 1, stop: 'V', village: '', pickup_time: '07:00', drop_time: '17:00', students: 3 }] },
           { trip_number: 2, trip_kind: 'Late evening', late_time: '18:30', morning_km: '', evening_km: 12, students: 2, stops: [{ stop_id: 'S2', bus_no: '04', trip_number: 2, stop_order: 1, stop: 'SP.V', village: '', pickup_time: '', drop_time: '18:45', students: 2 }] }] },
+        '/api/fleet': { today: '2026-01-01', mileage_bands: { good: 5, average: 4 }, summary: { onRoute: 1, inWorkshop: 0, dueSoon: 0, repairs12: 0, spendYear: 0, year: '2026' }, buses: [
+          { bus_no: '04', route: 'R', make_model: '', year: '', status: 'On route', tyre_changes: 0, fuel_expense: 100, mileage: 5.5, mileage_band: 'good', mileage_date: '2026-01-01', min_mileage: 6, mileage_estimated: false, bus_expense: 0, driver_expense: 0, cost_per_student: '', spent_year: 0, students: 0, repairs12: 0, watch: [] },
+          { bus_no: '05', route: 'R', make_model: '', year: '', status: 'On route', tyre_changes: 0, fuel_expense: 0, mileage: '', mileage_band: '', mileage_date: '', min_mileage: '', mileage_estimated: false, bus_expense: 0, driver_expense: 0, cost_per_student: '', spent_year: 0, students: 0, repairs12: 0, watch: [] }] },
+        '/api/reports/daily': { from: '2026-01-01', to: '2026-01-31', buses: [], summary: { by_category: {}, reported_bus_days: 0, total_bus_days: 0, late_buses: 0, extra_km: 0 } },
         '/api/bus-changes': { limit: 15, due: 1, changes: [{ change_id: 'BC1', student_id: 'S1', name: 'Anu', admission_no: 'A1', class_sec: 'X - A', usual_bus_no: '04', to_bus_no: '02', to_stop: '', from_date: '2026-01-01', to_date: '', reason: '', informed_by: '', days: 16, fee_due: true, fee_noted_at: '', fee_noted_by: '', state: 'Now' }] },
       };
       return { status: 200, ok: true, json: async () => shaped[path] || base };
@@ -54,6 +61,7 @@ async function startPage(file, hash) {
     await result;
     await new Promise((resolve) => setTimeout(resolve, 300)); // let the start-up requests and the first page draw
   } finally { process.off('unhandledRejection', onRejection); }
+  errors.push(...shown.map((m) => new Error(m)));
   return { calls, errors };
 }
 
@@ -65,7 +73,7 @@ test('the main page script starts, asks who is logged in and loads the lists and
 });
 
 test('every page of the Reports, Attendance and Users sections draws without an error', async () => {
-  for (const hash of ['#attendance', '#attendance/04', '#settings', '#import', '#timetable/04', '#studentreport', '#monthlyyearlyreport', '#users', '#timetable']) {
+  for (const hash of ['#fleet', '#attendance', '#attendance/04', '#settings', '#import', '#timetable/04', '#studentreport', '#monthlyyearlyreport', '#users', '#timetable']) {
     const { calls, errors } = await startPage('app.js', hash);
     assert.deepEqual(errors.map((e) => e.message), [], hash);
     // the new pages really ran: the settings page asked for the settings; the attendance page for its list and the bus changes
