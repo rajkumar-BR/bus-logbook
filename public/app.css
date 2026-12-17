@@ -40,7 +40,7 @@ button,input,select,textarea{font:inherit;color:inherit}
 .brand{background:var(--accent);color:var(--accent-ink);border-radius:6px;padding:10px 12px}
 .brand b{display:block;font-family:var(--display);font-stretch:75%;font-weight:800;font-size:22px;letter-spacing:.01em;line-height:1;text-transform:uppercase}
 .brand span{display:block;margin-top:4px;font-size:11px;font-weight:600;letter-spacing:.08em;line-height:1.3;text-transform:uppercase;overflow-wrap:anywhere}
-.nav{display:flex;flex-direction:column;gap:16px}
+.nav{display:flex;flex-direction:column;gap:16px;flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain} /* the menu scrolls inside the side bar when there are more items than the screen is tall */
 .nav-group{display:flex;flex-direction:column;gap:2px}
 .nav-group[hidden]{display:none}
 .nav-title{font-size:11px;font-weight:600;letter-spacing:.09em;text-transform:uppercase;opacity:.45;padding:0 10px 5px}
