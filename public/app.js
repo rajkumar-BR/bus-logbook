@@ -1794,7 +1794,8 @@ async function renderFeesTab(busNo, slot) {
 
 const noBusHtml = () => '<div class="topbar"><h1>No bus linked yet</h1></div><div class="panel empty"><b>Your account is not linked to a bus</b><span>Ask management to link your account to your bus on the Users page.</span></div>';
 
-async function viewBusLimited(busNo) {
+async function viewBusLimited(arg) {
+  const [busNo, openTab = ''] = String(arg ?? '').split('!'); // #bus/04!fuel opens the bus page on its Fuel expense tab
   if (!busNo || (userRole === 'driver' && busNo !== userBus)) { main.innerHTML = noBusHtml(); return; }
   const [d, lists] = await Promise.all([api(`/api/buses/${encodeURIComponent(busNo)}`), getLists(true)]);
   const b = d.bus;
@@ -1827,6 +1828,7 @@ async function viewBusLimited(busNo) {
     const render = { fuel: renderFuelTab, fees: renderFeesTab }[a.dataset.tab];
     if (render) render(b.bus_no, $(`#tab-${a.dataset.tab}`)).catch((err) => { $(`#tab-${a.dataset.tab}`).innerHTML = `<div class="error">${esc(err.message)}</div>`; });
   }));
+  if (openTab === 'fuel') $('#bus-tabs a[data-tab="fuel"]')?.click();
 }
 
 // ---------- Approvals (management): new accounts and forgotten-password requests waiting for a decision
@@ -2082,8 +2084,9 @@ function askNewPassword(u, act) {
   $('#np-pass', dlg).focus();
 }
 
-async function viewBus(busNo) {
-  if (!isManager) return viewBusLimited(busNo); // staff and drivers get the bus page without the service history
+async function viewBus(arg) {
+  if (!isManager) return viewBusLimited(arg);
+  const [busNo, openTab = ''] = String(arg ?? '').split('!'); // staff and drivers get the bus page without the service history
   const [d, lists] = await Promise.all([api(`/api/buses/${encodeURIComponent(busNo)}`), getLists(true)]);
   const panels = busEntryPanels(lists, busNo);
   const b = d.bus, f = d.facts;
@@ -2155,6 +2158,7 @@ async function viewBus(busNo) {
     if (a.dataset.tab === 'fees') renderFeesTab(b.bus_no, $('#tab-fees')).catch((err) => { $('#tab-fees').innerHTML = `<div class="error">${esc(err.message)}</div>`; });
     if (a.dataset.tab === 'fuel') renderFuelTab(b.bus_no, $('#tab-fuel')).catch((err) => { $('#tab-fuel').innerHTML = `<div class="error">${esc(err.message)}</div>`; }); // loaded each time it is opened, so it is always current
   }));
+  if (openTab === 'fuel') $('#bus-tabs a[data-tab="fuel"]')?.click();
   const filters = $('#ev-filters');
   filters.addEventListener('click', (e) => {
     const btn = e.target.closest('.fbtn');
@@ -3501,6 +3505,8 @@ function viewImportFuel() {
           <input type="file" id="fimp-files" accept=".xlsx" multiple hidden>
           <span class="hint" id="fimp-names">One file for each month, for example MAY.xlsx and JUNE.xlsx. Nothing is saved until you confirm in step 2.</span>
         </div>
+        <div style="grid-column:1/-1"><b>Sample templates</b> <a href="/api/import/fuel/statement-template" download>Fuel statement (.xlsx)</a> · <a href="/api/import/fuel/km-template" download>Km sheet (.xlsx)</a>
+          <p class="hint" style="margin:4px 0 0"><b>Statement:</b> columns Sl.No, Date, Details, Debit and a Total row; the bus registration, fuel, rate and litres are read from the Details text, like <i>Cr.Bill:100, TN01AB1234, Diesel, Rate:100.35x50.00 lt/nos</i>. <b>Km sheet:</b> one block for each bus, starting with a line <i>VECHILE NO. &lt;registration&gt;</i>, then the headings <i>DATE, BILL NO., LITRE, QTY, OPENING K.M, CLOSING K.M</i> and one row for each fill. A fill is matched by bus, date and litres.</p></div>
         <div class="field full"><label for="fimp-km">Odometer sheet (optional)</label>
           <div><label class="btn ghost" for="fimp-km" style="cursor:pointer">Choose the km sheet</label> <span class="hint" id="fimp-kmname">Each fill is looked up here by bus, date and litres: the closing km becomes the odometer reading and the fill counts as a full tank.</span></div>
           <input type="file" id="fimp-km" accept=".xlsx" hidden></div>
@@ -3563,6 +3569,9 @@ function viewImportFuel() {
         listsCache = null; listsAge = 0;
         result.innerHTML = `<div class="panel" style="padding:18px 16px"><b style="font-size:16px">Imported ${plural(done.added, 'record', 'records')}.</b>
           ${done.failed.length ? `<div class="error" style="margin-top:10px"><b>${done.failed.length} could not be saved:</b><ul style="margin:6px 0 0;padding-left:18px">${done.failed.map((f) => `<li>${esc(f)}</li>`).join('')}</ul></div>` : ''}
+          ${(() => { const need = p.summary.per_bus.map((b) => ({ ...b, missing: b.bills - b.odometer })).filter((b) => b.missing > 0);
+            return need.length ? `<div class="notice-warn" role="status" style="margin-top:12px"><b>Next: add the odometer reading to the new fuel bills.</b> The statements have no odometer reading, so mileage cannot be worked out until it is added. Open each bus's <b>Fuel expense</b> tab, press <b>Add</b> beside the blank odometer, enter the reading and tick <b>Full tank</b> if the tank was filled to the top.
+              <div style="margin-top:8px;display:flex;flex-wrap:wrap;gap:8px">${need.map((b) => `<a class="btn ghost" href="#bus/${encodeURIComponent(`${b.bus_no}!fuel`)}">${esc(busName(b.bus_no))} · ${b.missing} bill${b.missing === 1 ? '' : 's'} to update</a>`).join('')}</div></div>` : ''; })()}
           <p class="hint">The fuel records are on each bus's Fuel expense tab, and in the Fuel &amp; mileage report and the Income / Expense report.</p>
           ${p.skipped.length ? '<p><button class="btn ghost" type="button" id="fimp-csv2">Download the list of lines not loaded (CSV)</button></p>' : ''}
           <div class="btns"><button class="btn ghost" type="button" id="fimp-again">Import more files</button></div></div>`;

@@ -227,3 +227,35 @@ export function skippedCsv(skipped) {
   const q = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
   return ['File,Row,Date,Bill no,Litres,Amount,What is written,Why it was not loaded', ...skipped.map((s) => [s.file, s.row, s.date, s.bill, s.litres ?? '', s.amount, s.details, s.reason].map(q).join(','))].join('\n') + '\n';
 }
+
+// ---- sample files, shaped like the ones the importer reads (the sample figures are made up)
+export const STATEMENT_SAMPLE = [
+  ['1', new Date(Date.UTC(2026, 4, 2)), 'Cr.Bill:100, TN01AB1234, Diesel, Rate:100.35x50.00 lt/nos', 5017.5],
+  ['2', new Date(Date.UTC(2026, 4, 5)), 'Cr.Bill:101, TN01AB1234, Rate:100.35x40.00 lt/nos', 4014],
+  ['3', new Date(Date.UTC(2026, 4, 9)), 'Cr.Bill:102, TN01AB1234, MILCY TURBO 15/40 1 ltr, Rate:300x1.00 lt/nos', 300],
+];
+export async function statementTemplate() {
+  const wb = new ExcelJS.Workbook();
+  const ws = wb.addWorksheet('Sheet1');
+  ws.addRow(['Sl.No', 'Date', 'Details', 'Debit']).font = { bold: true };
+  STATEMENT_SAMPLE.forEach((r) => ws.addRow(r));
+  ws.getColumn(2).numFmt = 'dd/mm/yyyy';
+  ws.addRow(['Total Amount', '', '', STATEMENT_SAMPLE.reduce((a, r) => a + r[3], 0)]);
+  ws.columns.forEach((c, i) => { c.width = [14, 12, 70, 12][i]; });
+  return Buffer.from(await wb.xlsx.writeBuffer());
+}
+export const KM_SAMPLE_HEAD = ['DATE', 'BILL NO.', 'LITRE', 'QTY', 'OPENING K.M', 'CLOSING  K.M'];
+export const KM_SAMPLE_ROWS = [['02/05/2026', 100, 50, 50, 41000, 41310], ['05/05/2026', 101, 40, 40, 41310, 41590]];
+export async function kmSheetTemplate() {
+  const wb = new ExcelJS.Workbook();
+  const ws = wb.addWorksheet('Sheet1');
+  ws.addRow(['BUS NO : 1']);
+  ws.addRow(['VECHILE NO.    TN01 AB1234']).font = { bold: true };
+  ws.addRow(KM_SAMPLE_HEAD).font = { bold: true };
+  KM_SAMPLE_ROWS.forEach((r) => ws.addRow(r));
+  ws.addRow([]);
+  ws.addRow(['BUS NO : 2']);
+  ws.addRow(['VECHILE NO.    (the next bus\'s registration, then its own rows)']);
+  ws.columns.forEach((c) => { c.width = 16; });
+  return Buffer.from(await wb.xlsx.writeBuffer());
+}

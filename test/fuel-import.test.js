@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import ExcelJS from 'exceljs';
 import { createService } from '../src/service.js';
-import { planFuelImport, applyFuelImport, skippedCsv } from '../src/fuel-import.js';
+import { planFuelImport, applyFuelImport, skippedCsv, statementTemplate, kmSheetTemplate } from '../src/fuel-import.js';
 
 function memoryStorage(initial = {}) {
   const tables = Object.fromEntries([
@@ -107,4 +107,13 @@ test('duplicate check: a bill typed by hand, or the same bill twice in the files
   const plan = await planFuelImport({ service, school: storage, statements: [{ name: 'JULY.xlsx', source: file }] });
   assert.deepEqual([plan.summary.fuel_new, plan.summary.fuel_already], [1, 2]);
   assert.deepEqual(plan.duplicates.map((d) => d.bill).sort(), ['300', '301']);
+});
+
+test('the sample statement and km sheet are read by the importer: bills load and the odometer is found', async () => {
+  const storage = memoryStorage({ Buses: [{ bus_no: '01', reg_no: 'TN01AB1234', driver_name: 'D', active: true }] });
+  const service = createService(storage, { today: () => '2026-12-10', user: 'import' });
+  const plan = await planFuelImport({ service, school: storage, statements: [{ name: 'sample.xlsx', source: await statementTemplate() }], km: { source: await kmSheetTemplate() } });
+  assert.deepEqual([plan.summary.fuel_new, plan.summary.extras_new, plan.summary.skipped], [2, 1, 0]);
+  assert.deepEqual([plan.summary.odometer_found, plan.summary.odometer_unusable], [2, 0]);
+  assert.equal(plan.statements[0].to_load, plan.statements[0].sheet_total);
 });

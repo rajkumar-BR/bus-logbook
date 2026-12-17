@@ -22,7 +22,7 @@ const STAFF_GET = [
   /^\/api\/(lists|account|buses|trip-plans|tyres|outpasses|users|students|attendance|bus-changes)$/, // staff see the list of users, the students, their attendance and the bus changes
   new RegExp(`^/api/buses/${BUS}$`),
   new RegExp(`^/api/buses/${BUS}/(timetable|fuel|fees|gps-day)$`),
-  /^\/api\/import\/(template|fees\/template)$/, // the import templates
+  /^\/api\/import\/(template|fees\/template|fuel\/statement-template|fuel\/km-template)$/, // the import templates
 ];
 const STAFF_POST = [
   /^\/api\/(entries|check-repeat|bills\/read|reports\/daily|reports\/expense|tyres|tyres\/retread-return|tyres\/move|outpasses|buses|users|students|students\/assign|import|import\/fuel|import\/fees)$/, // staff import files, and add users (the server limits which roles) and students

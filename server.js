@@ -15,6 +15,7 @@ import { createLive } from './src/live.js';
 import { createAttendance } from './src/attendance.js';
 import { planFuelImport, applyFuelImport } from './src/fuel-import.js';
 import { planFeeImport, applyFeeImport, feeTemplate } from './src/fee-import.js';
+import { statementTemplate, kmSheetTemplate } from './src/fuel-import.js';
 import { createAccounts } from './src/accounts.js';
 import { contentTypeFor, isSafeLink } from './src/storage/files.js';
 import { createBillReader, UserError } from './src/ai.js';
@@ -500,6 +501,14 @@ app.post('/api/import/fuel', fuelUpload, wrap(async (req) => {
   if (req.body.commit !== '1') return plan;
   return { ...plan, ...(await applyFuelImport({ service: req.service, plan })) };
 }));
+const xlsxDownload = (name, make) => async (req, res, next) => {
+  try {
+    res.set({ 'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'Content-Disposition': `attachment; filename="${name}"` });
+    res.send(await make());
+  } catch (err) { next(err); }
+};
+app.get('/api/import/fuel/statement-template', xlsxDownload('Fuel statement template.xlsx', statementTemplate));
+app.get('/api/import/fuel/km-template', xlsxDownload('Fuel km sheet template.xlsx', kmSheetTemplate));
 app.get('/api/import/fees/template', async (req, res, next) => {
   try {
     res.set({ 'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'Content-Disposition': 'attachment; filename="Bus fees collection template.xlsx"' });
