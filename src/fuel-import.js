@@ -7,11 +7,11 @@
 //
 // What is loaded:
 //   - a fuel bill on a bus of the school            -> a Refuelling (also posted as a fuel expense)
-//   - engine oil (MILCY TURBO) or distilled water    -> an Engine oil / Distilled water expense on that bus
+//   - engine oil (MILCY TURBO), distilled water or acid -> an Engine oil / Distilled water / Acid expense on that bus
 // How the bus is found: the registration; else a registration typed with a slip (the closest bus, only when one bus is clearly closest);
 // else "BUS NO 4"; else a "CAR 8581" style last four digits that belong to one bus. Every such guess is listed.
 // What is NOT loaded, and is listed so the office can ask the staff:
-//   cars, autos, cans and other vehicles that are not buses, lines with no vehicle, a registration that fits two buses, acid.
+//   cars, autos, cans and other vehicles that are not buses, lines with no vehicle, a registration that fits two buses.
 // With a km sheet, each fuel bill is looked up in it (same bus, date and litres): the closing km becomes the odometer reading, and the
 // fill counts as a full tank (the km sheet works out mileage between fills).
 // A bill already loaded for a bus (same bill number) is skipped, so loading the same file again is safe.
@@ -148,7 +148,6 @@ export async function planFuelImport({ service, school, statements, km = null, b
       const found = forced ? { bus: forced, how: `chosen: bus ${forced}` } : findBus(what) || findBus(d);
       const base = { ...l, bill };
       const skip = (reason) => { skipped.push({ ...base, litres: rate ? Number(rate[2]) : undefined, reason }); notLoaded += l.amount; };
-      if (kind === 'Acid') { skip('Acid: not a category in the app'); continue; }
       if (kind === 'other' || !rate) { skip('not a fuel bill that could be read'); continue; }
       if (!found || !found.bus) { skip(found?.reason || 'no bus registration on the line (car, auto, can or unknown)'); continue; }
       if (found.how !== 'registration') guesses.push({ ...base, bus: found.bus, how: found.how });

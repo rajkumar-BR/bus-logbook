@@ -1259,7 +1259,7 @@ test('the Buses list carries the latest FC, insurance and road tax dates of each
 test('engine oil and brake oil are expenses entered under the Fuel expense tab and count as fuel', async () => {
   const storage = memoryStorage({ Buses: [{ bus_no: '01', active: true, status: 'On route' }] });
   const service = createService(storage, { today: () => '2026-12-01', user: 'test' });
-  assert.deepEqual((await service.getLists()).oil_expense_categories, ['Engine oil', 'Brake oil', 'Distilled water']);
+  assert.deepEqual((await service.getLists()).oil_expense_categories, ['Engine oil', 'Brake oil', 'Distilled water', 'Acid']);
   await service.saveExpense({ bus_no: '01', report_date: '2026-11-20', category: 'Engine oil', amount: 1800 });
   await service.saveExpense({ bus_no: '01', report_date: '2026-11-21', category: 'Brake oil', amount: 400 });
   const one = (await service.getFleet()).buses[0];

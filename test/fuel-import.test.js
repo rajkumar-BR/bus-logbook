@@ -60,23 +60,23 @@ test('a statement: bus found by registration or a clear typo, extras kept, the r
     ['2026-05-06', 'Cr.Bill:104, TN646655,DISTILLED WATER, Rate:20x2.00 lt/nos', 40],
     ['2026-05-07', 'Cr.Bill:105, AUTO, Petrol, Rate:108.5x10.00 lt/nos', 1085], // not a bus
     ['2026-05-08', 'Cr.Bill:106, TN46AE3281, Diesel, Rate:100.35x40.00 lt/nos', 4014], // could be bus 09 or 10
-    ['2026-05-09', 'Cr.Bill:107, ACID, Rate:20x1.00 lt/nosTN646655', 20], // acid: not a category
+    ['2026-05-09', 'Cr.Bill:107, ACID, Rate:20x1.00 lt/nosTN646655', 20], // acid: an expense on bus 04
     ['2026-05-10', 'Cr.Bill:108, TN646655, Rate:100.35x20.00 lt/nos', 2007], // no fuel word: the price says diesel
   ]);
   const plan = await planFuelImport({ service, school: storage, statements: [{ name: 'MAY.xlsx', source: file }] });
   const byBill = Object.fromEntries(plan.fuel.map((f) => [f.bill, f]));
   assert.deepEqual(Object.keys(byBill).sort(), ['100', '101', '102', '108']);
   assert.deepEqual([byBill['101'].bus, byBill['102'].bus, byBill['102'].fuel_type, byBill['108'].fuel_type], ['12', '12', 'Petrol', 'Diesel']);
-  assert.deepEqual(plan.extras.map((x) => [x.kind, x.bus, x.amount]).sort(), [['Distilled water', '04', 40], ['Engine oil', '04', 300]]);
+  assert.deepEqual(plan.extras.map((x) => [x.kind, x.bus, x.amount]).sort(), [['Acid', '04', 20], ['Distilled water', '04', 40], ['Engine oil', '04', 300]]);
   assert.deepEqual(plan.guesses.map((g) => g.bill).sort(), ['101', '102', '103']);
-  assert.deepEqual(plan.skipped.map((k) => [k.bill, /unclear|no bus|Acid/.test(k.reason)]).sort(), [['105', true], ['106', true], ['107', true]]);
+  assert.deepEqual(plan.skipped.map((k) => [k.bill, /unclear|no bus/.test(k.reason)]).sort(), [['105', true], ['106', true]]);
   // what is loaded plus what is not loaded is the sheet's own total
   const st = plan.statements[0];
   assert.equal(Math.round((st.to_load + st.not_loaded) * 100) / 100, st.sheet_total);
   assert.match(skippedCsv(plan.skipped), /AUTO/);
   // loading saves the records once; loading the same file again adds nothing
   const done = await applyFuelImport({ service, plan });
-  assert.deepEqual([done.added, done.failed.length], [6, 0]); // 4 fuel bills + oil + water
+  assert.deepEqual([done.added, done.failed.length], [7, 0]); // 4 fuel bills + oil + water + acid
   assert.equal(storage.tables['Fuel records'].length, 4);
   assert.ok(storage.tables['Expense items'].some((x) => x.category === 'Engine oil' && x.bus_no === '04'));
   const again = await planFuelImport({ service, school: storage, statements: [{ name: 'MAY.xlsx', source: file }] });
