@@ -2938,7 +2938,8 @@ function villageDialog(village, count, data, defaultBus, done) {
 
 // ---------- Tyres
 
-async function viewTyres() {
+async function viewTyres(arg = '') {
+  const tab = ['add', 'move'].includes(arg) ? arg : 'list'; // sub pages: the tyre list, Add tyres, Move or swap tyres
   const data = await api('/api/tyres');
   const km = (n) => `${Math.round(Number(n) || 0).toLocaleString('en-IN')} km`;
   const where = (t) => (t.status === 'Fitted' ? `${esc(busName(t.bus_no))} · ${esc(t.position)}` : esc(t.status));
@@ -2946,7 +2947,8 @@ async function viewTyres() {
   const busOptions = data.buses.map((b) => `<option value="${esc(b)}">${esc(busName(b))}</option>`).join('');
   main.innerHTML = `
     <div class="topbar"><div><h1>Tyres</h1><p class="sub">A tyre stays on its bus until it goes to repair, the retreader or scrap. Unfitted tyres are common stock, and a retreaded tyre can go on any bus</p></div></div>
-    <div class="panel" style="margin-bottom:18px">
+    <nav class="rtabs" aria-label="Tyre sections"><a href="#tyres" ${tab === 'list' ? 'aria-current="page"' : ''}>All tyres</a><a href="#tyres/add" ${tab === 'add' ? 'aria-current="page"' : ''}>Add tyres</a><a href="#tyres/move" ${tab === 'move' ? 'aria-current="page"' : ''}>Move or swap tyres</a></nav>
+    <div class="panel" style="margin-bottom:18px" ${tab === 'list' ? '' : 'hidden'}>
       <div class="panel-h"><h2>All tyres</h2><span class="hint">Press History to see where a tyre has been, the km on each bus, and the km by route. Retread before/after km are in the Tyre report</span></div>
       <div class="tyre-filter"><label for="tyre-where">Where now</label><select id="tyre-where"><option value="">All tyres</option><option value="Fitted">Fitted on any bus</option>${data.buses.map((b) => `<option value="bus:${esc(b)}">${esc(busName(b))}</option>`).join('')}${['In stock', 'In repair', 'At retreader', 'Scrapped'].map((p) => `<option value="${p}">${p}</option>`).join('')}</select><span class="hint" id="tyre-count"></span></div>
       <div class="tbl-wrap"><table><thead><tr><th>Tyre no.</th><th>Make / condition</th><th>Where now</th><th></th></tr></thead><tbody>
@@ -2960,7 +2962,7 @@ async function viewTyres() {
             <span class="hint">A price entered here is charged to the bus the tyre was first fitted on, and the bus history and the day's expenses follow</span></div></td></tr>`).join('') || '<tr><td colspan="4" class="hint">No tyres yet. Add them below.</td></tr>'}
       </tbody></table></div>
     </div>
-    <form class="panel" id="add-tyres" style="margin-bottom:18px" novalidate>
+    <form class="panel" id="add-tyres" style="margin-bottom:18px" ${tab === 'add' ? '' : 'hidden'} novalidate>
       <div class="panel-h"><h2>Add tyres</h2><span class="hint">Step 1. Every tyre starts either on a bus or as a spare in common stock. After that, use "Move or swap tyres"</span></div>
       <div class="busform">
         <div class="error" id="at-error" style="grid-column:1/-1" hidden></div>
@@ -2979,7 +2981,7 @@ async function viewTyres() {
         <div class="btns" style="grid-column:1/-1"><button class="btn" type="submit">Add tyres</button></div>
       </div>
     </form>
-    <form class="panel" id="move-form" style="margin-bottom:18px" novalidate>
+    <form class="panel" id="move-form" style="margin-bottom:18px" ${tab === 'move' ? '' : 'hidden'} novalidate>
       <div class="panel-h"><h2>Move or swap tyres</h2><span class="hint">List every tyre that changes place. Example: tyre A goes to the retreader, stock tyre C is fitted on that bus in its place</span></div>
       <div class="busform">
         <div class="error" id="mv-error" style="grid-column:1/-1" hidden></div>
