@@ -1546,7 +1546,7 @@ export function createService(storage, { readBill = null, today = localToday, us
       const avgPrice = litres ? r2(amount / litres) : '';
       return {
         avg_by_fuel: FUELS.map((fuel) => { const p = purchases.filter((r) => fuelOf(r) === fuel); const l = p.reduce((a, r) => a + r.litres, 0); const m = p.reduce((a, r) => a + (Number(r.amount) || 0), 0); return { fuel, litres: r2(l), avg_price: l ? r2(m / l) : '' }; }).filter((x) => x.litres > 0),
-        bus_no: b.bus_no, reg_no: b.reg_no || '', driver_name: b.driver_name || '', fills: purchases.length, records: inRange.length, litres, amount, avg_price: avgPrice,
+        bus_no: b.bus_no, reg_no: b.reg_no || '', min_mileage: Number(b.min_mileage) > 0 ? Number(b.min_mileage) : '', driver_name: b.driver_name || '', fills: purchases.length, records: inRange.length, litres, amount, avg_price: avgPrice,
         km: r2(km), basis_litres: r2(basisLitres), mileage, estimated: !useVerified && estimated.length > 0, cost_per_km: mileage && avgPrice ? r2(avgPrice / mileage) : '',
       };
     });

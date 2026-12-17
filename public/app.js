@@ -905,7 +905,8 @@ async function viewFuelBetween(fromPart, toPart, busPart) {
     if (!mile.some((v) => v !== null) && !cost.some((v) => v !== null)) { $('#frb-chart').innerHTML = '<p class="hint" style="padding:14px">No fuel bills or mileage readings in these months.</p>'; return; }
     const W = 720; const H = 300; const L = 56; const R = 72; const T = 14; const B = 34;
     const x = (i) => L + (range.months.length === 1 ? (W - L - R) / 2 : (i * (W - L - R)) / (range.months.length - 1));
-    const m = niceTop(Math.max(1, ...mile.filter((v) => v !== null)));
+    const minM = busNo ? Number(at(0)?.min_mileage ?? reports[reports.length - 1].buses.find((x) => x.bus_no === busNo)?.min_mileage) || 0 : 0; // the bus's own lowest mileage, drawn as a dotted line
+    const m = niceTop(Math.max(1, minM, ...mile.filter((v) => v !== null)));
     const c = niceTop(Math.max(1, ...cost.filter((v) => v !== null)));
     const ym = (v, top) => T + (1 - v / top) * (H - T - B);
     const ticks = (sc) => Array.from({ length: Math.round(sc.top / sc.step) + 1 }, (_, k) => k * sc.step);
@@ -919,8 +920,8 @@ async function viewFuelBetween(fromPart, toPart, busPart) {
       const dots = vals.map((v, i) => (v === null ? '' : `<circle cx="${x(i).toFixed(1)}" cy="${ym(v, sc.top).toFixed(1)}" r="4" fill="${color}"><title>${esc(name)} · ${esc(monthLabel(range.months[i]))}: ${show(v)}</title></circle>`)).join('');
       return `<path d="${d}" fill="none" stroke="${color}" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>${dots}`;
     };
-    $('#frb-chart').innerHTML = `<div class="chart-scroll"><svg viewBox="0 0 ${W} ${H}" class="barchart linechart" role="img" aria-label="Mileage and fuel cost of ${busNo ? esc(busName(busNo)) : 'all buses'} by month">${grid}${labels}${line(mile, m, MC, 'Mileage', (v) => `${v} km/L`)}${line(cost, c, CC, 'Fuel cost', inr)}</svg></div>
-      <div class="legend" style="padding:0 14px 12px"><span style="display:inline-flex;align-items:center;gap:5px;margin-right:12px"><i style="background:${MC};height:4px"></i>Mileage, km per litre (left scale)</span><span style="display:inline-flex;align-items:center;gap:5px"><i style="background:${CC};height:4px"></i>Fuel cost, ₹ (right scale)</span></div>`;
+    $('#frb-chart').innerHTML = `<div class="chart-scroll"><svg viewBox="0 0 ${W} ${H}" class="barchart linechart" role="img" aria-label="Mileage and fuel cost of ${busNo ? esc(busName(busNo)) : 'all buses'} by month">${grid}${labels}${minM ? `<line x1="${L}" x2="${W - R}" y1="${ym(minM, m.top)}" y2="${ym(minM, m.top)}" stroke="${MC}" stroke-width="1.6" stroke-dasharray="2 5" stroke-linecap="round"><title>Lowest mileage for this bus: ${minM} km/L</title></line>` : ''}${line(mile, m, MC, 'Mileage', (v) => `${v} km/L`)}${line(cost, c, CC, 'Fuel cost', inr)}</svg></div>
+      <div class="legend" style="padding:0 14px 12px"><span style="display:inline-flex;align-items:center;gap:5px;margin-right:12px"><i style="background:${MC};height:4px"></i>Mileage, km per litre (left scale)</span>${minM ? `<span style="display:inline-flex;align-items:center;gap:5px;margin-right:12px"><i style="height:0;border-top:3px dotted ${MC};background:none"></i>This bus's lowest mileage (${minM} km/L)</span>` : ''}<span style="display:inline-flex;align-items:center;gap:5px"><i style="background:${CC};height:4px"></i>Fuel cost, ₹ (right scale)</span></div>`;
   };
   drawLines(selectedBus);
 }
