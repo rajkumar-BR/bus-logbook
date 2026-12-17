@@ -10,6 +10,7 @@ const MAX_QUEUE = 2000;
 // What is going on, kept between pages so tracking carries on when the driver opens another page of the app.
 const state = { busNo: '', run: null, stops: [], events: [], tracker: null, queue: [], lastKept: 0, lastSent: 0, sentAt: '', lastFix: null, problem: '', sending: false, timer: null, render: null };
 
+const clock12 = (t) => { const m = String(t || '').match(/^(\d{1,2}):(\d{2})/); if (!m) return ''; const h = Number(m[1]); return `${h % 12 || 12}:${m[2]} ${h >= 12 ? 'pm' : 'am'}`; };
 const hhmm = (iso) => (iso ? new Date(iso).toTimeString().slice(0, 5) : '');
 const localDate = () => new Date().toLocaleDateString('en-CA');
 const queueKey = () => `buslogbook-queue-${state.run?.run_id}`;
@@ -102,23 +103,36 @@ export async function viewDrive(ctx) {
 
   async function paintStart(bus) {
     const tt = await api(`/api/buses/${encodeURIComponent(bus)}/timetable`);
+    const lateTrip = tt.trips.find((t) => t.trip_kind === 'Late evening');
     const morning = new Date().getHours() < 12;
     main.innerHTML = `<div class="topbar"><div><h1>Drive</h1><p class="sub">Start a trip. The phone then records the stops this bus reaches.</p></div></div>
       <div class="panel drive-start" id="drive-root">
         ${role === 'driver' ? `<p><b>Bus ${esc(bus)}</b></p>` : `<div class="field"><label for="dr-bus">Bus</label><select id="dr-bus">${buses.map((b) => `<option value="${esc(b.bus_no)}" ${b.bus_no === bus ? 'selected' : ''}>${esc(b.label)}</option>`).join('')}</select></div>`}
-        ${tt.trips.length ? `<div class="field"><label for="dr-trip">Trip</label><select id="dr-trip">${tt.trips.map((t) => `<option value="${t.trip_number}">Trip ${t.trip_number}${t.trip_kind === 'Late evening' ? ' (late evening, run it as evening)' : ''} · ${t.stops.length} stops${t.stops[0] ? ` · from ${esc(t.stops[0].stop)}` : ''}</option>`).join('')}</select></div>
-        <div class="field"><label>This trip is</label><div class="drive-dir"><label><input type="radio" name="dr-dir" value="morning" ${morning ? 'checked' : ''}> Morning (to school)</label><label><input type="radio" name="dr-dir" value="evening" ${morning ? '' : 'checked'}> Evening (home)</label></div></div>
+        ${tt.trips.length ? `<div class="field"><label for="dr-trip">Trip</label><select id="dr-trip">${tt.trips.map((t) => `<option value="${t.trip_number}">Trip ${t.trip_number}${t.trip_kind === 'Late evening' ? ` (late evening${t.late_time ? `, ${clock12(t.late_time)}` : ''})` : ''} · ${t.stops.length} stops${t.stops[0] ? ` · from ${esc(t.stops[0].stop)}` : ''}</option>`).join('')}</select></div>
+        <div class="field"><label>This trip is</label><div class="drive-dir"><label><input type="radio" name="dr-dir" value="morning" ${morning ? 'checked' : ''}> Morning (to school)</label><label><input type="radio" name="dr-dir" value="evening" ${morning ? '' : 'checked'}> Evening (home)</label>${lateTrip ? `<label><input type="radio" name="dr-dir" value="late"> Late evening${lateTrip.late_time ? ` (${clock12(lateTrip.late_time)})` : ''}</label>` : ''}</div></div>
         <div class="error" id="dr-error" hidden></div>
         <button class="btn drive-big" type="button" id="dr-start">Start trip</button>
         <p class="hint">${inApp() ? 'Keep location on. The phone records the trip even with the screen off.' : 'In a browser the trip is recorded only while this page stays open and the screen is on. The Android app records with the screen off.'}</p>`
     : '<p class="hint">This bus has no timetable yet. Ask the office to add its stops on the Timetable page.</p>'}
       </div>`;
     $('#dr-bus')?.addEventListener('change', (e) => { state.busNo = e.target.value; paintStart(e.target.value); });
+    // the late evening trip goes with its own trip number: choosing one picks the other
+    const dirs = () => [...document.querySelectorAll('input[name="dr-dir"]')];
+    const pickDir = (v) => { const r = dirs().find((x) => x.value === v); if (r) r.checked = true; };
+    const regular = tt.trips.find((t) => t.trip_kind !== 'Late evening');
+    dirs().forEach((r) => r.addEventListener('change', () => {
+      if (r.value === 'late' && lateTrip) $('#dr-trip').value = String(lateTrip.trip_number);
+      else if (regular && lateTrip && $('#dr-trip').value === String(lateTrip.trip_number)) $('#dr-trip').value = String(regular.trip_number);
+    }));
+    $('#dr-trip')?.addEventListener('change', (e) => {
+      const isLate = lateTrip && e.target.value === String(lateTrip.trip_number);
+      if (isLate) pickDir('late'); else if (document.querySelector('input[name="dr-dir"]:checked')?.value === 'late') pickDir('evening');
+    });
     $('#dr-start')?.addEventListener('click', async () => {
       const button = $('#dr-start');
       button.disabled = true;
       try {
-        const started = await postJSON(`/api/buses/${encodeURIComponent(bus)}/runs`, { trip_number: Number($('#dr-trip').value), direction: document.querySelector('input[name="dr-dir"]:checked').value, run_date: localDate() });
+        const started = await postJSON(`/api/buses/${encodeURIComponent(bus)}/runs`, { trip_number: Number($('#dr-trip').value), direction: document.querySelector('input[name="dr-dir"]:checked').value === 'morning' ? 'morning' : 'evening', run_date: localDate() });
         state.queue = [];
         state.lastKept = 0;
         state.lastSent = 0;
