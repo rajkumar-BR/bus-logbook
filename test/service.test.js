@@ -1527,6 +1527,8 @@ test("each bus can have its own lowest mileage: red below it, green at or above 
   assert.deepEqual([of('03').mileage_band, of('03').min_mileage], ['bad', '']); // no own limit: the general bands (under 4 is red)
   const report = await service.getFuelReport('2026-11-01', '2026-11-30', '');
   assert.deepEqual(report.buses.map((b) => b.min_mileage), [3.7, 4, '']); // the fuel report carries it for the chart's dotted line
+  const listed = await service.listBuses(); // the Buses page shows the same pill as the Fleet page
+  assert.deepEqual(listed.map((b) => [b.bus_no, b.mileage_band, b.mileage]), (await service.getFleet()).buses.map((b) => [b.bus_no, b.mileage_band, b.mileage]));
 });
 
 test('a bus has a chassis number and an engine number, each unique to one bus', async () => {

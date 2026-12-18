@@ -188,6 +188,19 @@ export function createService(storage, { readBill = null, today = localToday, us
     return sum(d.entries, 'date_in', 'total_cost') + sum(d.expenseItems, 'expense_date', 'amount') + sum(d.dailyReports, 'report_date', 'expenses');
   };
 
+  // each bus's mileage at its last full-tank fill: km since the previous full tank / litres put in since then (the interval that ended at the latest
+  // verified fill). A bus with no verified interval falls back to its latest estimate (as in the Fuel & mileage report).
+  const lowestMileage = (b) => { const n = Number(b.min_mileage); return Number.isFinite(n) && n > 0 ? n : 0; }; // the bus's own lowest acceptable km/L (0 = none set)
+  const mileageAt = (fuelRows, t) => (busNo, min = 0) => {
+    const recs = withMileage(fuelRows.filter((r) => r.bus_no === busNo && r.record_status !== 'Removed' && r.fuel_date && r.fuel_date <= t));
+    const verified = recs.filter((r) => r.mileage);
+    const last = verified.at(-1) || recs.filter((r) => r.est_mileage).at(-1);
+    if (!last) return { mileage: '', estimated: false, band: '', date: '' };
+    const estimated = !verified.length;
+    const m = estimated ? last.est_mileage : last.mileage;
+    return { mileage: m, estimated, band: min ? (m < min ? 'bad' : 'good') : m >= MILEAGE_GOOD ? 'good' : m >= MILEAGE_AVERAGE ? 'average' : 'bad', date: last.fuel_date };
+  };
+
   async function getFleet() {
     const d = await load();
     const t = today();
@@ -196,16 +209,8 @@ export function createService(storage, { readBill = null, today = localToday, us
     const [fitments, stopRows, fuelRows] = await (storage.readMany ? storage.readMany(['Tyre fitments', 'Bus stops', 'Fuel records']) : Promise.all([storage.read('Tyre fitments'), storage.read('Bus stops'), storage.read('Fuel records')]));
     // each bus's mileage at its last full-tank fill: km since the previous full tank / litres put in since then (the interval that ended at the latest
     // verified fill). A bus with no verified interval falls back to its latest estimate (as in the Fuel & mileage report).
-    const minOf = (b) => { const n = Number(b.min_mileage); return Number.isFinite(n) && n > 0 ? n : 0; }; // the bus's own lowest acceptable km/L (0 = none set)
-    const mileageOf = (busNo, min = 0) => {
-      const recs = withMileage(fuelRows.filter((r) => r.bus_no === busNo && r.record_status !== 'Removed' && r.fuel_date && r.fuel_date <= t));
-      const verified = recs.filter((r) => r.mileage);
-      const last = verified.at(-1) || recs.filter((r) => r.est_mileage).at(-1);
-      if (!last) return { mileage: '', estimated: false, band: '', date: '' };
-      const estimated = !verified.length;
-      const m = estimated ? last.est_mileage : last.mileage;
-      return { mileage: m, estimated, band: min ? (m < min ? 'bad' : 'good') : m >= MILEAGE_GOOD ? 'good' : m >= MILEAGE_AVERAGE ? 'average' : 'bad', date: last.fuel_date };
-    };
+    const minOf = lowestMileage;
+    const mileageOf = mileageAt(fuelRows, t);
     const tyreChanges = (busNo) => fitments.filter((f) => f.bus_no === busNo && f.removed_date && f.removed_to && f.removed_to !== 'Position changed').length;
     // the students a bus carries: the total of its timetable's stops
     const studentsOf = (busNo) => liveStops(stopRows, busNo).reduce((a, s) => a + (Number(s.students) || 0), 0);
@@ -2446,11 +2451,13 @@ export function createService(storage, { readBill = null, today = localToday, us
   async function listBuses() {
     const d = await load();
     const t = today();
+    const mileageOf = mileageAt(await storage.read('Fuel records'), t);
     return d.buses.map((b) => {
       const svc = L.serviceStatus(b, d.entries.filter((e) => e.bus_no === b.bus_no), d.settings, t); // the same service figures the fleet page used to show
       // the latest valid-until date of each document the office watches
       const until = (type) => d.docs.filter((x) => x.bus_no === b.bus_no && x.doc_type === type && x.valid_until).map((x) => x.valid_until).sort().pop() || '';
-      return { ...b, route: currentRoute(d, b.bus_no), fc_until: until('Fitness certificate'), insurance_until: until('Insurance'), tax_until: until('Road tax'), permit_until: until('Permit'), last_service: svc.last ? svc.last.date_in : '', service: { state: svc.state, progress: svc.progress, kmLeft: svc.kmLeft ?? null, daysLeft: svc.daysLeft ?? null } };
+      const m = mileageOf(b.bus_no, lowestMileage(b));
+      return { ...b, mileage: m.mileage, mileage_estimated: m.estimated, mileage_band: m.band, mileage_date: m.date, min_mileage: lowestMileage(b) || '', route: currentRoute(d, b.bus_no), fc_until: until('Fitness certificate'), insurance_until: until('Insurance'), tax_until: until('Road tax'), permit_until: until('Permit'), last_service: svc.last ? svc.last.date_in : '', service: { state: svc.state, progress: svc.progress, kmLeft: svc.kmLeft ?? null, daysLeft: svc.daysLeft ?? null } };
     });
   }
 
