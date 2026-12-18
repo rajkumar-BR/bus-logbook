@@ -8,7 +8,7 @@ import { KINDS, STATUS, DEFAULT_LISTS, EXPENSE_CATEGORIES, FUEL_EXPENSE_CATEGORI
 
 const canon = (s) => SYSTEM_ALIASES[s] || s;
 import * as L from './logic.js';
-import { LATE, classOf, parseClasses, lateClassesOf, hasLateEvening, changeDays, feeDue, tripRoster } from './placement.js';
+import { LATE, classOf, parseClasses, lateClassesOf, hasLateEvening, changeDays, feeDue, tripRoster, isKg } from './placement.js';
 import * as I from './importer.js';
 import { UserError } from './ai.js';
 
@@ -1850,6 +1850,7 @@ export function createService(storage, { readBill = null, today = localToday, us
       unassigned: busNo ? 0 : all.filter((s) => !s.bus_no).length,
       outbus: busNo ? 0 : all.filter((s) => s.bus_no === OUTBUS).length,
       hostel: busNo ? 0 : all.filter((s) => s.bus_no === HOSTEL).length,
+      kg: busNo ? 0 : all.filter((s) => isKg(s.class_sec)).length,
     };
   }
 
@@ -2100,20 +2101,21 @@ export function createService(storage, { readBill = null, today = localToday, us
     const groups = new Map();
     for (const s of rows) {
       const k = key(s.village);
-      const g = groups.get(k) || { names: new Map(), total: 0, bus: 0, outbus: 0, hostel: 0, pending: 0, late: 0 };
+      const g = groups.get(k) || { names: new Map(), total: 0, bus: 0, outbus: 0, hostel: 0, kg: 0, pending: 0, late: 0 };
       const name = text(s.village, 60);
       if (name) g.names.set(name, (g.names.get(name) || 0) + 1);
       g.total++;
+      if (isKg(s.class_sec)) g.kg++; // KG students also count under their bus below (they ride it)
       if (s.bus_no === OUTBUS) g.outbus++; else if (s.bus_no === HOSTEL) g.hostel++; else if (s.bus_no) g.bus++; else g.pending++;
       if (hasLateEvening(s, lateClasses)) g.late++; // on the late evening trip in the evening (they still ride the usual bus in the morning)
       groups.set(k, g);
     }
     const villages = [...groups.values()].map((g) => ({
       village: [...g.names].sort((a, z) => z[1] - a[1] || a[0].localeCompare(z[0]))[0]?.[0] || '',
-      total: g.total, bus: g.bus, outbus: g.outbus, hostel: g.hostel, pending: g.pending, late_evening: g.late,
+      total: g.total, bus: g.bus, outbus: g.outbus, hostel: g.hostel, kg: g.kg, pending: g.pending, late_evening: g.late,
     })).sort((a, z) => (a.village === '') - (z.village === '') || z.total - a.total || a.village.localeCompare(z.village));
     const sum = (f) => villages.reduce((n, v) => n + v[f], 0);
-    return { villages, totals: { villages: villages.filter((v) => v.village).length, total: sum('total'), bus: sum('bus'), outbus: sum('outbus'), hostel: sum('hostel'), pending: sum('pending'), late_evening: sum('late_evening') } };
+    return { villages, totals: { villages: villages.filter((v) => v.village).length, total: sum('total'), bus: sum('bus'), outbus: sum('outbus'), hostel: sum('hostel'), kg: sum('kg'), pending: sum('pending'), late_evening: sum('late_evening') } };
   }
 
   // Puts every student who is not yet on a bus and whose village is `village` on one bus and stop: the office does a village at a time.

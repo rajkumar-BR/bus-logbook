@@ -16,6 +16,8 @@ export function classOf(classSec) {
   return /^[IVX]{1,4}$/.test(first) && ROMAN.includes(first) ? first : '';
 }
 // "X, 12" -> ["X", "XII"]
+// A KG student (LKG, UKG, KG, Pre-KG, Nursery) rides the usual bus but pays no bus fee: the app lists and counts them on their own too.
+export const isKg = (classSec) => /^\s*(l\.?\s*kg|u\.?\s*kg|pre[\s-]*kg|kg|nursery)\b/i.test(String(classSec || ''));
 export const parseClasses = (text) => [...new Set(String(text ?? '').split(/[,;\s]+/).map((c) => classOf(c)).filter(Boolean))];
 export const lateClassesOf = (settings) => parseClasses(settings?.late_evening_classes ?? 'X,XII');
 export const hasLateEvening = (student, classes) => Boolean(student.evening_bus_no) && classes.includes(classOf(student.class_sec));

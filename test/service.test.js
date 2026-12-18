@@ -1432,7 +1432,7 @@ test('students: Outbus is a choice of its own (no school bus, no stop), and the 
   assert.deepEqual([moved.assigned, moved.bus_no], [1, 'Outbus']);
   const r = await service.getStudentReport();
   assert.deepEqual(r.villages.map((v) => [v.village, v.total, v.bus, v.outbus, v.pending]), [['Kurur', 3, 1, 2, 0], ['Puthur', 1, 0, 1, 0], ['', 1, 0, 0, 1]]);
-  assert.deepEqual(r.totals, { villages: 2, total: 5, bus: 1, outbus: 3, hostel: 0, pending: 1, late_evening: 0 });
+  assert.deepEqual(r.totals, { villages: 2, total: 5, bus: 1, outbus: 3, hostel: 0, kg: 0, pending: 1, late_evening: 0 });
   assert.equal((await service.getStudents('01')).students.length, 1); // a bus's own list has no Outbus students
   // Hostel is another choice that is no bus: no stop, counted on its own, not "not on a bus yet"
   const kid = (await service.getStudents()).students.find((x) => x.admission_no === 'A2');
@@ -1624,4 +1624,19 @@ test('bus changes: added, checked, extended, reminded at 15 days, marked seen an
   // a student not on a bus cannot have a change
   const none = await service.addStudent({ name: 'Babu', admission_no: 'A2', class_sec: 'V - A' });
   await assert.rejects(service.addBusChange({ student_id: none.student_id, to_bus_no: '02', from_date: '2026-12-01' }), /not on a school bus/);
+});
+
+test('KG students ride their bus like the others, and are counted on their own in the roster and the students report', async () => {
+  const storage = memoryStorage({ Buses: [{ bus_no: '01', active: true, status: 'On route' }] });
+  const service = createService(storage, { today: () => '2026-12-01', user: 'test' });
+  await service.loadTimetable('01', [{ stops: [{ stop: 'Kurur', pickup_time: '07:10', drop_time: '15:50' }] }]);
+  await service.addStudents([
+    { name: 'Anu', admission_no: 'K1', class_sec: 'LKG - A', village: 'Kurur', bus_no: '01', stop: 'Kurur' },
+    { name: 'Babu', admission_no: 'K2', class_sec: 'UKG', village: 'Kurur', bus_no: '01', stop: 'Kurur' },
+    { name: 'Chitra', admission_no: 'K3', class_sec: 'I - A', village: 'Kurur', bus_no: '01', stop: 'Kurur' },
+  ]);
+  const all = await service.getStudents();
+  assert.deepEqual([all.kg, all.students.filter((s) => s.bus_no === '01').length], [2, 3]); // they still ride bus 01
+  const r = await service.getStudentReport();
+  assert.deepEqual([r.totals.kg, r.totals.bus, r.villages[0].kg], [2, 3, 2]);
 });

@@ -1131,14 +1131,15 @@ async function viewStudentReport() {
       <div><div class="n">${n(t.bus)}</div><div class="d">In a school bus</div></div>
       <div><div class="n">${n(t.outbus)}</div><div class="d">By outbus</div></div>
       <div><div class="n">${n(t.hostel)}</div><div class="d">In the hostel</div></div>
+      <div><div class="n">${n(t.kg)}</div><div class="d">KG (no fee)</div></div>
       ${t.late_evening ? `<div><div class="n">${n(t.late_evening)}</div><div class="d">On the late evening trip</div></div>` : ''}
       <div><div class="n">${n(t.pending)}</div><div class="d">Not placed yet</div></div>
     </div>
     <div class="panel report-panel">
       <div class="panel-h"><h2>By village</h2><input type="search" id="sr-search" placeholder="Search villages…" aria-label="Search villages"></div>
-      <div class="tbl-wrap"><table><thead><tr><th>Village</th><th class="num">Students</th><th class="num">School bus</th><th class="num">Outbus</th><th class="num">Hostel</th><th class="num">Not placed yet</th></tr></thead>
-      <tbody>${r.villages.map((v) => `<tr data-text="${esc(v.village.toLowerCase())}"><td><b>${esc(v.village || 'No village')}</b></td><td class="num mono">${n(v.total)}</td><td class="num mono">${n(v.bus)}</td><td class="num mono">${n(v.outbus)}</td><td class="num mono">${n(v.hostel)}</td><td class="num mono">${v.pending ? `<span class="pill warn"><i></i>${n(v.pending)}</span>` : '0'}</td></tr>`).join('') || '<tr><td colspan="6" class="hint">No students yet.</td></tr>'}</tbody>
-      <tfoot><tr><th>Total</th><th class="num mono">${n(t.total)}</th><th class="num mono">${n(t.bus)}</th><th class="num mono">${n(t.outbus)}</th><th class="num mono">${n(t.hostel)}</th><th class="num mono">${n(t.pending)}</th></tr></tfoot></table></div>
+      <div class="tbl-wrap"><table><thead><tr><th>Village</th><th class="num">Students</th><th class="num">School bus</th><th class="num">Outbus</th><th class="num">Hostel</th><th class="num" title="KG students ride a bus and pay no fee; they are also counted in School bus">KG (no fee)</th><th class="num">Not placed yet</th></tr></thead>
+      <tbody>${r.villages.map((v) => `<tr data-text="${esc(v.village.toLowerCase())}"><td><b>${esc(v.village || 'No village')}</b></td><td class="num mono">${n(v.total)}</td><td class="num mono">${n(v.bus)}</td><td class="num mono">${n(v.outbus)}</td><td class="num mono">${n(v.hostel)}</td><td class="num mono">${n(v.kg)}</td><td class="num mono">${v.pending ? `<span class="pill warn"><i></i>${n(v.pending)}</span>` : '0'}</td></tr>`).join('') || '<tr><td colspan="7" class="hint">No students yet.</td></tr>'}</tbody>
+      <tfoot><tr><th>Total</th><th class="num mono">${n(t.total)}</th><th class="num mono">${n(t.bus)}</th><th class="num mono">${n(t.outbus)}</th><th class="num mono">${n(t.hostel)}</th><th class="num mono">${n(t.kg)}</th><th class="num mono">${n(t.pending)}</th></tr></tfoot></table></div>
     </div>`;
   $('#sr-search').addEventListener('input', (e) => {
     const q = e.target.value.trim().toLowerCase();
@@ -2639,7 +2640,7 @@ async function viewAttendance(busArg = '') {
   const canMark = canEdit || userRole === 'staff_in_charge'; // ticks who was present
   const buses = data.buses;
   if (!buses.length) { main.innerHTML = `<div class="topbar"><h1>Attendance</h1></div><div class="panel empty"><b>No bus to show</b><span>${userRole === 'driver' ? 'Ask management to link your account to your bus on the Users page.' : 'Add a bus and its timetable first.'}</span></div>`; return; }
-  const isOut = (busArg === 'Outbus' || busArg === 'Hostel') && userRole !== 'driver'; // students who come by other transport or stay in the hostel: a list only, nobody rides a school bus to be ticked
+  const isOut = (busArg === 'Outbus' || busArg === 'Hostel' || busArg === 'KG') && userRole !== 'driver'; // students who come by other transport or stay in the hostel: a list only, nobody rides a school bus to be ticked
   const bus = isOut ? busArg : buses.some((b) => b.bus_no === busArg) ? busArg : buses[0].bus_no;
   const cur = isOut ? { bus_no: busArg, stops: [] } : buses.find((b) => b.bus_no === bus);
   const label = isOut ? busArg : busName(bus);
@@ -2653,15 +2654,15 @@ async function viewAttendance(busArg = '') {
   const byId = new Map(data.students.map((s) => [s.student_id, s]));
   const rosterAll = att ? att.roster.map((r) => ({ ...byId.get(r.student_id), stop: r.stop, tag: r.tag, to_bus_no: r.to_bus_no })).filter((s) => s.student_id) : [];
   const away = rosterAll.filter((s) => s.tag === 'away'); // moved to another bus for some days: shown greyed out
-  const mine = att ? rosterAll.filter((s) => s.tag !== 'away') : data.students.filter((s) => s.bus_no === bus);
+  const mine = att ? rosterAll.filter((s) => s.tag !== 'away') : (isOut && bus === 'KG' ? data.students.filter((s) => isKgClass(s.class_sec)) : data.students.filter((s) => s.bus_no === bus));
   const lateAway = data.students.filter((s) => s.bus_no === bus && s.evening_bus_no && (data.late_classes || []).includes(classOfText(s.class_sec))).length;
   const tagPill = (s) => (s.tag === 'change' ? '<span class="pill warn" title="Comes by this bus for some days (a bus change)"><i></i>Temporary</span>' : s.tag === 'late' ? '<span class="pill ok" title="On the late evening trip"><i></i>Late trip</span>' : s.tag === 'away' ? `<span class="pill" title="Comes by another bus for some days (a bus change)"><i></i>On bus ${esc(s.to_bus_no)}</span>` : '');
   const waiting = data.students.filter((s) => !s.bus_no).sort((a, b) => (a.village || '~').toLowerCase().localeCompare((b.village || '~').toLowerCase()) || a.name.localeCompare(b.name));
   const searchText = (s) => esc(`${s.name} ${s.admission_no} ${s.class_sec} ${s.village}`.toLowerCase());
   const editCell = (s) => (canEdit ? `<td class="tt-acts"><button type="button" class="icon-btn" data-sedit="${esc(s.student_id)}" aria-label="Edit ${esc(s.name)}" title="Edit">${ICON_EDIT}</button></td>` : '');
   const tick = (s) => (canMark ? (s.tag === 'away' ? `<td class="att-tick"><input type="checkbox" disabled aria-label="${esc(s.name)} is on bus ${esc(s.to_bus_no)}"></td>` : `<td class="att-tick"><input type="checkbox" class="att-present" data-sid="${esc(s.student_id)}" aria-label="${esc(s.name)} present" ${marked.has(s.student_id) ? 'checked' : ''}></td>`) : '');
-  const row = (s, onBus) => `<tr data-text="${searchText(s)}"${s.tag === 'away' ? ' class="att-away"' : ''}>${onBus ? tick(s) : ''}<td>${esc(s.name)} ${tagPill(s)}</td><td class="mono">${esc(s.admission_no)}</td><td>${esc(s.class_sec || '—')}</td><td>${esc(s.village || '—')}</td>${editCell(s)}</tr>`;
-  const head = (onBus) => `<thead><tr>${onBus && canMark ? '<th class="att-tick">Present</th>' : ''}<th>Student</th><th>Admission no</th><th>Class</th><th>Village</th>${canEdit ? '<th></th>' : ''}</tr></thead>`;
+  const row = (s, onBus) => `<tr data-text="${searchText(s)}"${s.tag === 'away' ? ' class="att-away"' : ''}>${onBus ? tick(s) : ''}<td>${esc(s.name)} ${tagPill(s)}${isKgClass(s.class_sec) ? ' <span class="pill" title="KG: comes by bus, no fee"><i></i>KG</span>' : ''}</td><td class="mono">${esc(s.admission_no)}</td><td>${esc(s.class_sec || '—')}</td><td>${esc(s.village || '—')}</td>${bus === 'KG' && isOut ? `<td>${s.bus_no ? esc(busName(s.bus_no)) : '—'}</td>` : ''}${editCell(s)}</tr>`;
+  const head = (onBus) => `<thead><tr>${onBus && canMark ? '<th class="att-tick">Present</th>' : ''}<th>Student</th><th>Admission no</th><th>Class</th><th>Village</th>${bus === 'KG' && isOut ? '<th>Bus</th>' : ''}${canEdit ? '<th></th>' : ''}</tr></thead>`;
   const byStop = new Map((attState.session === 'Late evening' ? cur.late_stops || [] : cur.stops).map((s) => [s, []]));
   const noStop = [];
   for (const s of [...mine, ...away]) (byStop.get(s.stop) || noStop).push(s);
@@ -2677,7 +2678,7 @@ async function viewAttendance(busArg = '') {
     let last = null;
     for (const s of sorted) {
       const v = s.village || '';
-      if (v !== last) { const n = sorted.filter((x) => (x.village || '') === v).length; outRows.push(`<tr class="att-village" data-village-head="${esc(v)}"><th colspan="${4 + (canEdit ? 1 : 0)}">${esc(v || 'No village')} · ${n} student${n === 1 ? '' : 's'}</th></tr>`); last = v; }
+      if (v !== last) { const n = sorted.filter((x) => (x.village || '') === v).length; outRows.push(`<tr class="att-village" data-village-head="${esc(v)}"><th colspan="${4 + (bus === 'KG' ? 1 : 0) + (canEdit ? 1 : 0)}">${esc(v || 'No village')} · ${n} student${n === 1 ? '' : 's'}</th></tr>`); last = v; }
       outRows.push(row(s, false));
     }
   }
@@ -2693,9 +2694,9 @@ async function viewAttendance(busArg = '') {
   const tripName = { Morning: 'Morning trip (to school)', Evening: 'Evening trip (home)', 'Late evening': `Late evening trip${cur.late_time ? ` (${clock12(cur.late_time)})` : ''}` };
 
   main.innerHTML = `
-    <div class="topbar"><div><h1>Attendance</h1><p class="sub">${userRole === 'driver' ? 'The students on your bus, by stop' : isOut ? (busArg === 'Hostel' ? 'Students who stay in the school hostel and ride no bus, by village' : 'Students who come by other public or private transport instead of a school bus, by village') : canMark ? 'Tick the students who were on the bus for a trip, then save · the students not on a bus yet are at the bottom' : 'The students on each bus, by stop'}</p></div>
+    <div class="topbar"><div><h1>Attendance</h1><p class="sub">${userRole === 'driver' ? 'The students on your bus, by stop' : isOut ? (busArg === 'KG' ? 'KG students: they come by their usual bus but pay no bus fee, by village' : busArg === 'Hostel' ? 'Students who stay in the school hostel and ride no bus, by village' : 'Students who come by other public or private transport instead of a school bus, by village') : canMark ? 'Tick the students who were on the bus for a trip, then save · the students not on a bus yet are at the bottom' : 'The students on each bus, by stop'}</p></div>
       ${canEdit ? '<button class="btn" type="button" id="st-add">+ Add a student</button>' : ''}</div>
-    <div class="panel tt-head"><div class="fgroup"><label for="att-bus">Bus</label>${userRole === 'driver' ? `<b>${esc(busName(bus))}</b>` : `<select id="att-bus">${buses.map((b) => `<option value="${esc(b.bus_no)}" ${b.bus_no === bus ? 'selected' : ''}>${esc(busName(b.bus_no))} · ${b.count} student${b.count === 1 ? '' : 's'}</option>`).join('')}<option value="Outbus" ${isOut && busArg === 'Outbus' ? 'selected' : ''}>Outbus · ${data.outbus} student${data.outbus === 1 ? '' : 's'}</option><option value="Hostel" ${isOut && busArg === 'Hostel' ? 'selected' : ''}>Hostel · ${data.hostel || 0} student${data.hostel === 1 ? '' : 's'}</option></select>`}</div>
+    <div class="panel tt-head"><div class="fgroup"><label for="att-bus">Bus</label>${userRole === 'driver' ? `<b>${esc(busName(bus))}</b>` : `<select id="att-bus">${buses.map((b) => `<option value="${esc(b.bus_no)}" ${b.bus_no === bus ? 'selected' : ''}>${esc(busName(b.bus_no))} · ${b.count} student${b.count === 1 ? '' : 's'}</option>`).join('')}<option value="Outbus" ${isOut && busArg === 'Outbus' ? 'selected' : ''}>Outbus · ${data.outbus} student${data.outbus === 1 ? '' : 's'}</option><option value="Hostel" ${isOut && busArg === 'Hostel' ? 'selected' : ''}>Hostel · ${data.hostel || 0} student${data.hostel === 1 ? '' : 's'}</option><option value="KG" ${isOut && busArg === 'KG' ? 'selected' : ''}>KG (no fee) · ${data.kg || 0} student${data.kg === 1 ? '' : 's'}</option></select>`}</div>
       ${canMark && !isOut ? `<div class="fgroup"><label for="att-date">Date</label><input type="date" id="att-date" max="${todayStr}" value="${esc(attState.date)}"></div>
       <div class="fgroup"><label for="att-session">Trip</label><select id="att-session">${['Morning', 'Evening', ...(cur.has_late_trip ? ['Late evening'] : [])].map((t) => `<option value="${t}" ${t === attState.session ? 'selected' : ''}>${tripName[t]}</option>`).join('')}</select></div>` : ''}
       <input type="search" id="att-search" placeholder="Search students…" aria-label="Search students"></div>
@@ -2707,7 +2708,7 @@ async function viewAttendance(busArg = '') {
     ${canMark && !isOut && attState.session === 'Evening' && lateAway ? `<p class="hint">${lateAway} student${lateAway === 1 ? '' : 's'} of ${esc(label)} go${lateAway === 1 ? 'es' : ''} on the late evening trip instead, so they are not in this list.</p>` : ''}
     <div id="bus-changes-slot"></div>
     ${canMark && !isOut && mine.length ? `<div class="att-bar"><button type="button" class="btn ghost" id="att-all">Mark all present</button> <button type="button" class="btn ghost" id="att-none">Clear</button> <button type="button" class="btn" id="att-save">Save attendance</button> <span class="hint" id="att-dirty"></span></div>` : ''}
-    ${isOut ? (outRows.length ? `<div class="panel report-panel"><div class="tbl-wrap"><table>${head(false)}<tbody>${outRows.join('')}</tbody></table></div></div>` : '<div class="panel report-panel"><p class="hint" style="padding:14px">No student is on ${busArg} yet. Choose ${busArg} when you edit a student, or for a whole village under Not on a bus yet.</p></div>') : cur.stops.length || noStop.length ? `<div class="panel report-panel att-group"><div class="tbl-wrap"><table>${head(true)}<tbody>${cur.stops.map((s) => stopRows(s, byStop.get(s))).join('')}${noStop.length ? stopRows('No stop chosen yet', noStop, 'att-nostop') : ''}</tbody></table></div></div>` : '<div class="panel report-panel"><p class="hint" style="padding:14px">This bus has no stops yet. Add its stops on the Timetable page.</p></div>'}
+    ${isOut ? (outRows.length ? `<div class="panel report-panel"><div class="tbl-wrap"><table>${head(false)}<tbody>${outRows.join('')}</tbody></table></div></div>` : `<div class="panel report-panel"><p class="hint" style="padding:14px">${busArg === 'KG' ? 'No KG student yet. Add a student whose class is LKG, UKG or KG, or change a student\'s class.' : `No student is on ${busArg} yet. Choose ${busArg} when you edit a student, or for a whole village under Not on a bus yet.`}</p></div>`) : cur.stops.length || noStop.length ? `<div class="panel report-panel att-group"><div class="tbl-wrap"><table>${head(true)}<tbody>${cur.stops.map((s) => stopRows(s, byStop.get(s))).join('')}${noStop.length ? stopRows('No stop chosen yet', noStop, 'att-nostop') : ''}</tbody></table></div></div>` : '<div class="panel report-panel"><p class="hint" style="padding:14px">This bus has no stops yet. Add its stops on the Timetable page.</p></div>'}
     ${canEdit && waiting.length ? `<div class="panel report-panel" id="att-waiting"><div class="panel-h"><h2>Not on a bus yet · ${waiting.length}</h2><span class="hint">Put a whole village on a bus at once, or open a student to choose the bus and stop</span></div>
       <div class="tbl-wrap"><table>${head(false)}<tbody>${villageRows.join('')}</tbody></table></div></div>` : ''}`;
 
@@ -2769,6 +2770,7 @@ function wireBusStop(dlg, data, prefix, stop) {
 
 // "X - A", "XII - B", "10th" -> "X", "XII", "X" (the same reading as the server's, for the late evening classes)
 const ROMAN_CLASSES = ['', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII'];
+const isKgClass = (c) => /^\s*(l\.?\s*kg|u\.?\s*kg|pre[\s-]*kg|kg|nursery)\b/i.test(String(c || '')); // KG students ride the bus and pay no fee
 function classOfText(text) {
   const first = String(text || '').trim().toUpperCase().replace(/^(CLASS|STD|STANDARD)\.?\s*/, '').split(/[\s\-–./,]+/)[0] || '';
   const digits = first.match(/^(\d{1,2})(ST|ND|RD|TH)?$/);
