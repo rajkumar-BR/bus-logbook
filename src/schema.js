@@ -204,6 +204,7 @@ export const DEFAULT_SETTINGS = [
   ['late_evening_classes', 'X,XII'], // classes that can have an evening bus of their own (the late evening trip)
   ['bus_change_days', '15'], // a temporary bus change this long (or longer) reminds the office to collect the extra bus fee
   ['ai_enabled', 'TRUE'],
+  ['academic_year', ''], // like 2026-27: set when the new academic year is started (students move up a class); stops it being done twice
   ['allowed_users', ''],
   ['reminder_emails', ''],
 ];

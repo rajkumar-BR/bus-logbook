@@ -2547,7 +2547,50 @@ async function viewSettings() {
       <h2>Bills</h2>
       <div class="field fu-check"><label for="set-ai"><input id="set-ai" type="checkbox" ${s.ai_enabled ? 'checked' : ''}><span>Read bills with AI when a photo is added</span></label></div>
       <div class="btns"><button class="btn" type="submit">Save settings</button></div>
-    </form>`;
+    </form>
+    <div class="panel set-form" id="year-panel">
+      <h2>New academic year</h2>
+      <p class="hint">Moves every student up one class: LKG to UKG, UKG to I, I to II … XI to XII, and class XII leaves the school (kept in the history, not deleted). Do it once a year, before school reopens, then add the new admissions with <a href="#import">Import → New students</a>. ${s.academic_year ? `The last year started was <b>${esc(s.academic_year)}</b>.` : 'No year has been started yet.'}</p>
+      <div class="field" style="max-width:260px"><label for="yr-year">The new academic year</label><input id="yr-year" placeholder="2027-28" autocomplete="off"></div>
+      <div class="btns"><button class="btn ghost" type="button" id="yr-preview">Show what will change</button> <button class="btn ghost" type="button" id="yr-backup">Download the student list first (CSV)</button></div>
+      <div id="yr-result"></div>
+    </div>`;
+  const yrResult = $('#yr-result');
+  const stepName = (x) => `${x.from} → ${x.to || 'leaves the school'}`;
+  const nameList = (list) => list.map((x) => `${esc(x.name)} <span class="hint">${esc(x.admission_no)} · ${esc(x.class_sec)}${x.to ? ` → ${esc(x.to)}` : ''}</span>`).join('<br>');
+  $('#yr-backup').addEventListener('click', async () => {
+    const d = await api('/api/students');
+    const q = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const text = ['Admission no,Student,Class,Village,Bus,Stop,Evening bus,Evening stop', ...d.students.map((x) => [x.admission_no, x.name, x.class_sec, x.village, x.bus_no, x.stop, x.evening_bus_no, x.evening_stop].map(q).join(','))].join('\n');
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([text], { type: 'text/csv' }));
+    a.download = `Students before the new year ${new Date().toLocaleDateString('en-CA')}.csv`;
+    a.click();
+  });
+  $('#yr-preview').addEventListener('click', async () => {
+    const year = $('#yr-year').value.trim();
+    yrResult.innerHTML = '<p class="loading">Working it out…</p>';
+    try {
+      const p = await api(`/api/academic-year?year=${encodeURIComponent(year)}`);
+      yrResult.innerHTML = `<div style="margin-top:14px"><b>${plural(p.students, 'student', 'students')} · ${plural(p.leaving, 'student leaves', 'students leave')} after class XII</b>
+        <div class="tbl-wrap"><table><thead><tr><th>Move</th><th class="num">Students</th></tr></thead><tbody>${p.steps.map((x) => `<tr><td>${esc(stepName(x))}</td><td class="num mono">${x.count}</td></tr>`).join('')}</tbody></table></div>
+        ${p.unreadable.length ? `<p class="hint" style="color:var(--warn)"><b>${plural(p.unreadable.length, 'student has', 'students have')} a class the app cannot move</b> (for example just "KG"). They stay as they are: change their class by hand.<br>${nameList(p.unreadable)}</p>` : ''}
+        ${p.entering_late.length ? `<p class="hint"><b>${plural(p.entering_late.length, 'student', 'students')} move into a late evening class.</b> Set their late evening bus afterwards on the Attendance page.</p>` : ''}
+        ${p.losing_late.length ? `<p class="hint"><b>${plural(p.losing_late.length, 'student', 'students')} leave a late evening class</b>, so their late evening bus is cleared.</p>` : ''}
+        <div class="btns"><button class="btn" type="button" id="yr-go"${year ? '' : ' disabled'}>Start ${esc(year || 'the new year')}: move everyone up</button></div>
+        ${year ? '' : '<p class="hint">Write the new academic year above (like 2027-28) to start it.</p>'}</div>`;
+      $('#yr-go')?.addEventListener('click', async (ev) => {
+        if (!confirm(`Move ${p.students - p.unreadable.length} students up a class and let ${p.leaving} leave, for ${year}? This is done once a year. Download the student list first if you have not.`)) return;
+        ev.target.disabled = true;
+        try {
+          const r = await postJSON('/api/academic-year', { year });
+          listsCache = null; listsAge = 0;
+          toast(`${year} started: ${r.moved} students moved up, ${r.leaving} left.`);
+          await viewSettings();
+        } catch (err) { yrResult.innerHTML = `<div class="error">${esc(err.message)}</div>`; }
+      });
+    } catch (err) { yrResult.innerHTML = `<div class="error">${esc(err.message)}</div>`; }
+  });
   const warn = () => {
     const off = $$('input[name="late"]').filter((b) => !b.checked && Number(b.dataset.evening) > 0);
     const w = $('#set-warn');
@@ -3402,13 +3445,14 @@ const IMPORT_LABELS = { Buses: 'Buses', Entries: 'Service visits', 'Parts change
 const plural = (n, one, many) => `${n.toLocaleString('en-IN')} ${n === 1 ? one : many}`;
 
 // What the Import page brings in: the bus records of a workbook (bills, parts, documents), or the fuel station's monthly statements
-const importKindPicker = (kind) => `<div class="panel" style="margin-bottom:18px;padding:14px 16px"><div class="field" style="max-width:420px"><label for="imp-kind">What are you importing?</label><select id="imp-kind"><option value="records" ${kind === 'records' ? 'selected' : ''}>Bus records (bills, parts changed, documents…)</option><option value="fuel" ${kind === 'fuel' ? 'selected' : ''}>Fuel expense (monthly fuel station statements)</option><option value="fees" ${kind === 'fees' ? 'selected' : ''}>Fee collection (bus fee receipts)</option></select></div>
+const importKindPicker = (kind) => `<div class="panel" style="margin-bottom:18px;padding:14px 16px"><div class="field" style="max-width:420px"><label for="imp-kind">What are you importing?</label><select id="imp-kind"><option value="records" ${kind === 'records' ? 'selected' : ''}>Bus records (bills, parts changed, documents…)</option><option value="fuel" ${kind === 'fuel' ? 'selected' : ''}>Fuel expense (monthly fuel station statements)</option><option value="fees" ${kind === 'fees' ? 'selected' : ''}>Fee collection (bus fee receipts)</option><option value="students" ${kind === 'students' ? 'selected' : ''}>New students (admissions)</option></select></div>
   <p class="hint" style="margin:12px 0 0;max-width:760px"><b>Duplicate check.</b> ${{
     records: 'A repair or service visit that is already in the app (the same Entry ID, or the same bus, date, kind, system, problem, bill number and amount) is skipped, and so are its parts. A bus already in the app is skipped. Loading the same file twice does not add anything twice.',
     fuel: 'A fuel bill is skipped when the same bill number is already in the app for that bus, or when that bus already has a fill on the same day with the same litres and amount (for example one typed in by hand), or when the same bill is twice in the files. The same goes for oil, water and acid lines. Loading the same statement twice does not add anything twice. The skipped ones are listed below, with the reason.',
+    students: 'A student whose admission number is already in the app is skipped, and so is the same admission number twice in the file. Nothing already in the app is changed, so a file with old and new students can be loaded safely. A student whose village is a stop of exactly one bus is put on that bus; the others wait for the office to place them.',
     fees: 'A payment already in the app is skipped: the same receipt number, student, term, amount and date. A student paying Term 1, Term 2 and Term 3 is not a duplicate, because the term is different, even when the amounts match. Fee income already entered earlier for that bus and day is also skipped, and so is the same payment appearing twice in the files.',
   }[kind]}</p></div>`;
-const wireImportKind = () => $('#imp-kind').addEventListener('change', (e) => { if (e.target.value === 'fuel') viewImportFuel(); else if (e.target.value === 'fees') viewImportFees(); else viewImport(); });
+const wireImportKind = () => $('#imp-kind').addEventListener('change', (e) => { if (e.target.value === 'fuel') viewImportFuel(); else if (e.target.value === 'fees') viewImportFees(); else if (e.target.value === 'students') viewImportStudents(); else viewImport(); });
 
 // Fee collection: the school's fee receipt report (the MAY (3-10) Bus fees collection report layout). Checked first, saved on "Import".
 // A payment already in the app (same receipt, student, term and amount) is skipped; paying term 1, 2 and 3 is not a duplicate.
@@ -3484,6 +3528,72 @@ function viewImportFees() {
   const pick = (list) => { files = [...list].filter((f) => /\.xlsx$/i.test(f.name)); check(); };
   $('#feimp-files').addEventListener('change', (e) => pick(e.target.files));
   const drop = $('#feimp-drop');
+  ['dragenter', 'dragover'].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.add('over'); }));
+  ['dragleave', 'drop'].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.remove('over'); }));
+  drop.addEventListener('drop', (e) => pick(e.dataTransfer.files));
+}
+
+// New students: an Excel file shaped like the bus pass list (Sl, Student Name, Admn No, Class - Sec, Route). Checked first, saved on "Import".
+function viewImportStudents() {
+  let file = null;
+  main.innerHTML = `
+    <div class="topbar"><div><h1>Import from Excel</h1><p class="sub">Bring in the records you already keep in an Excel file</p></div></div>
+    ${importKindPicker('students')}
+    <div class="panel" style="margin-bottom:18px">
+      <div class="panel-h"><h2>1. Choose the students file</h2></div>
+      <div class="busform">
+        <div class="drop" id="simp-drop">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M12 15V4M7 9l5-5 5 5"/><path d="M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4"/></svg>
+          <b>Drop the students file here</b>
+          <div class="row"><label class="btn ghost" for="simp-file" style="cursor:pointer">Choose a file</label></div>
+          <input type="file" id="simp-file" accept=".xlsx" hidden>
+          <span class="hint" id="simp-name">Nothing is saved until you confirm in step 2.</span>
+        </div>
+        <div style="grid-column:1/-1"><b>Sample template</b> <a href="/api/import/students/template" download>Download the sample file (.xlsx)</a></div>
+        <p class="hint" style="grid-column:1/-1;margin:0">The columns are: <b>Sl, Student Name, Admn No, Class - Sec, Route</b> (like the bus pass students list). Write the class as <b>LKG - A</b>, <b>UKG - A</b>, <b>I - B</b> … <b>XII - A</b>; LKG and UKG students are counted as KG (no fee). The Route is the student's village.</p>
+      </div>
+    </div>
+    <div id="simp-result"></div>`;
+  wireImportKind();
+  const result = $('#simp-result');
+  const send = (commit) => { const body = new FormData(); body.append('file', file); body.append('commit', commit ? '1' : '0'); return api('/api/import/students', { method: 'POST', body }); };
+  async function check() {
+    $('#simp-name').textContent = file ? file.name : 'Nothing chosen yet';
+    if (!file) { result.innerHTML = ''; return; }
+    result.innerHTML = '<p class="loading">Reading the file…</p>';
+    try { render(await send(false)); } catch (err) { result.innerHTML = `<div class="error">${esc(err.message)}</div>`; }
+  }
+  function render(p) {
+    const s = p.summary;
+    const rows = (list, why) => list.map((x) => `<tr><td class="mono">row ${x.row}</td><td>${esc(x.name)}</td><td class="mono">${esc(x.admission_no)}</td><td>${esc(x.class_sec)}</td><td>${esc(x.village)}</td><td>${esc(why ? x.why : x.bus_no ? busName(x.bus_no) : 'No bus yet')}</td></tr>`).join('');
+    const head = (last) => `<thead><tr><th>Where</th><th>Student</th><th>Admission no</th><th>Class</th><th>Village</th><th>${last}</th></tr></thead>`;
+    result.innerHTML = `<div class="panel">
+      <div class="panel-h"><h2>2. Check, then import</h2></div>
+      <div style="padding:14px 16px"><b style="font-size:16px">${s.new ? `Ready to add ${plural(s.new, 'student', 'students')}` : 'Nothing new to import'}</b>
+        <span class="hint"> · ${s.on_a_bus} on a bus, ${s.no_bus} with no bus yet · ${s.already} already in the app and skipped${s.problems ? ` · <span style="color:var(--warn)">${s.problems} rows have a problem</span>` : ''}</span></div>
+      ${s.per_bus.length ? `<div class="tbl-wrap"><table><thead><tr><th>Bus</th><th>New students</th></tr></thead><tbody>${s.per_bus.map((b) => `<tr><td>${esc(busName(b.bus_no))}</td><td class="mono">${b.count}</td></tr>`).join('')}</tbody></table></div>` : ''}
+      ${p.students.length ? `<details style="padding:12px 16px"><summary><b>The new students (${p.students.length})</b></summary><div class="tbl-wrap"><table>${head('Bus')}<tbody>${rows(p.students, false)}</tbody></table></div></details>` : ''}
+      ${p.already.length ? `<details style="padding:12px 16px"><summary><b>Already in the app (${p.already.length})</b> <span class="hint">· skipped</span></summary><div class="tbl-wrap"><table>${head('Why')}<tbody>${rows(p.already, true)}</tbody></table></div></details>` : ''}
+      ${p.problems.length ? `<details style="padding:12px 16px" open><summary><b>Not loaded (${p.problems.length})</b></summary><div class="tbl-wrap"><table>${head('Why')}<tbody>${rows(p.problems, true)}</tbody></table></div></details>` : ''}
+      <div class="btns" style="padding:0 16px 16px"><button class="btn" id="simp-go" type="button"${s.new ? '' : ' disabled'}>Add ${s.new ? plural(s.new, 'student', 'students') : ''}</button> <button class="btn ghost" id="simp-other" type="button">Choose a different file</button></div>
+    </div>`;
+    $('#simp-other').addEventListener('click', () => $('#simp-file').click());
+    $('#simp-go').addEventListener('click', async (ev) => {
+      ev.target.disabled = true;
+      ev.target.textContent = 'Adding…';
+      try {
+        const done = await send(true);
+        listsCache = null; listsAge = 0;
+        result.innerHTML = `<div class="panel" style="padding:18px 16px"><b style="font-size:16px">Added ${plural(done.added, 'student', 'students')}.</b>
+          <p class="hint">${done.on_a_bus} on a bus. ${done.not_on_a_bus ? `${done.not_on_a_bus} have no bus yet: place them on the <a href="#attendance">Attendance page</a> (under Not on a bus yet).` : ''}</p>
+          <div class="btns"><button class="btn ghost" type="button" id="simp-again">Import another file</button></div></div>`;
+        $('#simp-again').addEventListener('click', () => viewImportStudents());
+      } catch (err) { result.innerHTML = `<div class="error">${esc(err.message)}</div>`; }
+    });
+  }
+  const pick = (list) => { file = [...list].find((f) => /\.xlsx$/i.test(f.name)) || null; check(); };
+  $('#simp-file').addEventListener('change', (e) => pick(e.target.files));
+  const drop = $('#simp-drop');
   ['dragenter', 'dragover'].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.add('over'); }));
   ['dragleave', 'drop'].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.remove('over'); }));
   drop.addEventListener('drop', (e) => pick(e.dataTransfer.files));

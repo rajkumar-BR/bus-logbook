@@ -16,6 +16,7 @@ import { createAttendance } from './src/attendance.js';
 import { planFuelImport, applyFuelImport } from './src/fuel-import.js';
 import { planFeeImport, applyFeeImport, feeTemplate } from './src/fee-import.js';
 import { statementTemplate, kmSheetTemplate } from './src/fuel-import.js';
+import { planStudentImport, applyStudentImport, studentTemplate } from './src/student-import.js';
 import { createAccounts } from './src/accounts.js';
 import { contentTypeFor, isSafeLink } from './src/storage/files.js';
 import { createBillReader, UserError } from './src/ai.js';
@@ -509,6 +510,16 @@ const xlsxDownload = (name, make) => async (req, res, next) => {
 };
 app.get('/api/import/fuel/statement-template', xlsxDownload('Fuel statement template.xlsx', statementTemplate));
 app.get('/api/import/fuel/km-template', xlsxDownload('Fuel km sheet template.xlsx', kmSheetTemplate));
+app.get('/api/import/students/template', xlsxDownload('New students template.xlsx', studentTemplate));
+app.post('/api/import/students', importUpload.single('file'), wrap(async (req) => {
+  if (!req.file) throw new UserError('Choose the students file (.xlsx).');
+  const plan = await planStudentImport({ service: req.service, source: req.file.buffer });
+  if (req.body.commit !== '1') return plan;
+  return { ...plan, ...(await applyStudentImport({ service: req.service, plan })) };
+}));
+// The new academic year (management): students move up a class; without commit it only shows the plan
+app.get('/api/academic-year', wrap((req) => req.service.startAcademicYear({ year: String(req.query.year || '') })));
+app.post('/api/academic-year', wrap((req) => req.service.startAcademicYear({ year: String((req.body || {}).year || ''), commit: true })));
 app.get('/api/import/fees/template', async (req, res, next) => {
   try {
     res.set({ 'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'Content-Disposition': 'attachment; filename="Bus fees collection template.xlsx"' });

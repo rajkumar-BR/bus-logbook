@@ -8,6 +8,7 @@ import { KINDS, STATUS, DEFAULT_LISTS, EXPENSE_CATEGORIES, FUEL_EXPENSE_CATEGORI
 
 const canon = (s) => SYSTEM_ALIASES[s] || s;
 import * as L from './logic.js';
+import { planPromotion } from './promotion.js';
 import { LATE, classOf, parseClasses, lateClassesOf, hasLateEvening, changeDays, feeDue, tripRoster, isKg } from './placement.js';
 import * as I from './importer.js';
 import { UserError } from './ai.js';
@@ -1958,6 +1959,7 @@ export function createService(storage, { readBill = null, today = localToday, us
       bus_change_days: Number(set.bus_change_days) || 15,
       repeat_window_days: Number(set.repeat_window_days) || 180,
       ai_enabled: String(set.ai_enabled).toUpperCase() !== 'FALSE',
+      academic_year: String(set.academic_year || ''),
       all_classes: CLASS_ORDER.map((c) => ({ class: c, students: students.filter((x) => classOf(x.class_sec) === c).length, with_evening_bus: students.filter((x) => classOf(x.class_sec) === c && x.evening_bus_no).length })),
     };
   }
@@ -1985,6 +1987,59 @@ export function createService(storage, { readBill = null, today = localToday, us
       }
     });
     return getSettings();
+  }
+
+  // ---------- The new academic year: every student moves up a class (LKG > UKG > I ... XII), and class XII leaves.
+  // Without commit it only shows the plan. The year (like 2027-28) is kept in Settings, so the same year cannot be started twice.
+  async function startAcademicYear(input = {}) {
+    const year = String(input.year ?? '').trim();
+    if (year) {
+      const m = year.match(/^(\d{4})-(\d{2})$/);
+      if (!m || (Number(m[1]) + 1) % 100 !== Number(m[2])) throw new UserError('Write the academic year like 2027-28.');
+    }
+    const commit = input.commit === true || input.commit === '1' || input.commit === 'true';
+    if (commit && !year) throw new UserError('Write the new academic year, like 2027-28.');
+    const describe = (settingRows, studentRows) => {
+      const set = settingsOf(settingRows);
+      const plan = planPromotion(liveStudents(studentRows), lateClassesOf(set));
+      if (year && String(set.academic_year || '') === year) throw new UserError(`The academic year ${year} has already been started. Students move up only once a year.`);
+      return { plan, current_year: String(set.academic_year || ''), late_classes: lateClassesOf(set) };
+    };
+    const brief = (s) => ({ student_id: s.student_id, name: s.name, admission_no: s.admission_no, class_sec: s.class_sec, bus_no: s.bus_no || '' });
+    const shape = (d, extra = {}) => ({
+      current_year: d.current_year, year, students: d.plan.items.length + d.plan.unreadable.length,
+      steps: d.plan.steps, leaving: d.plan.leaving,
+      unreadable: d.plan.unreadable.map(brief),
+      entering_late: d.plan.entering_late.map((i) => ({ ...brief(i.student), to: i.to })),
+      losing_late: d.plan.losing_late.map((i) => ({ ...brief(i.student), to: i.to })),
+      ...extra,
+    });
+    if (!commit) {
+      const [settingRows, studentRows] = await (storage.readMany ? storage.readMany(['Settings', 'Students']) : Promise.all([storage.read('Settings'), storage.read('Students')]));
+      return shape(describe(settingRows, studentRows), { done: false });
+    }
+    const now = localNow();
+    return storage.transact((tx) => {
+      const d = describe(tx.read('Settings'), tx.read('Students'));
+      const late = d.late_classes;
+      let moved = 0;
+      for (const i of d.plan.items) {
+        const s = i.student;
+        if (!i.to) {
+          tx.update('Students', (r) => r.student_id === s.student_id, { record_status: 'Removed' });
+          tx.append('Change log', [{ timestamp: now, user, action: 'Removed', tab: 'Students', record_id: s.admission_no, field: '', old_value: `${s.name}, ${s.class_sec}`, new_value: `Left the school after class XII (academic year ${year})` }]);
+          continue;
+        }
+        const patch = { class_sec: i.class_sec };
+        if (s.evening_bus_no && !late.includes(i.to)) { patch.evening_bus_no = ''; patch.evening_stop = ''; } // no longer a late evening class
+        tx.update('Students', (r) => r.student_id === s.student_id, patch);
+        tx.append('Change log', [{ timestamp: now, user, action: 'Edited', tab: 'Students', record_id: s.admission_no, field: 'class_sec', old_value: s.class_sec, new_value: i.class_sec }]);
+        moved++;
+      }
+      if (tx.read('Settings').some((r) => r.key === 'academic_year')) tx.update('Settings', (r) => r.key === 'academic_year', { value: year }); else tx.append('Settings', [{ key: 'academic_year', value: year }]);
+      tx.append('Change log', [{ timestamp: now, user, action: 'Changed', tab: 'Settings', record_id: 'academic_year', field: 'academic_year', old_value: d.current_year, new_value: `${year}: ${moved} students moved up a class, ${d.plan.leaving} left after class XII, ${d.plan.unreadable.length} not changed` }]);
+      return shape(d, { done: true, moved });
+    });
   }
 
   // ---------- Bus changes: a student rides another bus for some days (both morning and evening). From the change's first day to its last day,
@@ -2628,5 +2683,5 @@ export function createService(storage, { readBill = null, today = localToday, us
     return I.buildTemplate({ kinds: lists.entry_kinds, systems: lists.systems });
   }
 
-  return { getLists, getFleet, getBus, getBusBasic, getEntry, getRepeats, getDailyReport, getMonthlyExpenses, getExpenseDetail, getFees, addFee, updateFee, removeFee, listOutpasses, addOutpass, updateOutpass, returnOutpass, removeOutpass, getFuel, getFuelReport, addFuel, updateFuel, removeFuel, addDieselPrice, removeDieselPrice, getStudents, getStudentReport, getSettings, saveSettings, listBusChanges, addBusChange, updateBusChange, noteBusChangeFee, removeBusChange, addLateTrip, addStudent, updateStudent, removeStudent, addStudents, assignVillage, getTimetable, loadTimetable, addStop, updateStop, updateStopLocation, removeStop, setTripKm, removeTrip, saveDailyReport, saveExpense, addExpenseCategory, setTripTimes, updateTrip, getTyres, addTyres, moveTyres, returnRetread, updateTyreCosts, getTripPlans, checkRepeat, readBillFields, addBusDocument, removeBusDocument, saveEntry, voidEntry, addBus, updateBus, listBuses, listBusRoutes, getChangeLog, importWorkbook, importTemplate };
+  return { getLists, getFleet, getBus, getBusBasic, getEntry, getRepeats, getDailyReport, getMonthlyExpenses, getExpenseDetail, getFees, addFee, updateFee, removeFee, listOutpasses, addOutpass, updateOutpass, returnOutpass, removeOutpass, getFuel, getFuelReport, addFuel, updateFuel, removeFuel, addDieselPrice, removeDieselPrice, getStudents, getStudentReport, getSettings, saveSettings, listBusChanges, addBusChange, updateBusChange, noteBusChangeFee, removeBusChange, addLateTrip, addStudent, updateStudent, removeStudent, addStudents, startAcademicYear, assignVillage, getTimetable, loadTimetable, addStop, updateStop, updateStopLocation, removeStop, setTripKm, removeTrip, saveDailyReport, saveExpense, addExpenseCategory, setTripTimes, updateTrip, getTyres, addTyres, moveTyres, returnRetread, updateTyreCosts, getTripPlans, checkRepeat, readBillFields, addBusDocument, removeBusDocument, saveEntry, voidEntry, addBus, updateBus, listBuses, listBusRoutes, getChangeLog, importWorkbook, importTemplate };
 }
