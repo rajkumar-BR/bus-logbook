@@ -1582,8 +1582,7 @@ async function renderFuelTab(busNo, slot) {
       <form class="trip-form" id="fuel-form" novalidate>
         <div class="error full" id="fu-error" hidden></div>
         <div class="field"><label for="fu-fuel">Fuel<span class="req">*</span></label><select id="fu-fuel"><option value="Diesel">Diesel</option><option value="Petrol">Petrol</option></select></div>
-        <div class="field full"><label for="fu-type">Fuel record type<span class="req">*</span></label><select id="fu-type"><option value="Refuelling">Refuelling</option><option value="Interval">Interval</option></select>
-          <span class="hint">Use Refuelling for a purchase; use Interval for verified full-tank mileage.</span></div>
+        <input type="hidden" id="fu-type" value="Refuelling">
         <div class="field full fu-check"><label for="fu-full"><input id="fu-full" type="checkbox"><span>Full tank</span></label>
           <span class="hint">Tick only when the tank was filled completely. Date and odometer are required for this fill.</span></div>
         <div class="field"><label for="fu-date">Date (blank = today)</label><input id="fu-date" type="date" max="${esc(data.today)}" value="${esc(data.today)}"></div>
