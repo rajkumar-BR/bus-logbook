@@ -62,6 +62,9 @@ let listsCache = null;
 let listsAge = 0; // when the lists were fetched (0 = they must be fetched again)
 const LISTS_FRESH_MS = 60 * 1000;
 // What a vehicle is called on screen: "Bus 04" for a bus; a car, auto or van that runs no school trips goes by its model.
+// the model of a bus (blank when not recorded), for the Model column of the bus reports
+const busModel = (no) => ((listsCache?.buses || []).find((x) => x.bus_no === String(no))?.model || '');
+const modelCell = (no) => `<td>${esc(busModel(no) || '—')}</td>`;
 function busName(no) {
   const b = (listsCache?.buses || []).find((x) => x.bus_no === String(no));
   if (no === 'Outbus' || no === 'Hostel') return no; // students who come by other transport, or stay in the hostel: not a bus
@@ -886,11 +889,11 @@ async function viewFuelBetween(fromPart, toPart, busPart) {
     </div>
     ${selectedBus ? '' : `<div class="panel report-panel">
       <div class="panel-h"><h2>Mileage of each bus, month by month</h2><span class="hint">km per litre · under each figure, the change from the month before (green = better) · ≈ means an estimate</span></div>
-      <div class="tbl-wrap"><table><thead><tr><th>Bus / registration</th>${range.months.map((ym) => `<th>${esc(monthLabel(ym))}</th>`).join('')}</tr></thead>
+      <div class="tbl-wrap"><table><thead><tr><th>Bus / registration</th><th>Model</th>${range.months.map((ym) => `<th>${esc(monthLabel(ym))}</th>`).join('')}</tr></thead>
       <tbody>${lists.buses.map((b) => {
         const at = (i) => reports[i].buses.find((x) => x.bus_no === b.bus_no);
-        return `<tr><td><b>${esc(busName(b.bus_no))}</b><div class="hint">${esc(at(0)?.reg_no || '')}</div></td>${range.months.map((ym, i) => { const c = at(i + 1); return `<td class="mono">${c && c.mileage !== '' ? kmpl(c.mileage, c.estimated) : '<span class="hint">—</span>'}${c ? deltaHtml(c.mileage, at(i)?.mileage ?? '', { good: true, money: false, unit: ' km/L' }) : ''}</td>`; }).join('')}</tr>`;
-      }).join('') || '<tr><td class="hint">No buses.</td></tr>'}</tbody></table></div>
+        return `<tr><td><b>${esc(busName(b.bus_no))}</b><div class="hint">${esc(at(0)?.reg_no || '')}</div></td>${modelCell(b.bus_no)}${range.months.map((ym, i) => { const c = at(i + 1); return `<td class="mono">${c && c.mileage !== '' ? kmpl(c.mileage, c.estimated) : '<span class="hint">—</span>'}${c ? deltaHtml(c.mileage, at(i)?.mileage ?? '', { good: true, money: false, unit: ' km/L' }) : ''}</td>`; }).join('')}</tr>`;
+      }).join('') || '<tr><td colspan="2" class="hint">No buses.</td></tr>'}</tbody></table></div>
     </div>`}`;
   wireRangeFilter('frb', 'fuelreport');
 
@@ -980,12 +983,12 @@ async function viewMonthlyYearlyReport(arg = '') {
     </div>
     <div class="panel report-panel">
       <div class="panel-h"><h2>${selectedBus ? `${esc(busName(selectedBus))}` : 'Buses'} · ${esc(periodName)}</h2><span class="hint">Income = fees collected (each bus's Fees collected tab), plus any income entered earlier in Record a bus day · Running costs = daily running, diesel, salary, beta · Insurance &amp; compliance = insurance, F.C, tax, broker · Repair &amp; maintenance = bills · hover a figure for its split · click a row for the actual expenses</span></div>
-      <div class="tbl-wrap"><table><thead><tr><th>Bus / driver</th><th>Income</th>${GROUPS.map((g) => `<th>${g.name}</th>`).join('')}<th>Total expenses</th><th>Net</th></tr></thead>
+      <div class="tbl-wrap"><table><thead><tr><th>Bus / driver</th><th>Model</th><th>Income</th>${GROUPS.map((g) => `<th>${g.name}</th>`).join('')}<th>Total expenses</th><th>Net</th></tr></thead>
       <tbody>${rows.map((r) => `<tr class="rowlink" data-bus="${esc(r.bus_no)}" tabindex="0" title="Click for the expense details">
-        <td><b>${esc(busName(r.bus_no))}</b><div class="hint">${esc(r.driver_name || 'Driver not recorded')}</div></td>
+        <td><b>${esc(busName(r.bus_no))}</b><div class="hint">${esc(r.driver_name || 'Driver not recorded')}</div></td>${modelCell(r.bus_no)}
         <td class="mono">${inr(r.income)}</td>${GROUPS.map((g) => `<td class="mono" title="${esc(detail(r.cats, g.key))}">${inr(r[g.key])}</td>`).join('')}<td class="mono">${inr(r.expenses)}</td><td class="mono">${inr(net(r))}</td>
-      </tr>`).join('') || '<tr><td colspan="7" class="hint">Nothing to show for this period.</td></tr>'}
-      ${rows.length > 1 ? `<tr class="rowlink" data-bus="" tabindex="0" title="Click for the expense details"><td><b>All buses</b></td><td class="mono"><b>${inr(totals.income)}</b></td>${GROUPS.map((g) => `<td class="mono"><b>${inr(totals[g.key])}</b></td>`).join('')}<td class="mono"><b>${inr(totals.expenses)}</b></td><td class="mono"><b>${inr(totals.income - totals.expenses)}</b></td></tr>` : ''}
+      </tr>`).join('') || '<tr><td colspan="8" class="hint">Nothing to show for this period.</td></tr>'}
+      ${rows.length > 1 ? `<tr class="rowlink" data-bus="" tabindex="0" title="Click for the expense details"><td><b>All buses</b></td><td></td><td class="mono"><b>${inr(totals.income)}</b></td>${GROUPS.map((g) => `<td class="mono"><b>${inr(totals[g.key])}</b></td>`).join('')}<td class="mono"><b>${inr(totals.expenses)}</b></td><td class="mono"><b>${inr(totals.income - totals.expenses)}</b></td></tr>` : ''}
       </tbody></table></div>
     </div>
     ${Object.keys(byCategory).length ? `<div class="panel report-panel"><div class="panel-h"><h2>Expenses by category</h2><span class="hint">${esc(periodName)}${selectedBus ? ` · ${esc(busName(selectedBus))}` : ' · all buses'}</span></div><div class="tbl-wrap"><table><thead><tr><th>Category</th><th>Amount</th></tr></thead><tbody>${GROUPS.map((g) => catGroup(g.name, catRows(g.key), totals[g.key])).join('')}<tr><td><b>Total</b></td><td class="mono"><b>${inr(totals.expenses)}</b></td></tr></tbody></table></div></div>` : ''}`;
@@ -1031,9 +1034,9 @@ async function viewExpenseDetail(arg = '') {
     </div>
     <div class="panel report-panel">
       <div class="panel-h"><h2>Every expense, by date</h2><span class="hint">Bills are listed by their category lines</span></div>
-      <div class="tbl-wrap"><table><thead><tr><th>Date</th>${data.bus_no ? '' : '<th>Bus</th>'}<th>Group</th><th>Category</th><th>Details</th><th>Source</th><th>Amount</th></tr></thead>
+      <div class="tbl-wrap"><table><thead><tr><th>Date</th>${data.bus_no ? '' : '<th>Bus</th><th>Model</th>'}<th>Group</th><th>Category</th><th>Details</th><th>Source</th><th>Amount</th></tr></thead>
       <tbody>${data.items.map((i) => `<tr>
-        <td>${fullDate(i.date)}</td>${data.bus_no ? '' : `<td>${esc(busName(i.bus_no))}</td>`}<td>${esc(groupName(i.category))}</td><td>${esc(i.category)}</td>
+        <td>${fullDate(i.date)}</td>${data.bus_no ? '' : `<td>${esc(busName(i.bus_no))}</td>${modelCell(i.bus_no)}`}<td>${esc(groupName(i.category))}</td><td>${esc(i.category)}</td>
         <td>${esc(i.detail || '—')}${i.workshop || i.bill_no ? `<div class="hint">${esc([i.workshop, i.bill_no && `Bill ${i.bill_no}`].filter(Boolean).join(' · '))}</div>` : ''}</td>
         <td>${esc(i.source)}${i.bill_url ? ` · <a href="${esc(i.bill_url)}" target="_blank" rel="noopener">View bill</a>` : ''}</td><td class="mono">${inr(i.amount)}</td>
       </tr>`).join('') || `<tr><td colspan="${data.bus_no ? 6 : 7}" class="hint">No expenses in this period.</td></tr>`}
@@ -1096,13 +1099,13 @@ async function viewFuelReport(arg = '') {
       <div class="mbars">${withMileage.map((b) => `<div class="mbar"><span class="mlabel">${esc(busName(b.bus_no))}</span><div class="mtrack"><div class="mfill" style="width:${((b.mileage / best) * 100).toFixed(1)}%;background:${CHART_COLORS[busNos.indexOf(b.bus_no) % CHART_COLORS.length]}"></div></div><span class="mval">${kmpl(b.mileage, b.estimated)}</span></div>`).join('')}</div></div>` : ''}
     <div class="panel report-panel">
       <div class="panel-h"><h2>${selectedBus ? `${esc(busName(selectedBus))}` : 'Buses'} · ${esc(periodName)}</h2><span class="hint">Mileage = km between odometer readings ÷ litres put in · ≈ means an estimate, because the tank was not marked full at both readings</span></div>
-      <div class="tbl-wrap"><table><thead><tr><th>Bus / registration</th><th>Fills</th><th>Litres</th><th>Fuel cost</th><th>Avg ₹ / L</th><th>Km covered</th><th>Mileage</th><th title="Compared with the ${yearly ? 'year' : 'month'} before">Mileage change</th><th>₹ per km</th></tr></thead>
+      <div class="tbl-wrap"><table><thead><tr><th>Bus / registration</th><th>Model</th><th>Fills</th><th>Litres</th><th>Fuel cost</th><th>Avg ₹ / L</th><th>Km covered</th><th>Mileage</th><th title="Compared with the ${yearly ? 'year' : 'month'} before">Mileage change</th><th>₹ per km</th></tr></thead>
       <tbody>${report.buses.map((b) => `<tr>
-        <td><button class="text-link" data-go="#bus/${encodeURIComponent(b.bus_no)}">${esc(busName(b.bus_no))}</button><div class="hint">${esc(b.reg_no || 'Registration not recorded')}</div></td>
+        <td><button class="text-link" data-go="#bus/${encodeURIComponent(b.bus_no)}">${esc(busName(b.bus_no))}</button><div class="hint">${esc(b.reg_no || 'Registration not recorded')}</div></td>${modelCell(b.bus_no)}
         <td class="mono">${b.fills}</td><td class="mono">${b.litres ? Number(b.litres).toLocaleString('en-IN') : '—'}</td><td class="mono">${b.amount ? inr(b.amount) : '—'}</td><td class="mono">${rupee(b.avg_price)}${(b.avg_by_fuel || []).length > 1 ? b.avg_by_fuel.map((x) => `<div class="hint">${esc(x.fuel)} ${rupee(x.avg_price)}</div>`).join('') : ''}</td>
         <td class="mono">${b.km ? km(b.km) : '—'}</td><td class="mono">${b.mileage === '' ? '<span class="hint">no readings</span>' : `<b>${kmpl(b.mileage, b.estimated)}</b>`}</td><td class="mono">${mileChange(b.mileage, prevOf.get(b.bus_no)?.mileage ?? '')}</td><td class="mono">${rupee(b.cost_per_km)}</td>
-      </tr>`).join('') || '<tr><td colspan="9" class="hint">No buses.</td></tr>'}
-      ${report.buses.length > 1 ? `<tr><td><b>All buses</b></td><td class="mono"><b>${t.fills}</b></td><td class="mono"><b>${Number(t.litres).toLocaleString('en-IN')}</b></td><td class="mono"><b>${inr(t.amount)}</b></td><td class="mono"><b>${rupee(t.avg_price)}</b></td><td class="mono"><b>${km(t.km)}</b></td><td class="mono"><b>${kmpl(t.mileage, t.estimated)}</b></td><td class="mono">${mileChange(t.mileage, prevReport.totals.mileage)}</td><td class="mono"><b>${rupee(t.cost_per_km)}</b></td></tr>` : ''}
+      </tr>`).join('') || '<tr><td colspan="10" class="hint">No buses.</td></tr>'}
+      ${report.buses.length > 1 ? `<tr><td><b>All buses</b></td><td></td><td class="mono"><b>${t.fills}</b></td><td class="mono"><b>${Number(t.litres).toLocaleString('en-IN')}</b></td><td class="mono"><b>${inr(t.amount)}</b></td><td class="mono"><b>${rupee(t.avg_price)}</b></td><td class="mono"><b>${km(t.km)}</b></td><td class="mono"><b>${kmpl(t.mileage, t.estimated)}</b></td><td class="mono">${mileChange(t.mileage, prevReport.totals.mileage)}</td><td class="mono"><b>${rupee(t.cost_per_km)}</b></td></tr>` : ''}
       </tbody></table></div>
     </div>`;
 
@@ -1289,9 +1292,9 @@ async function viewLateReport(range = '') {
     </div>
     <div class="panel report-panel">
       <div class="panel-h"><h2>${selectedBus ? `${esc(busName(selectedBus))} daily totals` : 'Daily totals by bus'} · ${fullDate(report.from)} to ${fullDate(report.to)}</h2><span class="hint">Missing reports include holidays; Sundays are not listed</span></div>
-      <div class="tbl-wrap"><table><thead><tr><th>Date</th><th>Bus / driver</th><th>Report status</th><th>Trips logged</th><th>Morning late trips</th><th>Extra km</th></tr></thead>
+      <div class="tbl-wrap"><table><thead><tr><th>Date</th><th>Bus / driver</th><th>Model</th><th>Report status</th><th>Trips logged</th><th>Morning late trips</th><th>Extra km</th></tr></thead>
       <tbody>${report.buses.map((bus) => `<tr>
-        <td>${fullDate(bus.report_date)}</td><td><button class="text-link" data-go="#bus/${encodeURIComponent(bus.bus_no)}">${esc(busName(bus.bus_no))}</button><div class="hint">${esc(bus.driver_name || 'Driver not recorded')}</div></td>
+        <td>${fullDate(bus.report_date)}</td><td><button class="text-link" data-go="#bus/${encodeURIComponent(bus.bus_no)}">${esc(busName(bus.bus_no))}</button><div class="hint">${esc(bus.driver_name || 'Driver not recorded')}</div></td>${modelCell(bus.bus_no)}
         <td><span class="report-status ${bus.status === 'On time' ? 'ontime' : bus.status === 'Late' ? 'late' : 'missing'}">${esc(bus.status)}</span></td>
         <td>${bus.trip_count}/${bus.trips_expected}</td><td>${bus.late_trips}</td><td class="mono">${kmText(bus.extra_km)}</td>
       </tr>`).join('')}</tbody></table></div>
@@ -1299,15 +1302,15 @@ async function viewLateReport(range = '') {
     <div class="panel report-panel">
       <div class="panel-h"><h2>Trip legs · ${fullDate(report.from)} to ${fullDate(report.to)}</h2><span class="hint">Each trip has a morning leg (first stop to school) and an evening leg (school to the drop-offs)</span></div>
       <div id="trip-edit-slot"></div>
-      <div class="tbl-wrap"><table><thead><tr><th>Date</th><th>Bus / driver</th><th>Trip</th><th>From → To</th><th>Start → End km</th><th>Actual / Planned</th><th>Extra km</th><th>Scheduled / Actual</th><th>Image</th><th></th></tr></thead><tbody>
+      <div class="tbl-wrap"><table><thead><tr><th>Date</th><th>Bus / driver</th><th>Model</th><th>Trip</th><th>From → To</th><th>Start → End km</th><th>Actual / Planned</th><th>Extra km</th><th>Scheduled / Actual</th><th>Image</th><th></th></tr></thead><tbody>
       ${report.buses.flatMap((bus) => bus.trips.map((trip) => `<tr>
-        <td>${fullDate(bus.report_date)}</td><td>${esc(busName(bus.bus_no))}<div class="hint">${esc(bus.driver_name)}</div></td><td>${trip.trip_number}<div class="hint">${esc(trip.session)}</div></td><td>${esc(trip.origin)} → ${esc(trip.destination)}</td>
+        <td>${fullDate(bus.report_date)}</td><td>${esc(busName(bus.bus_no))}<div class="hint">${esc(bus.driver_name)}</div></td>${modelCell(bus.bus_no)}<td>${trip.trip_number}<div class="hint">${esc(trip.session)}</div></td><td>${esc(trip.origin)} → ${esc(trip.destination)}</td>
         <td class="mono">${Number(trip.start_odometer_km).toLocaleString('en-IN')} → ${Number(trip.end_odometer_km).toLocaleString('en-IN')}</td>
         <td class="mono">${kmText(trip.actual_km)} / ${kmText(trip.planned_km)}</td><td class="mono">${trip.extra_km > 0 ? `+${Number(trip.extra_km).toLocaleString('en-IN')} km` : `${Number(trip.extra_km).toLocaleString('en-IN')} km`}</td>
         <td>${esc(trip.scheduled_start)}–${esc(trip.scheduled_end)}<div class="hint">${esc(trip.actual_start)}–${esc(trip.actual_end)} · ${esc(trip.timing_status)}</div></td>
         <td>${trip.photo_url ? `<a href="${esc(trip.photo_url)}" target="_blank" rel="noopener"><img class="trip-thumb" src="${esc(trip.photo_url)}" alt="${esc(busName(bus.bus_no))} trip ${trip.trip_number} ${esc(trip.session)}" loading="lazy"></a>` : '—'}</td>
         <td><button class="btn ghost trip-edit" type="button" data-trip="${esc(trip.trip_id)}">Edit</button></td>
-      </tr>`)).join('') || '<tr><td colspan="10" class="hint">No trip legs have been reported for this date range.</td></tr>'}
+      </tr>`)).join('') || '<tr><td colspan="11" class="hint">No trip legs have been reported for this date range.</td></tr>'}
       </tbody></table></div>
     </div>`;
 
@@ -2352,8 +2355,8 @@ async function viewRepeats() {
       <div class="panel-h"><h2>Repairs by bus and system</h2>
         <div class="legend">Repairs <i style="background:var(--h0)"></i>0 <i style="background:var(--h1)"></i>1 <i style="background:var(--h2)"></i>2 <i style="background:var(--h3)"></i>3 <i style="background:var(--h4)"></i>4+</div></div>
       <div class="heat-wrap"><table class="heat" id="heat">
-        <thead><tr><th></th>${d.systems.map((s) => `<th>${esc(s)}</th>`).join('')}<th>Total</th></tr></thead>
-        <tbody>${d.matrix.map((r) => `<tr data-go="#bus/${encodeURIComponent(r.bus_no)}" style="cursor:pointer"><th class="rowh"><span class="busno" style="font-size:15px">${esc(busShort(r.bus_no))}</span></th>
+        <thead><tr><th></th><th>Model</th>${d.systems.map((s) => `<th>${esc(s)}</th>`).join('')}<th>Total</th></tr></thead>
+        <tbody>${d.matrix.map((r) => `<tr data-go="#bus/${encodeURIComponent(r.bus_no)}" style="cursor:pointer"><th class="rowh"><span class="busno" style="font-size:15px">${esc(busShort(r.bus_no))}</span></th><td>${esc(busModel(r.bus_no) || '—')}</td>
           ${r.counts.map((v, i) => `<td class="l${level(v)}" data-tip="${esc(busName(r.bus_no))} · ${esc(d.systems[i])}: ${v} repair${v === 1 ? '' : 's'} in 12 months">${v || '·'}</td>`).join('')}
           <td class="tot mono">${r.total}</td></tr>`).join('')}</tbody>
       </table></div>
