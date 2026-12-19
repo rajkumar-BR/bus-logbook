@@ -184,7 +184,8 @@ test('the Movement report: who is newly enrolled, who left and who continued, fo
 
 test('the Movement report from saved student lists: a year saved by hand, and again when the next academic year starts', async () => {
   const { service } = await setup();
-  assert.equal((await service.getMovementReport({})).compare, ''); // no student list saved yet
+  const empty = await service.getMovementReport({}); // no student list saved yet: today's students are listed, the earlier figures are left out
+  assert.deepEqual([empty.compare, empty.no_compare, empty.total.now, empty.rows.length > 0], ['', true, 6, true]);
   await service.saveStrength({ year: '2026-27' });
   const id = (await service.getStudents()).students.find((x) => x.admission_no === 'A3').student_id;
   await service.updateStudent(id, { village: 'Puthur' }); // changes village: continues, not left

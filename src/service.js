@@ -2092,9 +2092,9 @@ export function createService(storage, { readBill = null, today = localToday, us
     const village = String(input.village || '');
     const cls = String(input.class || '');
     const out = { years: ['now', ...years.filter((y) => y !== currentYear)], saved_years: years, current_year: currentYear, previous_year: previousYear(currentYear), default_compare: defaultCompare, year, compare, group, village, class: cls, village_options: [], class_options: [] };
-    if (!compare) return { ...out, rows: [], total: { last: 0, last_bus: 0, left: 0, continued: 0, added: 0, now: 0, now_bus: 0 }, students: [] };
     const now = load(year);
-    const before = load(compare);
+    const before = compare ? load(compare) : []; // no earlier list: the figures of the earlier year are shown as dashes
+    out.no_compare = !compare;
     const names = new Map();
     for (const s of [...now, ...before]) if (s.key && s.village) names.set(s.key, names.get(s.key) || s.village);
     out.village_options = [...names].map(([key, name]) => ({ key, village: name })).sort((a, z) => a.village.localeCompare(z.village));

@@ -1224,15 +1224,18 @@ async function viewMovementReport(arg = '') {
   const opt = (v, sel) => `<option value="${esc(v)}" ${v === sel ? 'selected' : ''}>${esc(label(v))}</option>`;
   const byVillage = r.group !== 'class';
   const byClass = r.group !== 'village';
+  const noCmp = Boolean(r.no_compare);
+  const earlier = r.compare || r.previous_year; // the year shown as "last year"
   const LINKED = ['left', 'continued', 'added', 'last_bus', 'now_bus'];
   const shade = (k) => (k === 'last' || k === 'last_bus' ? ' mv-last' : '');
-  const num = (row, k) => (row[k] && LINKED.includes(k) ? `<td class="num mono${shade(k)}"><button class="text-link mv-names" data-row="${row._i}" data-k="${k}" title="Show the students">${n(row[k])}</button></td>` : `<td class="num mono${shade(k)}">${n(row[k])}</td>`);
+  const DASHED = ['last', 'last_bus', 'left', 'continued', 'added'];
+  const num = (row, k) => (noCmp && DASHED.includes(k) ? `<td class="num mono hint${shade(k)}">-</td>` : row[k] && LINKED.includes(k) ? `<td class="num mono${shade(k)}"><button class="text-link mv-names" data-row="${row._i}" data-k="${k}" title="Show the students">${n(row[k])}</button></td>` : `<td class="num mono${shade(k)}">${n(row[k])}</td>`);
   const ORDER = ['last', 'last_bus', 'now', 'now_bus', 'left', 'continued', 'added'];
   r.rows.forEach((row, i) => { row._i = i; });
   const body = r.rows.map((row) => `<tr data-text="${esc(row.village.toLowerCase())}">${byClass ? `<td><b>${esc(row.class)}</b></td>` : ''}${byVillage ? `<td>${byClass ? esc(row.village || 'No village') : `<b>${esc(row.village || 'No village')}</b>`}</td>` : ''}${ORDER.map((k) => num(row, k)).join('')}</tr>`).join('');
   const lead = (byVillage ? 1 : 0) + (byClass ? 1 : 0);
   const t = r.total;
-  const ready = Boolean(r.compare);
+  const ready = true; // always shown: with no earlier list saved, the earlier year's figures are dashes
   main.innerHTML = `
     ${reportTabs('movementreport')}<div class="topbar"><div><h1>Movement report</h1><p class="sub">Between two years: the students newly enrolled, the students who left and the students who continued, for each village and class · download it as an Excel file</p></div></div>
     <div class="panel tt-head"><div class="fgroup"><label for="mv-year">Year</label><select id="mv-year">${r.years.map((y) => opt(y, r.year)).join('')}</select></div>
@@ -1243,12 +1246,12 @@ async function viewMovementReport(arg = '') {
       <div class="fgroup"><label>&nbsp;</label>${ready ? `<a class="btn" href="/api/reports/movement.xlsx?${q}" download>Download Excel</a>` : '<button class="btn" type="button" disabled>Download Excel</button>'}</div></div>
     ${ready ? '' : `<div class="panel empty"><b>${r.years.length > 1 ? 'Choose the year to compare with' : `No earlier year is saved yet (the year before ${esc(r.current_year)} is ${esc(r.previous_year)})`}</b><span>${r.years.length > 1 ? '' : 'The list of students is saved by hand under Admission report (Save today\'s numbers) and by itself when a new academic year is started. Once a year is saved, choose it here.'}</span></div>`}
     ${ready ? `<div class="panel report-panel">
-      <div class="panel-h"><h2>${esc(label(r.year))} compared with ${esc(label(r.compare))}</h2>${byVillage ? '<input type="search" id="mv-search" placeholder="Search villages…" aria-label="Search villages">' : ''}</div>
-      <div class="tbl-wrap"><table><thead><tr>${byClass ? '<th rowspan="2">Class</th>' : ''}${byVillage ? '<th rowspan="2">Village</th>' : ''}<th class="num mv-last" colspan="2">Last year (${esc(label(r.compare))})</th><th class="num" colspan="2">Now (${esc(label(r.year))})</th><th class="num" rowspan="2" title="Of last year's students: no longer in the school">Left</th><th class="num" rowspan="2" title="Of last year's students: still here (counted under last year's class, even if they moved up)">Continued</th><th class="num" rowspan="2" title="Students with no record last year, in this year's village and class">Newly enrolled</th></tr>
+      <div class="panel-h"><h2>${esc(label(r.year))} compared with ${esc(earlier)}</h2>${byVillage ? '<input type="search" id="mv-search" placeholder="Search villages…" aria-label="Search villages">' : ''}</div>
+      <div class="tbl-wrap"><table><thead><tr>${byClass ? '<th rowspan="2">Class</th>' : ''}${byVillage ? '<th rowspan="2">Village</th>' : ''}<th class="num mv-last" colspan="2">Last year (${esc(earlier)})</th><th class="num" colspan="2">Now (${esc(label(r.year))})</th><th class="num" rowspan="2" title="Of last year's students: no longer in the school">Left</th><th class="num" rowspan="2" title="Of last year's students: still here (counted under last year's class, even if they moved up)">Continued</th><th class="num" rowspan="2" title="Students with no record last year, in this year's village and class">Newly enrolled</th></tr>
       <tr><th class="num mv-last" title="Students of that village and class last year">Students</th><th class="num mv-last" title="Of last year's students, how many were on a school bus (not Outbus, hostel or without a bus)">Using bus</th><th class="num" title="Students of that village and class now">Students</th><th class="num" title="Of the students now, how many are on a school bus (not Outbus, hostel or without a bus)">Using bus</th></tr></thead>
       <tbody>${body || `<tr><td colspan="${lead + 7}" class="hint">No students.</td></tr>`}</tbody>
-      <tfoot><tr><th colspan="${lead}">Total</th>${ORDER.map((k) => `<th class="num mono${shade(k)}">${n(t[k])}</th>`).join('')}</tr></tfoot></table></div>
-      <p class="hint" style="padding:0 16px 12px">Last year = Left + Continued. "Using bus" counts the students on a school bus, not those on Outbus, in the hostel or with no bus. A student who moved up a class is counted as Continued under last year's class and in Now under this year's. A student who changed village counts as Continued in the old village and in Now in the new one. Click a Left, Continued, Newly enrolled or Using bus number to see the students. The Excel file has this table and a second sheet with every student.</p>
+      <tfoot><tr><th colspan="${lead}">Total</th>${ORDER.map((k) => `<th class="num mono${shade(k)}">${noCmp && DASHED.includes(k) ? '-' : n(t[k])}</th>`).join('')}</tr></tfoot></table></div>
+      <p class="hint" style="padding:0 16px 12px">${noCmp ? `<b>No student list is saved for ${esc(earlier)} yet,</b> so the figures that need it show "-". Now and Using bus (now) are today's. ` : ''}Last year = Left + Continued. "Using bus" counts the students on a school bus, not those on Outbus, in the hostel or with no bus. A student who moved up a class is counted as Continued under last year's class and in Now under this year's. A student who changed village counts as Continued in the old village and in Now in the new one. Click a Left, Continued, Newly enrolled or Using bus number to see the students. The Excel file has this table and a second sheet with every student.</p>
     </div>` : ''}`;
   const go = (keepFilters = true) => { location.hash = `#movementreport/${encodeURIComponent(`${$('#mv-year').value}!${$('#mv-cmp').value}!${$('#mv-group').value}!${keepFilters && $('#mv-village') ? $('#mv-village').value : ''}!${keepFilters && $('#mv-class') ? $('#mv-class').value : ''}`)}`; };
   ['mv-year', 'mv-cmp', 'mv-group', 'mv-village', 'mv-class'].forEach((id) => $(`#${id}`)?.addEventListener('change', () => go()));
@@ -1256,7 +1259,7 @@ async function viewMovementReport(arg = '') {
   $$('.mv-names').forEach((b) => b.addEventListener('click', () => {
     const row = r.rows[Number(b.dataset.row)];
     const names = row.names[b.dataset.k] || [];
-    const what = { left: 'Left', continued: 'Continued', added: 'Newly enrolled', last_bus: `Using the bus last year (${label(r.compare)})`, now_bus: `Using the bus now (${label(r.year)})` }[b.dataset.k];
+    const what = { left: 'Left', continued: 'Continued', added: 'Newly enrolled', last_bus: `Using the bus last year (${earlier})`, now_bus: `Using the bus now (${label(r.year)})` }[b.dataset.k];
     const dlg = document.createElement('dialog');
     dlg.className = 'dlg';
     dlg.innerHTML = `<h2>${what}: ${esc([row.class && `class ${row.class}`, row.village].filter(Boolean).join(' · ') || 'all')}</h2><ol style="margin:8px 0 12px;padding-left:22px">${names.map((x) => `<li>${esc(x)}</li>`).join('')}</ol><div class="btns"><button class="btn ghost" type="button" id="mv-close">Close</button></div>`;

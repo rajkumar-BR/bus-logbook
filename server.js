@@ -470,9 +470,8 @@ app.get('/api/reports/movement.xlsx', async (req, res, next) => {
   try {
     const q = { year: String(req.query.year || ''), compare: String(req.query.compare || ''), group: String(req.query.group || ''), village: String(req.query.village || ''), class: String(req.query.class || '') };
     const report = await req.service.getMovementReport(q);
-    if (!report.compare) throw new UserError('Choose the year to compare with.');
-    res.set({ 'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'Content-Disposition': `attachment; filename="Movement report ${report.year === 'now' ? 'now' : report.year} vs ${report.compare}.xlsx"` });
-    res.send(await movementWorkbook(report, { year: report.year === 'now' ? `now (${new Date().toLocaleDateString('en-CA')})` : report.year, compare: report.compare, group: report.group, filter: [report.class && `class ${report.class}`, report.village && (report.village_options.find((v) => v.key === report.village)?.village || report.village)].filter(Boolean).join(', ') }));
+    res.set({ 'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'Content-Disposition': `attachment; filename="Movement report ${report.year === 'now' ? 'now' : report.year} vs ${report.compare || report.previous_year}.xlsx"` });
+    res.send(await movementWorkbook(report, { year: report.year === 'now' ? `now (${new Date().toLocaleDateString('en-CA')})` : report.year, compare: report.compare || report.previous_year, no_compare: report.no_compare, group: report.group, filter: [report.class && `class ${report.class}`, report.village && (report.village_options.find((v) => v.key === report.village)?.village || report.village)].filter(Boolean).join(', ') }));
   } catch (err) { next(err); }
 });
 app.post('/api/reports/admissions/snapshot', wrap((req) => req.service.saveStrength(req.body || {})));
