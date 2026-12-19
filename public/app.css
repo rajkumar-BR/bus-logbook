@@ -557,3 +557,5 @@ body.nav-open .burger .b-close{display:block}
 .sr-row{cursor:pointer}
 .sr-row:hover td,.sr-row.open td{background:var(--accent-soft)}
 .sr-detail>td{padding:0 0 12px 24px;background:var(--surface)}
+
+.mv-last{background:rgba(127,127,127,.13)}

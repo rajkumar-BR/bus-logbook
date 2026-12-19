@@ -60,16 +60,18 @@ export async function movementWorkbook(report, { year, compare, group, filter = 
   const ws = wb.addWorksheet('Movement');
   ws.addRow([`Movement report: ${year} compared with ${compare}${filter ? ` · ${filter}` : ''}`]).font = { bold: true, size: 13 };
   ws.addRow([]);
-  const cols = [...(group === 'village' ? [] : ['Class']), ...(group === 'class' ? [] : ['Village']), `Last year (${compare})`, `Using bus last year`, 'Left', 'Continued', 'Newly enrolled', `Now (${year})`, 'Using bus now'];
+  const cols = [...(group === 'village' ? [] : ['Class']), ...(group === 'class' ? [] : ['Village']), `Last year (${compare})`, 'Using bus (last year)', `Now (${year})`, 'Using bus (now)', 'Left', 'Continued', 'Newly enrolled'];
   ws.addRow(cols).font = { bold: true };
-  const line = (r) => [...(group === 'village' ? [] : [r.class]), ...(group === 'class' ? [] : [r.village]), r.last, r.last_bus, r.left, r.continued, r.added, r.now, r.now_bus];
+  const line = (r) => [...(group === 'village' ? [] : [r.class]), ...(group === 'class' ? [] : [r.village]), r.last, r.last_bus, r.now, r.now_bus, r.left, r.continued, r.added];
   for (const r of report.rows) ws.addRow(line(r));
   const t = report.total;
   const lead = Array(cols.length - 7).fill('');
   lead[0] = 'Total';
-  const totalRow = ws.addRow([...lead, t.last, t.last_bus, t.left, t.continued, t.added, t.now, t.now_bus]);
+  const totalRow = ws.addRow([...lead, t.last, t.last_bus, t.now, t.now_bus, t.left, t.continued, t.added]);
   totalRow.font = { bold: true };
-  ws.columns.forEach((c, i) => { c.width = i < cols.length - 7 ? 24 : 16; });
+  ws.columns.forEach((c, i) => { c.width = i < cols.length - 7 ? 24 : 18; });
+  const grey = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE6E6E6' } }; // last year's columns
+  ws.eachRow((row, n) => { if (n >= 3) for (const k of [cols.length - 6, cols.length - 5]) row.getCell(k).fill = grey; });
   const sw = wb.addWorksheet('Students');
   sw.addRow(['Admission no', 'Student', 'Status', `Class ${compare}`, `Village ${compare}`, `Class ${year}`, `Village ${year}`]).font = { bold: true };
   for (const s of report.students) sw.addRow([s.admission_no, s.name, s.status, s.class_last, s.village_last, s.class_now, s.village_now]);

@@ -177,7 +177,7 @@ test('the Movement report: who is newly enrolled, who left and who continued, fo
   const wb = new ExcelJS.Workbook();
   await wb.xlsx.load(buf);
   const ws = wb.getWorksheet('Movement');
-  assert.deepEqual([ws.getRow(3).getCell(1).value, ws.getRow(ws.rowCount).getCell(1).value, ws.getRow(ws.rowCount).getCell(8).value], ['Class', 'Total', 4]);
+  assert.deepEqual([ws.getRow(3).getCell(1).value, ws.getRow(ws.rowCount).getCell(1).value, ws.getRow(ws.rowCount).getCell(5).value], ['Class', 'Total', 4]); // the total of Now (after Last year and its Using bus)
   assert.equal(wb.getWorksheet('Students').rowCount, 7); // heading + six students
 });
 
