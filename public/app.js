@@ -82,19 +82,19 @@ const billTabs = (active) => `<nav class="rtabs" aria-label="Bills">${[['new', '
 
 // Daily report, Tyre report and Repeat repairs live under one "Reports" item in the menu; these tabs move between them.
 // Two reports sections: the bus reports (all the earlier reports) and the students report. The bus reports have their own tabs underneath.
-const reportTabs = (active) => { const students = active === 'studentreport' || active === 'admissionreport'; return `<nav class="rtabs rtabs-main" aria-label="Report sections"><a href="#monthlyyearlyreport" ${!students ? 'aria-current="page"' : ''}>Bus reports</a><a href="#studentreport" ${students ? 'aria-current="page"' : ''}>Students report</a></nav>${students ? `<nav class="rtabs" aria-label="Students reports"><a href="#studentreport" ${active === 'studentreport' ? 'aria-current="page"' : ''}>By village</a><a href="#admissionreport" ${active === 'admissionreport' ? 'aria-current="page"' : ''}>Admission report</a></nav>` : `<nav class="rtabs" aria-label="Bus reports">${[['monthlyyearlyreport', 'Income / Expense report'], ['fuelreport', 'Fuel & mileage report'], ['latereport', 'Late & extra km report'], ['tyrereport', 'Tyre report'], ['repeats', 'Repeat repairs']].map(([k, l]) => `<a href="#${k}" ${k === active ? 'aria-current="page"' : ''}>${l}</a>`).join('')}</nav>`}` };
+const reportTabs = (active) => { const students = ['studentreport', 'admissionreport', 'movementreport'].includes(active); return `<nav class="rtabs rtabs-main" aria-label="Report sections"><a href="#monthlyyearlyreport" ${!students ? 'aria-current="page"' : ''}>Bus reports</a><a href="#studentreport" ${students ? 'aria-current="page"' : ''}>Students report</a></nav>${students ? `<nav class="rtabs" aria-label="Students reports"><a href="#studentreport" ${active === 'studentreport' ? 'aria-current="page"' : ''}>By village</a><a href="#admissionreport" ${active === 'admissionreport' ? 'aria-current="page"' : ''}>Admission report</a><a href="#movementreport" ${active === 'movementreport' ? 'aria-current="page"' : ''}>Movement report</a></nav>` : `<nav class="rtabs" aria-label="Bus reports">${[['monthlyyearlyreport', 'Income / Expense report'], ['fuelreport', 'Fuel & mileage report'], ['latereport', 'Late & extra km report'], ['tyrereport', 'Tyre report'], ['repeats', 'Repeat repairs']].map(([k, l]) => `<a href="#${k}" ${k === active ? 'aria-current="page"' : ''}>${l}</a>`).join('')}</nav>`}` };
 
 // ---------- router
 
-const views = { attendance: viewAttendance, drive: () => viewDrive({ api, postJSON, main, esc, toast, getLists, role: userRole, bus: userBus }), approvals: viewApprovals, settings: viewSettings, users: viewUsers, fleet: viewFleet, outpasses: viewOutpasses, outpassprint: viewOutpassPrint, timetable: viewTimetable, charts: viewCharts, studentreport: viewStudentReport, admissionreport: viewAdmissionReport, monthlyyearlyreport: viewMonthlyYearlyReport, fuelreport: viewFuelReport, expensedetail: viewExpenseDetail, incomereport: viewMonthlyYearlyReport, latereport: viewLateReport, bus: viewBus, repeats: viewRepeats, new: viewNew, correct: viewCorrect, buses: viewBuses, import: viewImport, editbus: viewEditBus, changelog: viewChangeLog, tyres: viewTyres, tyrereport: viewTyreReport, tyrebill: viewTyreBill };
-const NAV_FOR = { attendance: '#attendance', drive: '#drive', approvals: '#approvals', settings: '#settings', users: '#users', fleet: '#fleet', outpasses: '#outpasses', outpassprint: '#outpasses', timetable: '#timetable', charts: '#charts', studentreport: '#monthlyyearlyreport', admissionreport: '#monthlyyearlyreport', monthlyyearlyreport: '#monthlyyearlyreport', fuelreport: '#monthlyyearlyreport', expensedetail: '#monthlyyearlyreport', incomereport: '#monthlyyearlyreport', latereport: '#monthlyyearlyreport', bus: '#fleet', repeats: '#monthlyyearlyreport', new: '#new', correct: '#new', buses: '#buses', import: '#import', editbus: '#fleet', changelog: '#changelog', tyres: '#tyres', tyrereport: '#monthlyyearlyreport', tyrebill: '#new' };
+const views = { attendance: viewAttendance, drive: () => viewDrive({ api, postJSON, main, esc, toast, getLists, role: userRole, bus: userBus }), approvals: viewApprovals, settings: viewSettings, users: viewUsers, fleet: viewFleet, outpasses: viewOutpasses, outpassprint: viewOutpassPrint, timetable: viewTimetable, charts: viewCharts, studentreport: viewStudentReport, admissionreport: viewAdmissionReport, movementreport: viewMovementReport, monthlyyearlyreport: viewMonthlyYearlyReport, fuelreport: viewFuelReport, expensedetail: viewExpenseDetail, incomereport: viewMonthlyYearlyReport, latereport: viewLateReport, bus: viewBus, repeats: viewRepeats, new: viewNew, correct: viewCorrect, buses: viewBuses, import: viewImport, editbus: viewEditBus, changelog: viewChangeLog, tyres: viewTyres, tyrereport: viewTyreReport, tyrebill: viewTyreBill };
+const NAV_FOR = { attendance: '#attendance', drive: '#drive', approvals: '#approvals', settings: '#settings', users: '#users', fleet: '#fleet', outpasses: '#outpasses', outpassprint: '#outpasses', timetable: '#timetable', charts: '#charts', studentreport: '#monthlyyearlyreport', admissionreport: '#monthlyyearlyreport', movementreport: '#monthlyyearlyreport', monthlyyearlyreport: '#monthlyyearlyreport', fuelreport: '#monthlyyearlyreport', expensedetail: '#monthlyyearlyreport', incomereport: '#monthlyyearlyreport', latereport: '#monthlyyearlyreport', bus: '#fleet', repeats: '#monthlyyearlyreport', new: '#new', correct: '#new', buses: '#buses', import: '#import', editbus: '#fleet', changelog: '#changelog', tyres: '#tyres', tyrereport: '#monthlyyearlyreport', tyrebill: '#new' };
 
 // Who is logged in. Management sees and edits everything; staff add data; a driver sees only their own bus (see src/permissions.js).
 // Until the account is known, assume the least access.
 let isManager = false;
 let userRole = 'driver';
 let userBus = '';
-const MANAGER_ONLY = new Set(['fleet', 'charts', 'studentreport', 'admissionreport', 'monthlyyearlyreport', 'fuelreport', 'expensedetail', 'incomereport', 'latereport', 'repeats', 'tyrereport', 'changelog', 'correct', 'editbus', 'approvals', 'settings']); // staff may open Users (see and add), drivers may not
+const MANAGER_ONLY = new Set(['fleet', 'charts', 'studentreport', 'admissionreport', 'movementreport', 'monthlyyearlyreport', 'fuelreport', 'expensedetail', 'incomereport', 'latereport', 'repeats', 'tyrereport', 'changelog', 'correct', 'editbus', 'approvals', 'settings']); // staff may open Users (see and add), drivers may not
 const DRIVER_BLOCKED = new Set(['outpasses', 'outpassprint', 'tyres', 'tyrebill', 'new', 'users']);
 // security and staff in charge each have only their own page(s)
 const ROLE_PAGES = { security: ['outpasses', 'outpassprint'], staff_in_charge: ['timetable', 'attendance'] };
@@ -1206,6 +1206,53 @@ async function viewAdmissionReport(arg = '') {
       await viewAdmissionReport(`now!${year}`);
     } catch (err) { $('#ad-error').textContent = err.message; $('#ad-error').hidden = false; }
   });
+}
+
+// Movement report: between two years, who was newly enrolled, who left and who continued, for each village and class (arg: "year!compare!group").
+async function viewMovementReport(arg = '') {
+  const [yearArg = 'now', compareArg = '', groupArg = 'village-class'] = arg.split('!');
+  const q = `year=${encodeURIComponent(yearArg)}&compare=${encodeURIComponent(compareArg)}&group=${encodeURIComponent(groupArg)}`;
+  const r = await api(`/api/reports/movement?${q}`);
+  const n = (v) => Number(v).toLocaleString('en-IN');
+  const label = (y) => (y === 'now' ? `Now${r.current_year ? ` (${r.current_year})` : ' (today)'}` : y);
+  const opt = (v, sel) => `<option value="${esc(v)}" ${v === sel ? 'selected' : ''}>${esc(label(v))}</option>`;
+  const byVillage = r.group !== 'class';
+  const byClass = r.group !== 'village';
+  const num = (row, k) => (row[k] && k !== 'last' && k !== 'now' ? `<td class="num mono"><button class="text-link mv-names" data-row="${row._i}" data-k="${k === 'added' ? 'added' : k}" title="Show the students">${n(row[k])}</button></td>` : `<td class="num mono">${n(row[k])}</td>`);
+  r.rows.forEach((row, i) => { row._i = i; });
+  const body = r.rows.map((row) => `<tr data-text="${esc(row.village.toLowerCase())}">${byVillage ? `<td><b>${esc(row.village || 'No village')}</b></td>` : ''}${byClass ? `<td>${esc(row.class)}</td>` : ''}${num(row, 'last')}${num(row, 'left')}${num(row, 'continued')}${num(row, 'added')}${num(row, 'now')}</tr>`).join('');
+  const lead = (byVillage ? 1 : 0) + (byClass ? 1 : 0);
+  const t = r.total;
+  const ready = Boolean(r.compare);
+  main.innerHTML = `
+    ${reportTabs('movementreport')}<div class="topbar"><div><h1>Movement report</h1><p class="sub">Between two years: the students newly enrolled, the students who left and the students who continued, for each village and class · download it as an Excel file</p></div></div>
+    <div class="panel tt-head"><div class="fgroup"><label for="mv-year">Year</label><select id="mv-year">${r.years.map((y) => opt(y, r.year)).join('')}</select></div>
+      <div class="fgroup"><label for="mv-cmp">Compare with</label><select id="mv-cmp"><option value="">Choose a year</option>${r.saved_years.filter((y) => y !== r.year).map((y) => opt(y, r.compare)).join('')}</select></div>
+      <div class="fgroup"><label for="mv-group">Group by</label><select id="mv-group">${[['village-class', 'Village and class'], ['village', 'Village'], ['class', 'Class']].map(([v, l]) => `<option value="${v}" ${v === r.group ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+      <div class="fgroup"><label>&nbsp;</label>${ready ? `<a class="btn" href="/api/reports/movement.xlsx?${q}" download>Download Excel</a>` : '<button class="btn" type="button" disabled>Download Excel</button>'}</div></div>
+    ${ready ? '' : `<div class="panel empty"><b>${r.saved_years.length ? 'Choose the year to compare with' : 'No earlier year is saved yet'}</b><span>${r.saved_years.length ? '' : 'The list of students is saved by hand under Admission report (Save today\'s numbers) and by itself when a new academic year is started. Once a year is saved, choose it here.'}</span></div>`}
+    ${ready ? `<div class="panel report-panel">
+      <div class="panel-h"><h2>${esc(label(r.year))} compared with ${esc(label(r.compare))}</h2>${byVillage ? '<input type="search" id="mv-search" placeholder="Search villages…" aria-label="Search villages">' : ''}</div>
+      <div class="tbl-wrap"><table><thead><tr>${byVillage ? '<th>Village</th>' : ''}${byClass ? '<th>Class</th>' : ''}<th class="num" title="Students of that village and class last year">Last year</th><th class="num" title="Of last year's students: no longer in the school">Left</th><th class="num" title="Of last year's students: still here (counted under last year's class, even if they moved up)">Continued</th><th class="num" title="Students with no record last year, in this year's village and class">Newly enrolled</th><th class="num" title="Students of that village and class now">Now</th></tr></thead>
+      <tbody>${body || `<tr><td colspan="${lead + 5}" class="hint">No students.</td></tr>`}</tbody>
+      <tfoot><tr><th colspan="${lead}">Total</th><th class="num mono">${n(t.last)}</th><th class="num mono">${n(t.left)}</th><th class="num mono">${n(t.continued)}</th><th class="num mono">${n(t.added)}</th><th class="num mono">${n(t.now)}</th></tr></tfoot></table></div>
+      <p class="hint" style="padding:0 16px 12px">Last year = Left + Continued. A student who moved up a class is counted as Continued under last year's class and in Now under this year's. A student who changed village counts as Continued in the old village and in Now in the new one. Click a Left, Continued or Newly enrolled number to see the students. The Excel file has this table and a second sheet with every student.</p>
+    </div>` : ''}`;
+  const go = () => { location.hash = `#movementreport/${encodeURIComponent(`${$('#mv-year').value}!${$('#mv-cmp').value}!${$('#mv-group').value}`)}`; };
+  ['mv-year', 'mv-cmp', 'mv-group'].forEach((id) => $(`#${id}`).addEventListener('change', go));
+  $('#mv-search')?.addEventListener('input', (e) => { const f = e.target.value.trim().toLowerCase(); $$('tbody tr[data-text]').forEach((tr) => { tr.hidden = Boolean(f) && !tr.dataset.text.includes(f); }); });
+  $$('.mv-names').forEach((b) => b.addEventListener('click', () => {
+    const row = r.rows[Number(b.dataset.row)];
+    const names = row.names[b.dataset.k] || [];
+    const what = { left: 'Left', continued: 'Continued', added: 'Newly enrolled' }[b.dataset.k];
+    const dlg = document.createElement('dialog');
+    dlg.className = 'dlg';
+    dlg.innerHTML = `<h2>${what}: ${esc([row.village, row.class && `class ${row.class}`].filter(Boolean).join(' · ') || 'all')}</h2><ol style="margin:8px 0 12px;padding-left:22px">${names.map((x) => `<li>${esc(x)}</li>`).join('')}</ol><div class="btns"><button class="btn ghost" type="button" id="mv-close">Close</button></div>`;
+    document.body.appendChild(dlg);
+    dlg.addEventListener('close', () => dlg.remove());
+    $('#mv-close', dlg).addEventListener('click', () => dlg.close());
+    dlg.showModal();
+  }));
 }
 
 async function viewLateReport(range = '') {

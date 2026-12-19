@@ -9,7 +9,7 @@ import { planStudentImport, applyStudentImport, studentTemplate } from '../src/s
 function memoryStorage(initial = {}) {
   const tables = Object.fromEntries([
     'Buses', 'Routes', 'Route assignments', 'Daily reports', 'Trips', 'Entries', 'Parts changed',
-    'Workshops', 'Lists', 'Settings', 'Bus documents', 'Change log', 'Tyres', 'Tyre fitments', 'Tyre retreads', 'Trip settings', 'Expense items', 'Bill lines', 'Bus stops', 'Bus trips', 'Fuel records', 'Diesel prices', 'Outpasses', 'Fee collections', 'Student fees', 'Student strength', 'Expense categories', 'Students', 'Bus changes',
+    'Workshops', 'Lists', 'Settings', 'Bus documents', 'Change log', 'Tyres', 'Tyre fitments', 'Tyre retreads', 'Trip settings', 'Expense items', 'Bill lines', 'Bus stops', 'Bus trips', 'Fuel records', 'Diesel prices', 'Outpasses', 'Fee collections', 'Student fees', 'Student strength', 'Student roll', 'Expense categories', 'Students', 'Bus changes',
   ].map((tab) => [tab, initial[tab] || []]));
   return {
     tables,
@@ -151,4 +151,45 @@ test('villages are written the same way everywhere: first letter of each word in
   assert.deepEqual((await service.getStudents()).students.map((s) => s.village), ['Mavilangai', 'Mavilangai', 'M.R.Palayam', 'Perahambi Road']);
   const r = await service.getAdmissionReport({});
   assert.deepEqual(r.villages.map((v) => [v.village, v.total.a]), [['Mavilangai', 2], ['M.R.Palayam', 1], ['Perahambi Road', 1]]);
+});
+
+test('the Movement report: who is newly enrolled, who left and who continued, for each village and class, and the Excel file has the same table', async () => {
+  const { computeMovement, movementWorkbook } = await import('../src/movement.js');
+  const ExcelJS = (await import('exceljs')).default;
+  const s = (adm, name, cls, village) => ({ admission_no: adm, name, class: cls, village, key: village.toLowerCase() });
+  const before = [s('A1', 'Anu', 'I', 'Kurur'), s('A2', 'Babu', 'I', 'Kurur'), s('A3', 'Chitra', 'V', 'Puthur'), s('A4', 'Devi', 'XII', 'Kurur')];
+  const now = [s('A1', 'Anu', 'II', 'Kurur'), s('A3', 'Chitra', 'VI', 'Puthur'), s('A5', 'Esha', 'I', 'Kurur'), s('A6', 'Farid', 'I', 'Kurur')]; // Babu and Devi left; Esha and Farid joined
+  const m = computeMovement(now, before, 'village-class');
+  const r = (village, cls) => m.rows.find((x) => x.village === village && x.class === cls);
+  assert.deepEqual([r('Kurur', 'I').last, r('Kurur', 'I').left, r('Kurur', 'I').continued, r('Kurur', 'I').added, r('Kurur', 'I').now], [2, 1, 1, 2, 2]); // Last year = Left + Continued
+  assert.deepEqual(r('Kurur', 'I').names.left, ['Babu (A2)']);
+  assert.deepEqual([r('Kurur', 'II').last, r('Kurur', 'II').now, r('Puthur', 'V').continued, r('Puthur', 'VI').now], [0, 1, 1, 1]); // Anu moved up: continued under I, now under II
+  assert.deepEqual(m.total, { last: 4, left: 2, continued: 2, added: 2, now: 4 });
+  assert.deepEqual(m.students.map((x) => [x.name, x.status]), [['Esha', 'New'], ['Farid', 'New'], ['Anu', 'Continued'], ['Chitra', 'Continued'], ['Babu', 'Left'], ['Devi', 'Left']]);
+  assert.deepEqual(computeMovement(now, before, 'village').rows.map((x) => [x.village, x.last, x.now]), [['Kurur', 3, 3], ['Puthur', 1, 1]]);
+  assert.deepEqual(computeMovement(now, before, 'class').rows.map((x) => [x.class, x.left]), [['I', 1], ['II', 0], ['V', 0], ['VI', 0], ['XII', 1]]);
+  const buf = await movementWorkbook(m, { year: '2027-28', compare: '2026-27', group: 'village-class' });
+  const wb = new ExcelJS.Workbook();
+  await wb.xlsx.load(buf);
+  const ws = wb.getWorksheet('Movement');
+  assert.deepEqual([ws.getRow(3).getCell(1).value, ws.getRow(ws.rowCount).getCell(1).value, ws.getRow(ws.rowCount).getCell(7).value], ['Village', 'Total', 4]);
+  assert.equal(wb.getWorksheet('Students').rowCount, 7); // heading + six students
+});
+
+test('the Movement report from saved student lists: a year saved by hand, and again when the next academic year starts', async () => {
+  const { service } = await setup();
+  assert.equal((await service.getMovementReport({})).compare, ''); // no student list saved yet
+  await service.saveStrength({ year: '2026-27' });
+  const id = (await service.getStudents()).students.find((x) => x.admission_no === 'A3').student_id;
+  await service.updateStudent(id, { village: 'Puthur' }); // changes village: continues, not left
+  await service.addStudents([{ name: 'Gita', admission_no: 'A7', class_sec: 'LKG - B', village: 'Kurur' }]);
+  const m = await service.getMovementReport({ year: 'now', compare: '2026-27' });
+  assert.deepEqual([m.years, m.total.left, m.total.added, m.total.continued], [['now', '2026-27'], 0, 1, 6]);
+  await assert.rejects(service.getMovementReport({ year: 'now', compare: '2025-26' }), /no student list saved/);
+  await service.startAcademicYear({ year: '2027-28', commit: true }); // Esha (XII) leaves
+  // the year's list was saved again just before everyone moved up, so Gita (who joined before that) belongs to 2026-27
+  await service.addStudents([{ name: 'Hari', admission_no: 'A8', class_sec: 'I - A', village: 'Kurur' }]);
+  const after = await service.getMovementReport({ year: 'now', compare: '2026-27' });
+  assert.deepEqual([after.total.left, after.total.added], [1, 1]);
+  assert.deepEqual(after.students.filter((x) => x.status === 'Left').map((x) => x.name), ['Esha']);
 });

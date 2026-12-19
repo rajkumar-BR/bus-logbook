@@ -112,6 +112,11 @@ export const TABS = {
     ['school_id', 'text'], ['academic_year', 'text'], ['village', 'text'], ['village_key', 'text'], ['class', 'text'], ['students', 'number'],
     ['record_status', 'text'], ['saved_by', 'text'], ['saved_at', 'datetime'],
   ],
+  // The list of students of an academic year (who was in which class and village), kept so the Movement report can say who joined, left or continued.
+  'Student roll': [
+    ['school_id', 'text'], ['academic_year', 'text'], ['admission_no', 'text'], ['name', 'text'], ['class_sec', 'text'], ['class', 'text'], ['village', 'text'], ['village_key', 'text'], ['bus_no', 'text'],
+    ['record_status', 'text'], ['saved_by', 'text'], ['saved_at', 'datetime'],
+  ],
   Outpasses: [
     ['school_id', 'text'], ['outpass_id', 'text'], ['pass_no', 'text'], ['out_date', 'date'], ['out_time', 'text'], ['bus_no', 'text'], ['other_vehicle', 'text'],
     ['return_date', 'date'], ['return_time', 'text'], ['reason', 'text'], ['status', 'text'], ['returned_at', 'text'],

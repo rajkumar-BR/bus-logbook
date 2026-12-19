@@ -17,6 +17,7 @@ import { planFuelImport, applyFuelImport } from './src/fuel-import.js';
 import { planFeeImport, applyFeeImport, feeTemplate } from './src/fee-import.js';
 import { statementTemplate, kmSheetTemplate } from './src/fuel-import.js';
 import { planStudentImport, applyStudentImport, studentTemplate } from './src/student-import.js';
+import { movementWorkbook } from './src/movement.js';
 import { createAccounts } from './src/accounts.js';
 import { contentTypeFor, isSafeLink } from './src/storage/files.js';
 import { createBillReader, UserError } from './src/ai.js';
@@ -464,6 +465,16 @@ app.get('/api/repeats', wrap((req) => req.service.getRepeats()));
 app.get('/api/reports/daily', wrap((req) => req.service.getDailyReport(String(req.query.start_date || ''), String(req.query.end_date || req.query.start_date || ''), String(req.query.bus_no || ''), { status: String(req.query.status || ''), late: String(req.query.late || ''), extra: String(req.query.extra || '') })));
 app.get('/api/reports/students', wrap((req) => req.service.getStudentReport()));
 app.get('/api/reports/admissions', wrap((req) => req.service.getAdmissionReport({ year: String(req.query.year || ''), compare: String(req.query.compare || '') })));
+app.get('/api/reports/movement', wrap((req) => req.service.getMovementReport({ year: String(req.query.year || ''), compare: String(req.query.compare || ''), group: String(req.query.group || '') })));
+app.get('/api/reports/movement.xlsx', async (req, res, next) => {
+  try {
+    const q = { year: String(req.query.year || ''), compare: String(req.query.compare || ''), group: String(req.query.group || '') };
+    const report = await req.service.getMovementReport(q);
+    if (!report.compare) throw new UserError('Choose the year to compare with.');
+    res.set({ 'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'Content-Disposition': `attachment; filename="Movement report ${report.year === 'now' ? 'now' : report.year} vs ${report.compare}.xlsx"` });
+    res.send(await movementWorkbook(report, { year: report.year === 'now' ? `now (${new Date().toLocaleDateString('en-CA')})` : report.year, compare: report.compare, group: report.group }));
+  } catch (err) { next(err); }
+});
 app.post('/api/reports/admissions/snapshot', wrap((req) => req.service.saveStrength(req.body || {})));
 app.get('/api/reports/fuel', wrap((req) => req.service.getFuelReport(String(req.query.start_date || ''), String(req.query.end_date || ''), String(req.query.bus_no || ''))));
 app.get('/api/reports/monthly-expenses', wrap((req) => req.service.getMonthlyExpenses(String(req.query.year || ''))));

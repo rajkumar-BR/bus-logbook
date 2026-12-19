@@ -9,6 +9,7 @@ import { KINDS, STATUS, DEFAULT_LISTS, EXPENSE_CATEGORIES, FUEL_EXPENSE_CATEGORI
 const canon = (s) => SYSTEM_ALIASES[s] || s;
 import * as L from './logic.js';
 import { planPromotion, rungOf, LADDER } from './promotion.js';
+import { computeMovement } from './movement.js';
 import { LATE, classOf, parseClasses, lateClassesOf, hasLateEvening, changeDays, feeDue, tripRoster, isKg } from './placement.js';
 import * as I from './importer.js';
 import { UserError } from './ai.js';
@@ -2018,6 +2019,9 @@ export function createService(storage, { readBill = null, today = localToday, us
     tx.update('Student strength', (r) => r.academic_year === year && r.record_status !== 'Removed', { record_status: 'Removed' }); // a year saved again replaces the earlier figures
     const rows = strengthOf(students).map((e) => ({ academic_year: year, village: e.village, village_key: e.key, class: e.class, students: e.students, record_status: 'Active', saved_by: user, saved_at: now }));
     if (rows.length) tx.append('Student strength', rows);
+    tx.update('Student roll', (r) => r.academic_year === year && r.record_status !== 'Removed', { record_status: 'Removed' });
+    const roll = students.map((s) => ({ academic_year: year, admission_no: s.admission_no, name: s.name, class_sec: s.class_sec || '', class: rungOf(s.class_sec) || 'Other', village: titleCase(text(s.village, 60)), village_key: villageKey(s.village), bus_no: s.bus_no || '', record_status: 'Active', saved_by: user, saved_at: now }));
+    if (roll.length) tx.append('Student roll', roll);
     tx.append('Change log', [{ timestamp: now, user, action: 'Added', tab: 'Student strength', record_id: year, field: '', old_value: '', new_value: `${students.length} students saved for ${year}` }]);
     return rows.length;
   };
@@ -2060,6 +2064,25 @@ export function createService(storage, { readBill = null, today = localToday, us
       totals.total.a += v.total.a; totals.total.b += v.total.b;
     }
     return { years: ['now', ...years], saved_years: years, current_year: current, year: a, compare: b, classes, villages, totals };
+  }
+
+  // The Movement report: who was newly enrolled, who left and who continued between two years, for each village and class (see movement.js).
+  async function getMovementReport(input = {}) {
+    const [studentRows, rollRows, settingRows] = await (storage.readMany ? storage.readMany(['Students', 'Student roll', 'Settings']) : Promise.all([storage.read('Students'), storage.read('Student roll'), storage.read('Settings')]));
+    const roll = rollRows.filter((r) => r.record_status !== 'Removed');
+    const years = [...new Set(roll.map((r) => r.academic_year))].sort().reverse();
+    const group = ['village', 'class'].includes(input.group) ? input.group : 'village-class';
+    const liveList = () => liveStudents(studentRows).map((s) => ({ admission_no: s.admission_no, name: s.name, class: rungOf(s.class_sec) || 'Other', village: titleCase(text(s.village, 60)), key: villageKey(s.village) }));
+    const load = (which) => {
+      if (which === 'now') return liveList();
+      if (!years.includes(which)) throw new UserError(`There is no student list saved for ${which}.`, 404);
+      return roll.filter((r) => r.academic_year === which).map((r) => ({ admission_no: r.admission_no, name: r.name, class: r.class || 'Other', village: titleCase(r.village || ''), key: r.village_key || villageKey(r.village) }));
+    };
+    const year = input.year ? String(input.year) : 'now';
+    const compare = input.compare ? String(input.compare) : (years[0] && years[0] !== year ? years[0] : '');
+    const out = { years: ['now', ...years], saved_years: years, current_year: String(settingsOf(settingRows).academic_year || ''), year, compare, group };
+    if (!compare) return { ...out, rows: [], total: { last: 0, left: 0, continued: 0, added: 0, now: 0 }, students: [] };
+    return { ...out, ...computeMovement(load(year), load(compare), group) };
   }
 
   // ---------- The new academic year: every student moves up a class (LKG > UKG > I ... XII), and class XII leaves.
@@ -2843,5 +2866,5 @@ export function createService(storage, { readBill = null, today = localToday, us
     return I.buildTemplate({ kinds: lists.entry_kinds, systems: lists.systems });
   }
 
-  return { getLists, getFleet, getBus, getBusBasic, getEntry, getRepeats, getDailyReport, getMonthlyExpenses, getExpenseDetail, getFees, addFee, updateFee, removeFee, listOutpasses, addOutpass, updateOutpass, returnOutpass, removeOutpass, getFuel, getFuelReport, addFuel, updateFuel, removeFuel, addDieselPrice, removeDieselPrice, getStudents, getStudentReport, getSettings, saveSettings, listBusChanges, addBusChange, updateBusChange, noteBusChangeFee, removeBusChange, addLateTrip, addStudent, updateStudent, removeStudent, addStudents, startAcademicYear, saveStrength, getAdmissionReport, loadStudentFees, applySpecialSplit, assignVillage, getTimetable, loadTimetable, addStop, updateStop, updateStopLocation, removeStop, setTripKm, removeTrip, saveDailyReport, saveExpense, addExpenseCategory, setTripTimes, updateTrip, getTyres, addTyres, moveTyres, returnRetread, updateTyreCosts, getTripPlans, checkRepeat, readBillFields, addBusDocument, removeBusDocument, saveEntry, voidEntry, addBus, updateBus, listBuses, listBusRoutes, getChangeLog, importWorkbook, importTemplate };
+  return { getLists, getFleet, getBus, getBusBasic, getEntry, getRepeats, getDailyReport, getMonthlyExpenses, getExpenseDetail, getFees, addFee, updateFee, removeFee, listOutpasses, addOutpass, updateOutpass, returnOutpass, removeOutpass, getFuel, getFuelReport, addFuel, updateFuel, removeFuel, addDieselPrice, removeDieselPrice, getStudents, getStudentReport, getSettings, saveSettings, listBusChanges, addBusChange, updateBusChange, noteBusChangeFee, removeBusChange, addLateTrip, addStudent, updateStudent, removeStudent, addStudents, startAcademicYear, saveStrength, getAdmissionReport, getMovementReport, loadStudentFees, applySpecialSplit, assignVillage, getTimetable, loadTimetable, addStop, updateStop, updateStopLocation, removeStop, setTripKm, removeTrip, saveDailyReport, saveExpense, addExpenseCategory, setTripTimes, updateTrip, getTyres, addTyres, moveTyres, returnRetread, updateTyreCosts, getTripPlans, checkRepeat, readBillFields, addBusDocument, removeBusDocument, saveEntry, voidEntry, addBus, updateBus, listBuses, listBusRoutes, getChangeLog, importWorkbook, importTemplate };
 }
