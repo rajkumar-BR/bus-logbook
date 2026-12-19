@@ -36,7 +36,9 @@ export function computeMovement(now, before, group = 'village-class') {
       students.push({ admission_no: s.admission_no, name: s.name, status: 'New', class_last: '', village_last: '', class_now: s.class, village_now: s.village });
     }
   }
-  const list = [...rows.values()].sort((a, z) => (group === 'class' ? 0 : (a.village === '') - (z.village === '') || (group === 'village' ? z.now - a.now : 0) || a.village.localeCompare(z.village)) || classOrder(a.class) - classOrder(z.class));
+  // by class first, then village (class and village); a village list goes by size; a class list by class
+  const byVillage = (a, z) => (a.village === '') - (z.village === '') || a.village.localeCompare(z.village);
+  const list = [...rows.values()].sort((a, z) => (group === 'village' ? (a.village === '') - (z.village === '') || z.now - a.now || a.village.localeCompare(z.village) : classOrder(a.class) - classOrder(z.class) || (group === 'class' ? 0 : byVillage(a, z))));
   const total = { last: 0, left: 0, continued: 0, added: 0, now: 0 };
   for (const r of list) for (const k of Object.keys(total)) total[k] += r[k];
   const byStatus = { New: 0, Continued: 1, Left: 2 };
@@ -49,9 +51,9 @@ export async function movementWorkbook(report, { year, compare, group }) {
   const ws = wb.addWorksheet('Movement');
   ws.addRow([`Movement report: ${year} compared with ${compare}`]).font = { bold: true, size: 13 };
   ws.addRow([]);
-  const cols = [...(group === 'class' ? [] : ['Village']), ...(group === 'village' ? [] : ['Class']), `Last year (${compare})`, 'Left', 'Continued', 'Newly enrolled', `Now (${year})`];
+  const cols = [...(group === 'village' ? [] : ['Class']), ...(group === 'class' ? [] : ['Village']), `Last year (${compare})`, 'Left', 'Continued', 'Newly enrolled', `Now (${year})`];
   ws.addRow(cols).font = { bold: true };
-  const line = (r) => [...(group === 'class' ? [] : [r.village]), ...(group === 'village' ? [] : [r.class]), r.last, r.left, r.continued, r.added, r.now];
+  const line = (r) => [...(group === 'village' ? [] : [r.class]), ...(group === 'class' ? [] : [r.village]), r.last, r.left, r.continued, r.added, r.now];
   for (const r of report.rows) ws.addRow(line(r));
   const t = report.total;
   const lead = Array(cols.length - 5).fill('');

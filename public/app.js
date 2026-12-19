@@ -1220,7 +1220,7 @@ async function viewMovementReport(arg = '') {
   const byClass = r.group !== 'village';
   const num = (row, k) => (row[k] && k !== 'last' && k !== 'now' ? `<td class="num mono"><button class="text-link mv-names" data-row="${row._i}" data-k="${k === 'added' ? 'added' : k}" title="Show the students">${n(row[k])}</button></td>` : `<td class="num mono">${n(row[k])}</td>`);
   r.rows.forEach((row, i) => { row._i = i; });
-  const body = r.rows.map((row) => `<tr data-text="${esc(row.village.toLowerCase())}">${byVillage ? `<td><b>${esc(row.village || 'No village')}</b></td>` : ''}${byClass ? `<td>${esc(row.class)}</td>` : ''}${num(row, 'last')}${num(row, 'left')}${num(row, 'continued')}${num(row, 'added')}${num(row, 'now')}</tr>`).join('');
+  const body = r.rows.map((row) => `<tr data-text="${esc(row.village.toLowerCase())}">${byClass ? `<td><b>${esc(row.class)}</b></td>` : ''}${byVillage ? `<td>${byClass ? esc(row.village || 'No village') : `<b>${esc(row.village || 'No village')}</b>`}</td>` : ''}${num(row, 'last')}${num(row, 'left')}${num(row, 'continued')}${num(row, 'added')}${num(row, 'now')}</tr>`).join('');
   const lead = (byVillage ? 1 : 0) + (byClass ? 1 : 0);
   const t = r.total;
   const ready = Boolean(r.compare);
@@ -1228,12 +1228,12 @@ async function viewMovementReport(arg = '') {
     ${reportTabs('movementreport')}<div class="topbar"><div><h1>Movement report</h1><p class="sub">Between two years: the students newly enrolled, the students who left and the students who continued, for each village and class · download it as an Excel file</p></div></div>
     <div class="panel tt-head"><div class="fgroup"><label for="mv-year">Year</label><select id="mv-year">${r.years.map((y) => opt(y, r.year)).join('')}</select></div>
       <div class="fgroup"><label for="mv-cmp">Compare with</label><select id="mv-cmp"><option value="">Choose a year</option>${r.saved_years.filter((y) => y !== r.year).map((y) => opt(y, r.compare)).join('')}</select></div>
-      <div class="fgroup"><label for="mv-group">Group by</label><select id="mv-group">${[['village-class', 'Village and class'], ['village', 'Village'], ['class', 'Class']].map(([v, l]) => `<option value="${v}" ${v === r.group ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+      <div class="fgroup"><label for="mv-group">Group by</label><select id="mv-group">${[['village-class', 'Class and village'], ['village', 'Village'], ['class', 'Class']].map(([v, l]) => `<option value="${v}" ${v === r.group ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
       <div class="fgroup"><label>&nbsp;</label>${ready ? `<a class="btn" href="/api/reports/movement.xlsx?${q}" download>Download Excel</a>` : '<button class="btn" type="button" disabled>Download Excel</button>'}</div></div>
     ${ready ? '' : `<div class="panel empty"><b>${r.saved_years.length ? 'Choose the year to compare with' : 'No earlier year is saved yet'}</b><span>${r.saved_years.length ? '' : 'The list of students is saved by hand under Admission report (Save today\'s numbers) and by itself when a new academic year is started. Once a year is saved, choose it here.'}</span></div>`}
     ${ready ? `<div class="panel report-panel">
       <div class="panel-h"><h2>${esc(label(r.year))} compared with ${esc(label(r.compare))}</h2>${byVillage ? '<input type="search" id="mv-search" placeholder="Search villages…" aria-label="Search villages">' : ''}</div>
-      <div class="tbl-wrap"><table><thead><tr>${byVillage ? '<th>Village</th>' : ''}${byClass ? '<th>Class</th>' : ''}<th class="num" title="Students of that village and class last year">Last year</th><th class="num" title="Of last year's students: no longer in the school">Left</th><th class="num" title="Of last year's students: still here (counted under last year's class, even if they moved up)">Continued</th><th class="num" title="Students with no record last year, in this year's village and class">Newly enrolled</th><th class="num" title="Students of that village and class now">Now</th></tr></thead>
+      <div class="tbl-wrap"><table><thead><tr>${byClass ? '<th>Class</th>' : ''}${byVillage ? '<th>Village</th>' : ''}<th class="num" title="Students of that village and class last year">Last year</th><th class="num" title="Of last year's students: no longer in the school">Left</th><th class="num" title="Of last year's students: still here (counted under last year's class, even if they moved up)">Continued</th><th class="num" title="Students with no record last year, in this year's village and class">Newly enrolled</th><th class="num" title="Students of that village and class now">Now</th></tr></thead>
       <tbody>${body || `<tr><td colspan="${lead + 5}" class="hint">No students.</td></tr>`}</tbody>
       <tfoot><tr><th colspan="${lead}">Total</th><th class="num mono">${n(t.last)}</th><th class="num mono">${n(t.left)}</th><th class="num mono">${n(t.continued)}</th><th class="num mono">${n(t.added)}</th><th class="num mono">${n(t.now)}</th></tr></tfoot></table></div>
       <p class="hint" style="padding:0 16px 12px">Last year = Left + Continued. A student who moved up a class is counted as Continued under last year's class and in Now under this year's. A student who changed village counts as Continued in the old village and in Now in the new one. Click a Left, Continued or Newly enrolled number to see the students. The Excel file has this table and a second sheet with every student.</p>
@@ -1247,7 +1247,7 @@ async function viewMovementReport(arg = '') {
     const what = { left: 'Left', continued: 'Continued', added: 'Newly enrolled' }[b.dataset.k];
     const dlg = document.createElement('dialog');
     dlg.className = 'dlg';
-    dlg.innerHTML = `<h2>${what}: ${esc([row.village, row.class && `class ${row.class}`].filter(Boolean).join(' · ') || 'all')}</h2><ol style="margin:8px 0 12px;padding-left:22px">${names.map((x) => `<li>${esc(x)}</li>`).join('')}</ol><div class="btns"><button class="btn ghost" type="button" id="mv-close">Close</button></div>`;
+    dlg.innerHTML = `<h2>${what}: ${esc([row.class && `class ${row.class}`, row.village].filter(Boolean).join(' · ') || 'all')}</h2><ol style="margin:8px 0 12px;padding-left:22px">${names.map((x) => `<li>${esc(x)}</li>`).join('')}</ol><div class="btns"><button class="btn ghost" type="button" id="mv-close">Close</button></div>`;
     document.body.appendChild(dlg);
     dlg.addEventListener('close', () => dlg.remove());
     $('#mv-close', dlg).addEventListener('click', () => dlg.close());
