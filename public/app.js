@@ -769,14 +769,14 @@ function betweenRange(fromPart, toPart) {
   return { from, to, months };
 }
 // the change from the month before, shown under a figure. good: true when a rise is good news (income, mileage), false for a cost, null when neither
-function deltaHtml(cur, prev, { good = false, money = true, unit = '' } = {}) {
+function deltaHtml(cur, prev, { good = false, money = true, unit = '', title = 'Compared with the month before' } = {}) {
   if (cur === '' || prev === '' || cur == null || prev == null) return '';
   const d = Math.round((Number(cur) - Number(prev)) * 100) / 100;
   if (d === 0) return Number(cur) === 0 ? '' : '<div class="delta">no change</div>';
   const size = money ? inr(Math.abs(d)) : `${Math.abs(d).toLocaleString('en-IN')}${unit}`;
   const pct = Number(prev) ? ` (${d > 0 ? '+' : '−'}${Math.abs((d / Number(prev)) * 100).toFixed(0)}%)` : '';
   const tone = good === null ? '' : (d > 0) === good ? ' good' : ' bad';
-  return `<div class="delta${tone}" title="Compared with the month before">${d > 0 ? '▲' : '▼'} ${size}${pct}</div>`;
+  return `<div class="delta${tone}" title="${esc(title)}">${d > 0 ? '▲' : '▼'} ${size}${pct}</div>`;
 }
 function rangeFilterHtml(p, view, range, lists, selectedBus) {
   const thisYear = Number(new Date().toLocaleDateString('en-CA').slice(0, 4));
@@ -1171,8 +1171,7 @@ async function viewAdmissionReport(arg = '') {
   const label = (y) => (y === 'now' ? `Now${r.current_year ? ` (${r.current_year})` : ' (today)'}` : y);
   const opt = (v, sel) => `<option value="${esc(v)}" ${v === sel ? 'selected' : ''}>${esc(label(v))}</option>`;
   const cmp = Boolean(r.compare);
-  const delta = (a, b) => { const d = a - b; return d === 0 ? '<span class="delta">0</span>' : `<span class="delta ${d > 0 ? 'good' : 'bad'}">${d > 0 ? '+' : '−'}${n(Math.abs(d))}</span>`; };
-  const cell = (c) => (!c || (!c.a && !c.b) ? '<td class="num mono hint">·</td>' : `<td class="num mono" ${cmp ? `title="${esc(label(r.compare))}: ${c.b}"` : ''}>${c.a ? n(c.a) : '0'}${cmp ? ` ${delta(c.a, c.b)}` : ''}</td>`);
+  const cell = (c) => (!c || (!c.a && !c.b) ? '<td class="num mono hint">·</td>' : `<td class="num mono">${n(c.a)}${cmp ? deltaHtml(c.a, c.b, { good: true, money: false, title: `Compared with ${label(r.compare)}: ${c.b}` }) : ''}</td>`);
   const head = `<tr><th>Village</th>${r.classes.map((c) => `<th class="num">${esc(c)}</th>`).join('')}<th class="num">Total</th></tr>`;
   const rows = r.villages.map((v) => `<tr data-text="${esc(v.village.toLowerCase())}"><td><b>${esc(v.village || 'No village')}</b></td>${r.classes.map((c) => cell(v.classes[c])).join('')}${cell(v.total)}</tr>`).join('');
   const foot = `<tr><th>Total</th>${r.classes.map((c) => cell(r.totals.classes[c])).join('')}${cell(r.totals.total)}</tr>`;
@@ -1184,7 +1183,7 @@ async function viewAdmissionReport(arg = '') {
     <div class="panel report-panel">
       <div class="panel-h"><h2>${esc(label(r.year))}${cmp ? ` compared with ${esc(label(r.compare))}` : ''}</h2><input type="search" id="ad-search" placeholder="Search villages…" aria-label="Search villages"></div>
       <div class="tbl-wrap"><table><thead>${head}</thead><tbody>${rows || `<tr><td colspan="${r.classes.length + 2}" class="hint">No students yet.</td></tr>`}</tbody><tfoot>${foot}</tfoot></table></div>
-      ${cmp ? '<p class="hint" style="padding:0 16px 12px">The small figure beside each number is the change since the year compared with: green for more students, red for fewer. Hover a number to see the earlier figure. Students whose class is not LKG, UKG or I to XII are under Other.</p>' : ''}
+      ${cmp ? '<p class="hint" style="padding:0 16px 12px">The line under each number is the change since the year compared with (▲ more students, in green; ▼ fewer, in red). Hover a number to see the earlier figure. Students whose class is not LKG, UKG or I to XII are under Other.</p>' : ''}
     </div>
     <div class="panel set-form" style="padding:14px 16px">
       <h2>Save today's numbers</h2>
