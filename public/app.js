@@ -739,7 +739,7 @@ async function viewFuelChart(parts) {
 
 // Running costs and Insurance & compliance are the costs added under the Driver expense and Insurance / tax tabs; Repair & maintenance is everything else, i.e. the bill categories.
 const GROUPS = [
-  { key: 'running', name: 'Running costs', cats: ['Daily running', 'Diesel / petrol', 'Engine oil', 'Brake oil', 'Distilled water', 'Acid', 'Driver weekly salary', 'Driver beta', 'Cleaner weekly salary', 'Cleaner beta'] },
+  { key: 'running', name: 'Running costs', cats: ['Daily running', 'Diesel / petrol', 'Engine oil', 'Brake oil', 'Distilled water', 'Acid', 'AdBlue', 'Driver weekly salary', 'Driver beta', 'Cleaner weekly salary', 'Cleaner beta'] },
   { key: 'compliance', name: 'Insurance & compliance', cats: ['Insurance', 'F.C - expense', 'Road tax', 'Green tax', 'Permit', 'Tax', 'Broker expense'] },
   { key: 'repair', name: 'Repair & maintenance', cats: null },
 ];
@@ -1568,7 +1568,7 @@ async function renderFuelTab(busNo, slot) {
   const priceFor = (date) => data.prices.find((p) => p.effective_from <= date) || null; // prices come newest first
   const fuelLists = await getLists();
   // Engine oil and Brake oil, then the names this bus added with Add a category
-  const ownFuel = [...(fuelLists.oil_expense_categories || ['Engine oil', 'Brake oil', 'Distilled water', 'Acid']), ...(fuelLists.custom_expense_categories || []).filter((c) => c.bus_no === busNo && c.kind === 'fuel').map((c) => c.name)];
+  const ownFuel = [...(fuelLists.oil_expense_categories || ['Engine oil', 'Brake oil', 'Distilled water', 'Acid', 'AdBlue']), ...(fuelLists.custom_expense_categories || []).filter((c) => c.bus_no === busNo && c.kind === 'fuel').map((c) => c.name)];
   slot.innerHTML = `
     <div class="strip">
       <div><div class="n">${inr(s.amount)}</div><div class="d">Fuel spend (all records)</div></div>

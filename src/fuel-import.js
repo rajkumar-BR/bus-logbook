@@ -7,7 +7,7 @@
 //
 // What is loaded:
 //   - a fuel bill on a bus of the school            -> a Refuelling (also posted as a fuel expense)
-//   - engine oil (MILCY TURBO), distilled water or acid -> an Engine oil / Distilled water / Acid expense on that bus
+//   - engine oil (MILCY TURBO), distilled water, acid or AdBlue -> an Engine oil / Distilled water / Acid / AdBlue expense on that bus
 // How the bus is found: the registration; else a registration typed with a slip (the closest bus, only when one bus is clearly closest);
 // else "BUS NO 4"; else a "CAR 8581" style last four digits that belong to one bus. Every such guess is listed.
 // What is NOT loaded, and is listed so the office can ask the staff:
@@ -142,7 +142,7 @@ export async function planFuelImport({ service, school, statements, km = null, b
       const bill = (d.match(/Bill:\s*([^,]+?)\s*,/i) || [])[1] || '';
       const rate = d.match(/Rate:\s*([\d.]+)\s*x\s*([\d.]+)/i);
       const wordFuel = (d.match(/\b(Petrol|Diesel|Power)\b/i) || [])[1];
-      const kind = /DISTILLED/i.test(d) ? 'Distilled water' : /MILCY|\bOIL\b/i.test(d) ? 'Engine oil' : /\bACID\b/i.test(d) ? 'Acid' : rate ? 'fuel' : 'other';
+      const kind = /DISTILLED/i.test(d) ? 'Distilled water' : /MILCY|\bOIL\b/i.test(d) ? 'Engine oil' : /\bACID\b/i.test(d) ? 'Acid' : /AD\s*-?BLUE/i.test(d) ? 'AdBlue' : rate ? 'fuel' : 'other';
       const forced = busFor[`${l.file}:${l.row}`] ?? busFor[l.row];
       const what = d.replace(/Rate:.*$/i, '').replace(/Cr\.Bill:\s*[^,]+,?/i, '');
       const found = forced ? { bus: forced, how: `chosen: bus ${forced}` } : findBus(what) || findBus(d);

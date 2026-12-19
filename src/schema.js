@@ -155,11 +155,11 @@ export const KINDS = {
 
 // Categories for "Add an expense" (repair categories such as Body Work or Seat are entered on a bill instead). "Daily running" is the plain per-day total (diesel, toll...) kept in the daily report.
 // (Diesel is not here: fuel is entered under the bus's Fuel expense tab and is posted as a Diesel expense from there.)
-export const EXPENSE_CATEGORIES = ['Driver weekly salary', 'Driver beta', 'Cleaner weekly salary', 'Cleaner beta', 'Insurance', 'F.C - expense', 'Road tax', 'Green tax', 'Permit', 'Broker expense', 'Engine oil', 'Brake oil', 'Distilled water', 'Acid'];
+export const EXPENSE_CATEGORIES = ['Driver weekly salary', 'Driver beta', 'Cleaner weekly salary', 'Cleaner beta', 'Insurance', 'F.C - expense', 'Road tax', 'Green tax', 'Permit', 'Broker expense', 'Engine oil', 'Brake oil', 'Distilled water', 'Acid', 'AdBlue'];
 export const DAILY_EXPENSE = 'Daily running';
 // How the fleet page splits a bus's spending: fuel, driver (the driver's and the cleaner's salary and beta), and bus = everything else.
 // Oil bought for the bus is entered under the Fuel expense tab too, so it counts with fuel.
-export const OIL_EXPENSE_CATEGORIES = ['Engine oil', 'Brake oil', 'Distilled water', 'Acid'];
+export const OIL_EXPENSE_CATEGORIES = ['Engine oil', 'Brake oil', 'Distilled water', 'Acid', 'AdBlue'];
 // The expense a refuelling is posted as: diesel and petrol are one category (the record itself says which fuel it was)
 // Mileage bands on the Fleet page (km per litre over the last 12 months): at or above GOOD is green, at or above AVERAGE is orange, below is red
 export const MILEAGE_GOOD = 5;
