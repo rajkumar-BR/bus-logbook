@@ -241,6 +241,11 @@ test('the Students report Excel files: the villages table and the students of on
   const read = async (buf) => { const wb = new ExcelJS.Workbook(); await wb.xlsx.load(buf); return wb.worksheets[0]; };
   const one = await read(await studentReportWorkbook(report, { village: key, fee: 'Paid' }));
   assert.deepEqual([one.rowCount, one.getRow(4).getCell(1).value, one.getRow(4).getCell(7).value], [4, 'Chitra', 'Paid']); // title, blank, heading, one student
+  // the Fee status report: the students of all villages, with the fee filter
+  assert.equal(filterVillageStudents(report, { fee: 'Pending' }).length, report.students.filter((x) => x.fee === 'Pending').length);
+  const everyone = await read(await studentReportWorkbook(report, { list: true, fee: 'Pending' }));
+  assert.equal(everyone.rowCount, 3 + report.students.filter((x) => x.fee === 'Pending').length);
+  assert.match(everyone.getRow(1).getCell(1).value, /^All villages/);
   const all = await read(await studentReportWorkbook(report, { fee: 'Pending' }));
   assert.equal(all.getRow(all.rowCount).getCell(1).value, 'Total');
   assert.equal(all.getRow(all.rowCount).getCell(8).value, report.villages.filter((v) => v.fee_unpaid > 0).reduce((n, v) => n + v.fee_unpaid, 0));

@@ -469,9 +469,9 @@ app.get('/api/reports/students.xlsx', async (req, res, next) => {
   try {
     const report = await req.service.getStudentReport();
     const village = String(req.query.village || '');
-    const name = village ? (report.villages.find((v) => v.key === village)?.village || 'village') : 'by village';
+    const name = village ? (report.villages.find((v) => v.key === village)?.village || 'village') : req.query.list === '1' ? 'fee status' : 'by village';
     res.set({ 'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'Content-Disposition': `attachment; filename="Students report ${name.replace(/[^\w .-]/g, '')}.xlsx"` });
-    res.send(await studentReportWorkbook(report, { village, fee: String(req.query.fee || ''), class: String(req.query.class || ''), q: String(req.query.q || ''), busName: (b) => `Bus ${b}` }));
+    res.send(await studentReportWorkbook(report, { village, fee: String(req.query.fee || ''), class: String(req.query.class || ''), q: String(req.query.q || ''), list: req.query.list === '1', busName: (b) => `Bus ${b}` }));
   } catch (err) { next(err); }
 });
 app.get('/api/reports/admissions', wrap((req) => req.service.getAdmissionReport({ year: String(req.query.year || ''), compare: String(req.query.compare || '') })));

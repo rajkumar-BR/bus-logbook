@@ -7,16 +7,16 @@ const classWord = (c) => String(c || '').split(/[\s-]+/)[0];
 // the students of a village that match the page's filters: fee ('' = all, Pending, Paid, No fee, No bus), class ('' = all), q (name or admission no)
 export function filterVillageStudents(report, { village = '', fee = '', class: cls = '', q = '' } = {}) {
   const f = String(q || '').trim().toLowerCase();
-  return report.students.filter((x) => x.village_key === village && (!fee || x.fee === fee) && (!cls || classWord(x.class_sec) === cls) && (!f || `${x.name} ${x.admission_no}`.toLowerCase().includes(f)));
+  return report.students.filter((x) => (!village || x.village_key === village) && (!fee || x.fee === fee) && (!cls || classWord(x.class_sec) === cls) && (!f || `${x.name} ${x.admission_no}`.toLowerCase().includes(f)));
 }
 
-export async function studentReportWorkbook(report, { village = '', fee = '', class: cls = '', q = '', busName = (b) => `Bus ${b}` } = {}) {
+export async function studentReportWorkbook(report, { village = '', fee = '', class: cls = '', q = '', list = false, busName = (b) => `Bus ${b}` } = {}) {
   const wb = new ExcelJS.Workbook();
-  if (village) {
+  if (village || list) { // the students (of one village, or of all) with the filters chosen on the Fee status report
     const v = report.villages.find((x) => x.key === village);
     const ws = wb.addWorksheet('Students');
     const note = [fee && `bus fee: ${fee}`, cls && `class ${cls}`, q && `search "${q}"`].filter(Boolean).join(', ');
-    ws.addRow([`${v?.village || 'Village'}: students and bus fee${note ? ` (${note})` : ''} · terms due so far: ${report.fee_terms_due}`]).font = { bold: true, size: 13 };
+    ws.addRow([`${v?.village || 'All villages'}: students and bus fee${note ? ` (${note})` : ''} · terms due so far: ${report.fee_terms_due}`]).font = { bold: true, size: 13 };
     ws.addRow([]);
     ws.addRow(['Student', 'Admission no', 'Class', 'Bus', 'Village', 'Stop', 'Bus fee', 'Comments']).font = { bold: true };
     for (const x of filterVillageStudents(report, { village, fee, class: cls, q })) ws.addRow([x.name, x.admission_no, x.class_sec, x.bus_no ? busName(x.bus_no) : '', x.village, x.stop, x.fee, x.comment]);
