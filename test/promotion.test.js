@@ -138,3 +138,17 @@ test('the Admission report: students of each class in each village, compared wit
   assert.deepEqual([k.classes.X, k.classes.XI, k.classes.XII, k.total], [{ a: 1, b: 1 }, { a: 1, b: 0 }, { a: 0, b: 1 }, { a: 5, b: 6 }]); // Devi X-A is in XI now; Esha left
   assert.deepEqual([cmp.classes.includes('LKG'), cmp.classes.includes('XI')], [true, true]);
 });
+
+test('villages are written the same way everywhere: first letter of each word in capitals, the rest small', async () => {
+  const storage = memoryStorage({ Buses: [{ bus_no: '01', active: true }] });
+  const service = createService(storage, { today: () => '2026-12-01', user: 'office' });
+  await service.addStudents([
+    { name: 'Anu', admission_no: 'V1', class_sec: 'I - A', village: 'MAVILANGAI' },
+    { name: 'Babu', admission_no: 'V2', class_sec: 'I - A', village: 'mavilangai' },
+    { name: 'Chitra', admission_no: 'V3', class_sec: 'II - A', village: 'M.R.PALAYAM' },
+    { name: 'Devi', admission_no: 'V4', class_sec: 'II - A', village: 'Perahambi road' },
+  ]);
+  assert.deepEqual((await service.getStudents()).students.map((s) => s.village), ['Mavilangai', 'Mavilangai', 'M.R.Palayam', 'Perahambi Road']);
+  const r = await service.getAdmissionReport({});
+  assert.deepEqual(r.villages.map((v) => [v.village, v.total.a]), [['Mavilangai', 2], ['M.R.Palayam', 1], ['Perahambi Road', 1]]);
+});

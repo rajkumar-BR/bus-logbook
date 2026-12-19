@@ -1825,6 +1825,8 @@ export function createService(storage, { readBill = null, today = localToday, us
 
   const publicStudent = (r) => ({ student_id: r.student_id, name: r.name, admission_no: r.admission_no, class_sec: r.class_sec, village: r.village || '', bus_no: r.bus_no || '', stop: r.stop || '', evening_bus_no: r.evening_bus_no || '', evening_stop: r.evening_stop || '' });
   const liveStudents = (rows) => rows.filter((r) => r.student_id && r.record_status !== 'Removed');
+  // a village is written the same way everywhere: the first letter of each word in capitals, the rest small (MAVILANGAI > Mavilangai, M.R.PALAYAM > M.R.Palayam)
+  const titleCase = (v) => String(v ?? '').toLowerCase().replace(/(^|[\s.\-/(])([a-z])/g, (m, a, b) => a + b.toUpperCase());
   // a bus's stop names in route order (a stop used by two trips is listed once)
   // the late evening trips of a bus (extra evening-only trips for some classes): their stops are not stops of the usual placement
   const lateTripNumbers = (tripRows, busNo) => new Set(liveTrips(tripRows || [], busNo).filter((r) => r.trip_kind === LATE).map((r) => Number(r.trip_number)));
@@ -1895,7 +1897,7 @@ export function createService(storage, { readBill = null, today = localToday, us
     const admission_no = text(input.admission_no, 20);
     if (name.length < 2) throw new UserError('Enter the name of the student.');
     if (!admission_no) throw new UserError('Enter the admission number.');
-    return { name, admission_no, class_sec: text(input.class_sec, 20), village: text(input.village, 60) };
+    return { name, admission_no, class_sec: text(input.class_sec, 20), village: titleCase(text(input.village, 60)) };
   };
 
   async function addStudent(input = {}) {
@@ -2003,7 +2005,7 @@ export function createService(storage, { readBill = null, today = localToday, us
     for (const s of students) {
       const cls = rungOf(s.class_sec) || 'Other';
       const k = `${villageKey(s.village)}|${cls}`;
-      const e = m.get(k) || { village: text(s.village, 60), key: villageKey(s.village), class: cls, students: 0 };
+      const e = m.get(k) || { village: titleCase(text(s.village, 60)), key: villageKey(s.village), class: cls, students: 0 };
       e.students++;
       m.set(k, e);
     }
@@ -2033,7 +2035,7 @@ export function createService(storage, { readBill = null, today = localToday, us
       if (!which) return null;
       if (which === 'now') return strengthOf(liveStudents(studentRows));
       if (!years.includes(which)) throw new UserError(`There are no saved numbers for ${which}.`, 404);
-      return saved.filter((r) => r.academic_year === which).map((r) => ({ village: r.village, key: r.village_key, class: r.class, students: Number(r.students) || 0 }));
+      return saved.filter((r) => r.academic_year === which).map((r) => ({ village: titleCase(r.village || ''), key: r.village_key, class: r.class, students: Number(r.students) || 0 }));
     };
     const a = input.year ? String(input.year) : 'now';
     const b = input.compare ? String(input.compare) : '';
@@ -2309,7 +2311,7 @@ export function createService(storage, { readBill = null, today = localToday, us
     for (const s of rows) {
       const k = key(s.village);
       const g = groups.get(k) || { names: new Map(), total: 0, bus: 0, outbus: 0, hostel: 0, kg: 0, pending: 0, late: 0, paid: 0, unpaid: 0 };
-      const name = text(s.village, 60);
+      const name = titleCase(text(s.village, 60));
       if (name) g.names.set(name, (g.names.get(name) || 0) + 1);
       g.total++;
       if (isKg(s.class_sec)) g.kg++; // KG students also count under their bus below (they ride it)
@@ -2318,7 +2320,7 @@ export function createService(storage, { readBill = null, today = localToday, us
       const fee = feeOf(s);
       if (fee.fee === 'Paid') g.paid++; else if (fee.fee === 'Pending') g.unpaid++;
       groups.set(k, g);
-      list.push({ village_key: k, name: s.name, admission_no: s.admission_no, class_sec: s.class_sec || '', bus_no: s.bus_no || '', village: s.village || '', stop: s.stop || '', ...fee });
+      list.push({ village_key: k, name: s.name, admission_no: s.admission_no, class_sec: s.class_sec || '', bus_no: s.bus_no || '', village: titleCase(s.village || ''), stop: s.stop || '', ...fee });
     }
     const villages = [...groups].map(([k, g]) => ({
       key: k,
