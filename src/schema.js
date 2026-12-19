@@ -107,6 +107,11 @@ export const TABS = {
     ['receipt_no', 'text'], ['fee_id', 'text'], ['source', 'text'],
     ['record_status', 'text'], ['entered_by', 'text'], ['entered_at', 'datetime'],
   ],
+  // The number of students in each class of each village, saved for an academic year (the Admission report compares years).
+  'Student strength': [
+    ['school_id', 'text'], ['academic_year', 'text'], ['village', 'text'], ['village_key', 'text'], ['class', 'text'], ['students', 'number'],
+    ['record_status', 'text'], ['saved_by', 'text'], ['saved_at', 'datetime'],
+  ],
   Outpasses: [
     ['school_id', 'text'], ['outpass_id', 'text'], ['pass_no', 'text'], ['out_date', 'date'], ['out_time', 'text'], ['bus_no', 'text'], ['other_vehicle', 'text'],
     ['return_date', 'date'], ['return_time', 'text'], ['reason', 'text'], ['status', 'text'], ['returned_at', 'text'],

@@ -9,7 +9,7 @@ import { planStudentImport, applyStudentImport, studentTemplate } from '../src/s
 function memoryStorage(initial = {}) {
   const tables = Object.fromEntries([
     'Buses', 'Routes', 'Route assignments', 'Daily reports', 'Trips', 'Entries', 'Parts changed',
-    'Workshops', 'Lists', 'Settings', 'Bus documents', 'Change log', 'Tyres', 'Tyre fitments', 'Tyre retreads', 'Trip settings', 'Expense items', 'Bill lines', 'Bus stops', 'Bus trips', 'Fuel records', 'Diesel prices', 'Outpasses', 'Fee collections', 'Student fees', 'Expense categories', 'Students', 'Bus changes',
+    'Workshops', 'Lists', 'Settings', 'Bus documents', 'Change log', 'Tyres', 'Tyre fitments', 'Tyre retreads', 'Trip settings', 'Expense items', 'Bill lines', 'Bus stops', 'Bus trips', 'Fuel records', 'Diesel prices', 'Outpasses', 'Fee collections', 'Student fees', 'Student strength', 'Expense categories', 'Students', 'Bus changes',
   ].map((tab) => [tab, initial[tab] || []]));
   return {
     tables,
@@ -120,4 +120,21 @@ test('the special bus fee is shared two thirds to the morning bus and one third 
   assert.deepEqual(income(), { '04': 10000 - 2000 + 3000, '06': 0, '05': 2000 });
   assert.equal(Object.values(income()).reduce((a, b) => a + b, 0), before); // the total income is the same, only the buses differ
   await assert.rejects(service.applySpecialSplit(plan), /already been split/); // once only
+});
+
+test('the Admission report: students of each class in each village, compared with a saved year; a new academic year saves the old one', async () => {
+  const { service } = await setup();
+  const now = await service.getAdmissionReport({});
+  assert.deepEqual([now.year, now.years, now.classes], ['now', ['now'], ['LKG', 'UKG', 'IX', 'X', 'XII', 'Other']]); // Farid's plain "KG" is Other
+  assert.deepEqual([now.villages[0].village, now.villages[0].total.a, now.totals.total.a], ['Kurur', 6, 6]);
+  assert.deepEqual(now.villages[0].classes.X, { a: 1, b: 0 });
+  await assert.rejects(service.saveStrength({ year: '2026' }), /like 2026-27/);
+  await assert.rejects(service.getAdmissionReport({ year: '2025-26' }), /no saved numbers/);
+  assert.deepEqual((await service.saveStrength({ year: '2026-27' })).students, 6);
+  await service.startAcademicYear({ year: '2027-28', commit: true }); // the old year's numbers were saved first (2026-27 again: replaced, not doubled)
+  const cmp = await service.getAdmissionReport({ year: 'now', compare: '2026-27' });
+  assert.deepEqual(cmp.years, ['now', '2026-27']);
+  const k = cmp.villages[0];
+  assert.deepEqual([k.classes.X, k.classes.XI, k.classes.XII, k.total], [{ a: 1, b: 1 }, { a: 1, b: 0 }, { a: 0, b: 1 }, { a: 5, b: 6 }]); // Devi X-A is in XI now; Esha left
+  assert.deepEqual([cmp.classes.includes('LKG'), cmp.classes.includes('XI')], [true, true]);
 });

@@ -82,19 +82,19 @@ const billTabs = (active) => `<nav class="rtabs" aria-label="Bills">${[['new', '
 
 // Daily report, Tyre report and Repeat repairs live under one "Reports" item in the menu; these tabs move between them.
 // Two reports sections: the bus reports (all the earlier reports) and the students report. The bus reports have their own tabs underneath.
-const reportTabs = (active) => `<nav class="rtabs rtabs-main" aria-label="Report sections"><a href="#monthlyyearlyreport" ${active !== 'studentreport' ? 'aria-current="page"' : ''}>Bus reports</a><a href="#studentreport" ${active === 'studentreport' ? 'aria-current="page"' : ''}>Students report</a></nav>${active === 'studentreport' ? '' : `<nav class="rtabs" aria-label="Bus reports">${[['monthlyyearlyreport', 'Income / Expense report'], ['fuelreport', 'Fuel & mileage report'], ['latereport', 'Late & extra km report'], ['tyrereport', 'Tyre report'], ['repeats', 'Repeat repairs']].map(([k, l]) => `<a href="#${k}" ${k === active ? 'aria-current="page"' : ''}>${l}</a>`).join('')}</nav>`}`;
+const reportTabs = (active) => { const students = active === 'studentreport' || active === 'admissionreport'; return `<nav class="rtabs rtabs-main" aria-label="Report sections"><a href="#monthlyyearlyreport" ${!students ? 'aria-current="page"' : ''}>Bus reports</a><a href="#studentreport" ${students ? 'aria-current="page"' : ''}>Students report</a></nav>${students ? `<nav class="rtabs" aria-label="Students reports"><a href="#studentreport" ${active === 'studentreport' ? 'aria-current="page"' : ''}>By village</a><a href="#admissionreport" ${active === 'admissionreport' ? 'aria-current="page"' : ''}>Admission report</a></nav>` : `<nav class="rtabs" aria-label="Bus reports">${[['monthlyyearlyreport', 'Income / Expense report'], ['fuelreport', 'Fuel & mileage report'], ['latereport', 'Late & extra km report'], ['tyrereport', 'Tyre report'], ['repeats', 'Repeat repairs']].map(([k, l]) => `<a href="#${k}" ${k === active ? 'aria-current="page"' : ''}>${l}</a>`).join('')}</nav>`}` };
 
 // ---------- router
 
-const views = { attendance: viewAttendance, drive: () => viewDrive({ api, postJSON, main, esc, toast, getLists, role: userRole, bus: userBus }), approvals: viewApprovals, settings: viewSettings, users: viewUsers, fleet: viewFleet, outpasses: viewOutpasses, outpassprint: viewOutpassPrint, timetable: viewTimetable, charts: viewCharts, studentreport: viewStudentReport, monthlyyearlyreport: viewMonthlyYearlyReport, fuelreport: viewFuelReport, expensedetail: viewExpenseDetail, incomereport: viewMonthlyYearlyReport, latereport: viewLateReport, bus: viewBus, repeats: viewRepeats, new: viewNew, correct: viewCorrect, buses: viewBuses, import: viewImport, editbus: viewEditBus, changelog: viewChangeLog, tyres: viewTyres, tyrereport: viewTyreReport, tyrebill: viewTyreBill };
-const NAV_FOR = { attendance: '#attendance', drive: '#drive', approvals: '#approvals', settings: '#settings', users: '#users', fleet: '#fleet', outpasses: '#outpasses', outpassprint: '#outpasses', timetable: '#timetable', charts: '#charts', studentreport: '#monthlyyearlyreport', monthlyyearlyreport: '#monthlyyearlyreport', fuelreport: '#monthlyyearlyreport', expensedetail: '#monthlyyearlyreport', incomereport: '#monthlyyearlyreport', latereport: '#monthlyyearlyreport', bus: '#fleet', repeats: '#monthlyyearlyreport', new: '#new', correct: '#new', buses: '#buses', import: '#import', editbus: '#fleet', changelog: '#changelog', tyres: '#tyres', tyrereport: '#monthlyyearlyreport', tyrebill: '#new' };
+const views = { attendance: viewAttendance, drive: () => viewDrive({ api, postJSON, main, esc, toast, getLists, role: userRole, bus: userBus }), approvals: viewApprovals, settings: viewSettings, users: viewUsers, fleet: viewFleet, outpasses: viewOutpasses, outpassprint: viewOutpassPrint, timetable: viewTimetable, charts: viewCharts, studentreport: viewStudentReport, admissionreport: viewAdmissionReport, monthlyyearlyreport: viewMonthlyYearlyReport, fuelreport: viewFuelReport, expensedetail: viewExpenseDetail, incomereport: viewMonthlyYearlyReport, latereport: viewLateReport, bus: viewBus, repeats: viewRepeats, new: viewNew, correct: viewCorrect, buses: viewBuses, import: viewImport, editbus: viewEditBus, changelog: viewChangeLog, tyres: viewTyres, tyrereport: viewTyreReport, tyrebill: viewTyreBill };
+const NAV_FOR = { attendance: '#attendance', drive: '#drive', approvals: '#approvals', settings: '#settings', users: '#users', fleet: '#fleet', outpasses: '#outpasses', outpassprint: '#outpasses', timetable: '#timetable', charts: '#charts', studentreport: '#monthlyyearlyreport', admissionreport: '#monthlyyearlyreport', monthlyyearlyreport: '#monthlyyearlyreport', fuelreport: '#monthlyyearlyreport', expensedetail: '#monthlyyearlyreport', incomereport: '#monthlyyearlyreport', latereport: '#monthlyyearlyreport', bus: '#fleet', repeats: '#monthlyyearlyreport', new: '#new', correct: '#new', buses: '#buses', import: '#import', editbus: '#fleet', changelog: '#changelog', tyres: '#tyres', tyrereport: '#monthlyyearlyreport', tyrebill: '#new' };
 
 // Who is logged in. Management sees and edits everything; staff add data; a driver sees only their own bus (see src/permissions.js).
 // Until the account is known, assume the least access.
 let isManager = false;
 let userRole = 'driver';
 let userBus = '';
-const MANAGER_ONLY = new Set(['fleet', 'charts', 'studentreport', 'monthlyyearlyreport', 'fuelreport', 'expensedetail', 'incomereport', 'latereport', 'repeats', 'tyrereport', 'changelog', 'correct', 'editbus', 'approvals', 'settings']); // staff may open Users (see and add), drivers may not
+const MANAGER_ONLY = new Set(['fleet', 'charts', 'studentreport', 'admissionreport', 'monthlyyearlyreport', 'fuelreport', 'expensedetail', 'incomereport', 'latereport', 'repeats', 'tyrereport', 'changelog', 'correct', 'editbus', 'approvals', 'settings']); // staff may open Users (see and add), drivers may not
 const DRIVER_BLOCKED = new Set(['outpasses', 'outpassprint', 'tyres', 'tyrebill', 'new', 'users']);
 // security and staff in charge each have only their own page(s)
 const ROLE_PAGES = { security: ['outpasses', 'outpassprint'], staff_in_charge: ['timetable', 'attendance'] };
@@ -1160,6 +1160,52 @@ async function viewStudentReport() {
   $$('tr.sr-row').forEach((tr) => {
     tr.addEventListener('click', () => toggle(tr));
     tr.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(tr); } });
+  });
+}
+
+// Admission report: the students of each class in each village for a year, compared with another year (arg: "year!compare", "now" = today's students).
+async function viewAdmissionReport(arg = '') {
+  const [yearArg = 'now', compareArg = ''] = arg.split('!');
+  const r = await api(`/api/reports/admissions?year=${encodeURIComponent(yearArg)}&compare=${encodeURIComponent(compareArg)}`);
+  const n = (v) => Number(v).toLocaleString('en-IN');
+  const label = (y) => (y === 'now' ? `Now${r.current_year ? ` (${r.current_year})` : ' (today)'}` : y);
+  const opt = (v, sel) => `<option value="${esc(v)}" ${v === sel ? 'selected' : ''}>${esc(label(v))}</option>`;
+  const cmp = Boolean(r.compare);
+  const delta = (a, b) => { const d = a - b; return d === 0 ? '<span class="delta">0</span>' : `<span class="delta ${d > 0 ? 'good' : 'bad'}">${d > 0 ? '+' : '−'}${n(Math.abs(d))}</span>`; };
+  const cell = (c) => (!c || (!c.a && !c.b) ? '<td class="num mono hint">·</td>' : `<td class="num mono" ${cmp ? `title="${esc(label(r.compare))}: ${c.b}"` : ''}>${c.a ? n(c.a) : '0'}${cmp ? ` ${delta(c.a, c.b)}` : ''}</td>`);
+  const head = `<tr><th>Village</th>${r.classes.map((c) => `<th class="num">${esc(c)}</th>`).join('')}<th class="num">Total</th></tr>`;
+  const rows = r.villages.map((v) => `<tr data-text="${esc(v.village.toLowerCase())}"><td><b>${esc(v.village || 'No village')}</b></td>${r.classes.map((c) => cell(v.classes[c])).join('')}${cell(v.total)}</tr>`).join('');
+  const foot = `<tr><th>Total</th>${r.classes.map((c) => cell(r.totals.classes[c])).join('')}${cell(r.totals.total)}</tr>`;
+  main.innerHTML = `
+    ${reportTabs('admissionreport')}<div class="topbar"><div><h1>Admission report</h1><p class="sub">The students of each class in each village · choose a year and the year to compare it with, to see where the numbers went up or down</p></div></div>
+    <div class="panel tt-head"><div class="fgroup"><label for="ad-year">Year</label><select id="ad-year">${r.years.map((y) => opt(y, r.year)).join('')}</select></div>
+      <div class="fgroup"><label for="ad-cmp">Compare with</label><select id="ad-cmp"><option value="">No comparison</option>${r.years.filter((y) => y !== r.year).map((y) => opt(y, r.compare)).join('')}</select></div></div>
+    ${r.saved_years.length ? '' : '<p class="hint">Only today\'s numbers are here so far. Save them below under the year they belong to; the next academic year then has an earlier year to compare with.</p>'}
+    <div class="panel report-panel">
+      <div class="panel-h"><h2>${esc(label(r.year))}${cmp ? ` compared with ${esc(label(r.compare))}` : ''}</h2><input type="search" id="ad-search" placeholder="Search villages…" aria-label="Search villages"></div>
+      <div class="tbl-wrap"><table><thead>${head}</thead><tbody>${rows || `<tr><td colspan="${r.classes.length + 2}" class="hint">No students yet.</td></tr>`}</tbody><tfoot>${foot}</tfoot></table></div>
+      ${cmp ? '<p class="hint" style="padding:0 16px 12px">The small figure beside each number is the change since the year compared with: green for more students, red for fewer. Hover a number to see the earlier figure. Students whose class is not LKG, UKG or I to XII are under Other.</p>' : ''}
+    </div>
+    <div class="panel set-form" style="padding:14px 16px">
+      <h2>Save today's numbers</h2>
+      <p class="hint">Keeps the numbers of today's students as the figures of an academic year. This is done by itself when you start a new academic year (under Settings), so use it only to save the current year now. Saving a year again replaces its earlier figures.</p>
+      <div class="field" style="max-width:260px"><label for="ad-save-year">Academic year</label><input id="ad-save-year" placeholder="${esc(r.current_year || '2026-27')}" value="${esc(r.current_year)}" autocomplete="off"></div>
+      <div class="btns"><button class="btn ghost" type="button" id="ad-save">Save today's numbers</button></div><div class="error" id="ad-error" hidden></div>
+    </div>`;
+  const go = () => { location.hash = `#admissionreport/${encodeURIComponent(`${$('#ad-year').value}!${$('#ad-cmp').value}`)}`; };
+  $('#ad-year').addEventListener('change', go);
+  $('#ad-cmp').addEventListener('change', go);
+  $('#ad-search').addEventListener('input', (e) => { const q = e.target.value.trim().toLowerCase(); $$('tbody tr[data-text]').forEach((tr) => { tr.hidden = Boolean(q) && !tr.dataset.text.includes(q); }); });
+  $('#ad-save').addEventListener('click', async () => {
+    $('#ad-error').hidden = true;
+    try {
+      const year = $('#ad-save-year').value.trim();
+      if (r.saved_years.includes(year) && !confirm(`Numbers for ${year} are already saved. Replace them with today's?`)) return;
+      await postJSON('/api/reports/admissions/snapshot', { year });
+      toast(`Saved the numbers for ${year}.`);
+      location.hash = `#admissionreport/${encodeURIComponent(`now!${year}`)}`;
+      await viewAdmissionReport(`now!${year}`);
+    } catch (err) { $('#ad-error').textContent = err.message; $('#ad-error').hidden = false; }
   });
 }
 
