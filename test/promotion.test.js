@@ -227,3 +227,21 @@ test('the academic year follows the date (June to May); "now" is that year and t
   const mv = await may.service.getMovementReport({});
   assert.deepEqual([mv.compare, mv.years, mv.current_year], ['2025-26', ['now', '2025-26'], '2026-27']);
 });
+
+test('the Students report Excel files: the villages table and the students of one village with the filters chosen', async () => {
+  const { studentReportWorkbook, filterVillageStudents } = await import('../src/students-export.js');
+  const ExcelJS = (await import('exceljs')).default;
+  const { service } = await setup();
+  await service.loadStudentFees([{ admission_no: 'A3', term: 'Term 1', amount: 100, paid_date: '2026-06-01' }, { admission_no: 'A3', term: 'Term 2', amount: 100, paid_date: '2026-08-01' }]);
+  const report = await service.getStudentReport();
+  const key = report.villages[0].key;
+  assert.deepEqual(filterVillageStudents(report, { village: key, fee: 'Paid' }).map((x) => x.name), ['Chitra']);
+  assert.deepEqual(filterVillageStudents(report, { village: key, class: 'X' }).map((x) => x.name), ['Devi']);
+  assert.deepEqual(filterVillageStudents(report, { village: key, q: 'chit' }).map((x) => x.name), ['Chitra']);
+  const read = async (buf) => { const wb = new ExcelJS.Workbook(); await wb.xlsx.load(buf); return wb.worksheets[0]; };
+  const one = await read(await studentReportWorkbook(report, { village: key, fee: 'Paid' }));
+  assert.deepEqual([one.rowCount, one.getRow(4).getCell(1).value, one.getRow(4).getCell(7).value], [4, 'Chitra', 'Paid']); // title, blank, heading, one student
+  const all = await read(await studentReportWorkbook(report, { fee: 'Pending' }));
+  assert.equal(all.getRow(all.rowCount).getCell(1).value, 'Total');
+  assert.equal(all.getRow(all.rowCount).getCell(8).value, report.villages.filter((v) => v.fee_unpaid > 0).reduce((n, v) => n + v.fee_unpaid, 0));
+});

@@ -555,7 +555,6 @@ body.nav-open .burger .b-close{display:block}
 .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}.linechart{min-width:560px}
 
 .sr-row{cursor:pointer}
-.sr-row:hover td,.sr-row.open td{background:var(--accent-soft)}
-.sr-detail>td{padding:0 0 12px 24px;background:var(--surface)}
+.sr-row:hover td{background:var(--accent-soft)}
 
 .mv-last{background:rgba(127,127,127,.13)}
