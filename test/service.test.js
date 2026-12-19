@@ -5,7 +5,7 @@ import { createService } from '../src/service.js';
 function memoryStorage(initial = {}) {
   const tables = Object.fromEntries([
     'Buses', 'Routes', 'Route assignments', 'Daily reports', 'Trips', 'Entries', 'Parts changed',
-    'Workshops', 'Lists', 'Settings', 'Bus documents', 'Change log', 'Tyres', 'Tyre fitments', 'Tyre retreads', 'Trip settings', 'Expense items', 'Bill lines', 'Bus stops', 'Bus trips', 'Fuel records', 'Diesel prices', 'Outpasses', 'Fee collections', 'Expense categories', 'Students', 'Bus changes',
+    'Workshops', 'Lists', 'Settings', 'Bus documents', 'Change log', 'Tyres', 'Tyre fitments', 'Tyre retreads', 'Trip settings', 'Expense items', 'Bill lines', 'Bus stops', 'Bus trips', 'Fuel records', 'Diesel prices', 'Outpasses', 'Fee collections', 'Student fees', 'Expense categories', 'Students', 'Bus changes',
   ].map((tab) => [tab, initial[tab] || []]));
   return {
     tables,
@@ -1432,7 +1432,7 @@ test('students: Outbus is a choice of its own (no school bus, no stop), and the 
   assert.deepEqual([moved.assigned, moved.bus_no], [1, 'Outbus']);
   const r = await service.getStudentReport();
   assert.deepEqual(r.villages.map((v) => [v.village, v.total, v.bus, v.outbus, v.pending]), [['Kurur', 3, 1, 2, 0], ['Puthur', 1, 0, 1, 0], ['', 1, 0, 0, 1]]);
-  assert.deepEqual(r.totals, { villages: 2, total: 5, bus: 1, outbus: 3, hostel: 0, kg: 0, pending: 1, late_evening: 0 });
+  assert.deepEqual(r.totals, { villages: 2, total: 5, bus: 1, outbus: 3, hostel: 0, kg: 0, pending: 1, late_evening: 0, fee_paid: 0, fee_unpaid: 1 });
   assert.equal((await service.getStudents('01')).students.length, 1); // a bus's own list has no Outbus students
   // Hostel is another choice that is no bus: no stop, counted on its own, not "not on a bus yet"
   const kid = (await service.getStudents()).students.find((x) => x.admission_no === 'A2');
@@ -1639,4 +1639,36 @@ test('KG students ride their bus like the others, and are counted on their own i
   assert.deepEqual([all.kg, all.students.filter((s) => s.bus_no === '01').length], [2, 3]); // they still ride bus 01
   const r = await service.getStudentReport();
   assert.deepEqual([r.totals.kg, r.totals.bus, r.villages[0].kg], [2, 3, 2]);
+});
+
+test('students report: who paid the terms due so far, who is pending which term, and who pays no fee', async () => {
+  const storage = memoryStorage({ Buses: [{ bus_no: '01', active: true, status: 'On route' }] });
+  const service = createService(storage, { today: () => '2026-12-01', user: 'test' });
+  await service.loadTimetable('01', [{ stops: [{ stop: 'Kurur', pickup_time: '07:10', drop_time: '15:50' }] }]);
+  await service.addStudents([
+    { name: 'Anu', admission_no: 'F1', class_sec: 'V - A', village: 'Kurur', bus_no: '01', stop: 'Kurur' }, // paid terms 1 and 2
+    { name: 'Babu', admission_no: 'F2', class_sec: 'V - B', village: 'Kurur', bus_no: '01', stop: 'Kurur' }, // paid term 1 only
+    { name: 'Chitra', admission_no: 'F3', class_sec: 'LKG - A', village: 'Kurur', bus_no: '01' }, // KG: no fee
+    { name: 'Devi', admission_no: 'F4', class_sec: 'VI - A', village: 'Puthur', bus_no: '01' }, // nothing paid
+    { name: 'Esha', admission_no: 'F5', class_sec: 'X - A', village: 'Puthur', bus_no: 'hostel' },
+    { name: 'Farid', admission_no: 'F6', class_sec: 'XII - A', village: 'Puthur', bus_no: '01' }, // special bus fee (class XII) settles a term
+  ]);
+  const pay = (admission_no, term, amount, kind = 'Bus fee') => ({ admission_no, term, kind, amount, paid_date: '2026-06-01' });
+  const loaded = await service.loadStudentFees([pay('F1', 'Term 1', 3600), pay('F1', 'Term 2', 3600), pay('F2', 'Term 1', 3000), pay('F2', 'Term 2', 400, 'Extra bus fee'), pay('F6', 'Term 1', 8000, 'Special bus fee'), pay('F6', 'Term 2', 8000, 'Special bus fee'), pay('F1', 'Term 2', 400, 'Extra bus fee'), pay('F1', 'Term 1', 3600)]);
+  assert.deepEqual(loaded, { added: 7, skipped: 1 }); // the last one is the same payment again
+  assert.deepEqual(await service.loadStudentFees([pay('F1', 'Term 1', 3600)]), { added: 0, skipped: 1 });
+  const r = await service.getStudentReport();
+  assert.equal(r.fee_terms_due, 2); // two terms are due by default
+  const by = Object.fromEntries(r.students.map((s) => [s.admission_no, s]));
+  assert.deepEqual([by.F1.fee, by.F2.fee, by.F3.fee, by.F4.fee, by.F5.fee, by.F6.fee], ['Paid', 'Pending', 'No fee', 'Pending', 'No fee', 'Paid']);
+  assert.match(by.F2.comment, /Term 2 pending/);
+  assert.match(by.F2.comment, /Term 1 ₹3,000, Term 2 ₹400 \(extra bus fee only\)/); // the extra bus fee is part of the student's bus fee, but does not settle Term 2 alone
+  assert.match(by.F1.comment, /Term 2 ₹4,000 \(with ₹400 extra bus fee\)/);
+  assert.match(by.F4.comment, /Term 1, Term 2 pending · nothing paid yet/);
+  assert.deepEqual(r.villages.map((v) => [v.village, v.fee_paid, v.fee_unpaid]), [['Kurur', 1, 1], ['Puthur', 1, 1]]);
+  assert.deepEqual([r.totals.fee_paid, r.totals.fee_unpaid], [2, 2]);
+  await service.saveSettings({ fee_terms_due: 1 }); // only Term 1 is due: Babu has paid it
+  const one = await service.getStudentReport();
+  assert.deepEqual([one.totals.fee_paid, one.totals.fee_unpaid], [3, 1]);
+  await assert.rejects(service.saveSettings({ fee_terms_due: 4 }), /whole number from 1 to 3/);
 });

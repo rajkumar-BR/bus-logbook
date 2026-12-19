@@ -553,3 +553,7 @@ body.nav-open .burger .b-close{display:block}
 .att-away td{color:var(--muted,#8a8f98);opacity:.6}.att-away .att-tick input{cursor:not-allowed}
 .delta{font-size:.78rem;font-weight:400;color:var(--muted,#6b7280);white-space:nowrap}.delta.good{color:var(--ok)}.delta.bad{color:var(--crit)}
 .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}.linechart{min-width:560px}
+
+.sr-row{cursor:pointer}
+.sr-row:hover td,.sr-row.open td{background:var(--accent-soft)}
+.sr-detail>td{padding:0 0 12px 24px;background:var(--surface)}

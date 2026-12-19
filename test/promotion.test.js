@@ -9,7 +9,7 @@ import { planStudentImport, applyStudentImport, studentTemplate } from '../src/s
 function memoryStorage(initial = {}) {
   const tables = Object.fromEntries([
     'Buses', 'Routes', 'Route assignments', 'Daily reports', 'Trips', 'Entries', 'Parts changed',
-    'Workshops', 'Lists', 'Settings', 'Bus documents', 'Change log', 'Tyres', 'Tyre fitments', 'Tyre retreads', 'Trip settings', 'Expense items', 'Bill lines', 'Bus stops', 'Bus trips', 'Fuel records', 'Diesel prices', 'Outpasses', 'Fee collections', 'Expense categories', 'Students', 'Bus changes',
+    'Workshops', 'Lists', 'Settings', 'Bus documents', 'Change log', 'Tyres', 'Tyre fitments', 'Tyre retreads', 'Trip settings', 'Expense items', 'Bill lines', 'Bus stops', 'Bus trips', 'Fuel records', 'Diesel prices', 'Outpasses', 'Fee collections', 'Student fees', 'Expense categories', 'Students', 'Bus changes',
   ].map((tab) => [tab, initial[tab] || []]));
   return {
     tables,
@@ -83,4 +83,41 @@ test('new admissions: a student already in the app is skipped; a village that is
   assert.deepEqual([done.added, done.on_a_bus], [2, 1]);
   const again = await planStudentImport({ service, source: await studentTemplate() });
   assert.deepEqual([again.summary.new, again.summary.already], [0, 2]);
+});
+
+test('the special bus fee is shared two thirds to the morning bus and one third to the evening bus', async () => {
+  const { specialShares, planSpecialSplit } = await import('../src/special-fees.js');
+  assert.deepEqual(specialShares(7900, '04', '05'), [{ bus: '04', amount: 5266.67 }, { bus: '05', amount: 2633.33 }]);
+  assert.deepEqual(specialShares(7900, '04', ''), [{ bus: '04', amount: 7900 }]);
+  assert.deepEqual(specialShares(7900, '04', '04'), [{ bus: '04', amount: 7900 }]);
+
+  const storage = memoryStorage({
+    Buses: [{ bus_no: '04', active: true }, { bus_no: '05', active: true }, { bus_no: '06', active: true }],
+    'Daily reports': [
+      { report_id: 'D1', report_date: '2026-08-01', bus_no: '04', income_collected: 10000, notes: 'Bus fees: 2 payments (from BUS FEES PAID REPORT 26-27)' },
+      { report_id: 'D2', report_date: '2026-08-02', bus_no: '06', income_collected: 3000, notes: 'Bus fees: 1 payments (from BUS FEES PAID REPORT 26-27)' },
+    ],
+  });
+  const service = createService(storage, { today: () => '2026-12-01', user: 'office' });
+  const students = [
+    { name: 'Anu', admission_no: 'S1', bus_no: '04', evening_bus_no: '05' }, // counted on 04, morning 04: 1/3 moves to 05
+    { name: 'Babu', admission_no: 'S2', bus_no: '04', evening_bus_no: '' }, // counted on 06 (the village), morning 04: all of it moves to 04
+  ];
+  const plan = planSpecialSplit({
+    payments: [{ admission_no: 'S1', term: 'Term 1', amount: 6000, paid_date: '2026-08-01' }, { admission_no: 'S2', term: 'Term 1', amount: 3000, paid_date: '2026-08-02' }],
+    students, countedBy: new Map([['s2', '06']]),
+  });
+  assert.deepEqual(plan.reduce.map((x) => [x.bus, x.date, x.amount]).sort(), [['04', '2026-08-01', 2000], ['06', '2026-08-02', 3000]]);
+  assert.deepEqual(plan.add.map((x) => [x.bus, x.date, x.amount]).sort(), [['04', '2026-08-02', 3000], ['05', '2026-08-01', 2000]]);
+  const income = () => {
+    const t = {};
+    for (const d of storage.tables['Daily reports']) t[d.bus_no] = (t[d.bus_no] || 0) + Number(d.income_collected);
+    for (const f of storage.tables['Fee collections']) t[f.bus_no] = (t[f.bus_no] || 0) + Number(f.amount);
+    return t;
+  };
+  const before = Object.values(income()).reduce((a, b) => a + b, 0);
+  await service.applySpecialSplit(plan);
+  assert.deepEqual(income(), { '04': 10000 - 2000 + 3000, '06': 0, '05': 2000 });
+  assert.equal(Object.values(income()).reduce((a, b) => a + b, 0), before); // the total income is the same, only the buses differ
+  await assert.rejects(service.applySpecialSplit(plan), /already been split/); // once only
 });

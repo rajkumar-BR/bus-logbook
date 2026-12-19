@@ -9,7 +9,7 @@ import { planFeeImport, applyFeeImport, feeTemplate } from '../src/fee-import.js
 function memoryStorage(initial = {}) {
   const tables = Object.fromEntries([
     'Buses', 'Routes', 'Route assignments', 'Daily reports', 'Trips', 'Entries', 'Parts changed', 'Workshops', 'Lists', 'Settings', 'Bus documents', 'Change log',
-    'Tyres', 'Tyre fitments', 'Tyre retreads', 'Trip settings', 'Expense items', 'Bill lines', 'Bus stops', 'Bus trips', 'Fuel records', 'Students', 'Fee collections',
+    'Tyres', 'Tyre fitments', 'Tyre retreads', 'Trip settings', 'Expense items', 'Bill lines', 'Bus stops', 'Bus trips', 'Fuel records', 'Students', 'Fee collections', 'Student fees',
   ].map((tab) => [tab, initial[tab] || []]));
   return {
     tables,
@@ -112,4 +112,35 @@ test('the sample template is a file the import accepts', async () => {
   const p = await plan(storage, await feeTemplate());
   assert.deepEqual(p.fresh.map((x) => [x.receipt, x.bus, x.term, x.amount]), [['101', '07', 'Term 1', 2000], ['102', '02', 'Term 1', 3600], ['230', '02', 'Term 2', 3600]]);
   assert.equal(p.files[0].sheet_total, 9200);
+});
+
+test('a special bus fee column is shared two thirds to the morning bus and one third to the evening bus, and is not loaded twice', async () => {
+  const { storage, service } = setup({ Students: [
+    { student_id: 'S1', name: 'ANU', admission_no: 'MS1', class_sec: 'X - A', bus_no: '07', evening_bus_no: '02', record_status: 'Active' }, // morning 07, evening 02
+    { student_id: 'S2', name: 'BABU', admission_no: 'MS2', class_sec: 'X - B', bus_no: '02', evening_bus_no: '', record_status: 'Active' }, // no evening bus: all on 02
+  ] });
+  const wb = new ExcelJS.Workbook();
+  const ws = wb.addWorksheet('Sheet');
+  ws.addRow(['SL', 'ReceiptNo', 'ReceiptDate', 'Name', 'Admnno', 'Class-Sec', 'Payment Mode', 'Sp. Bus Fee - I (26-27)', 'Total']);
+  ws.addRow(['1', '70', '05/05/2026', 'ANU', 'MS1', 'X-A', 'Cash-In-Hand', '6,000', '6,000']);
+  ws.addRow(['2', '71', '05/05/2026', 'BABU', 'MS2', 'X-B', 'Cash-In-Hand', '4,100', '4,100']);
+  const buf = Buffer.from(await wb.xlsx.writeBuffer());
+  const p = await plan(storage, buf);
+  assert.deepEqual(p.fresh.map((x) => [x.receipt, x.bus, x.term, x.amount]), [['70', '07', 'Term 1', 4000], ['70', '02', 'Term 1', 2000], ['71', '02', 'Term 1', 4100]]);
+  await applyFeeImport({ service, plan: p });
+  assert.deepEqual(storage.tables['Student fees'].map((r) => [r.admission_no, r.kind, r.term]), [['MS1', 'Special bus fee', 'Term 1'], ['MS1', 'Special bus fee', 'Term 1'], ['MS2', 'Special bus fee', 'Term 1']]);
+  const again = await plan(storage, buf);
+  assert.deepEqual([again.fresh.length, again.already.length], [0, 2]);
+});
+
+test('an E. B. fees column is the extra bus fee: saved on the student\'s bus, and kept as an extra bus fee in the student\'s record', async () => {
+  const { storage, service } = setup();
+  const wb = new ExcelJS.Workbook();
+  const ws = wb.addWorksheet('Sheet');
+  ws.addRow(['SL', 'ReceiptNo', 'ReceiptDate', 'Name', 'Admnno', 'Class-Sec', 'Payment Mode', 'BUS FEES II -(26-27)', 'E. B . FEES II -(26-27)', 'Total']);
+  ws.addRow(['1', '80', '05/08/2026', 'ANU', 'MS1', 'I-C', 'Cash-In-Hand', '3,600', '400', '4,000']);
+  const p = await plan(storage, Buffer.from(await wb.xlsx.writeBuffer()));
+  assert.deepEqual(p.fresh.map((x) => [x.bus, x.term, x.amount, Boolean(x.extra)]), [['07', 'Term 2', 3600, false], ['07', 'Term 2', 400, true]]);
+  await applyFeeImport({ service, plan: p });
+  assert.deepEqual(storage.tables['Student fees'].map((r) => [r.kind, r.amount]), [['Bus fee', 3600], ['Extra bus fee', 400]]);
 });

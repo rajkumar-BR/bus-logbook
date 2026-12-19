@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createService } from '../src/service.js';
 
-const TABS = ['Buses', 'Routes', 'Route assignments', 'Daily reports', 'Trips', 'Entries', 'Parts changed', 'Workshops', 'Lists', 'Settings', 'Bus documents', 'Change log', 'Trip settings', 'Tyre fitments', 'Fuel records', 'Expense items', 'Bill lines', 'Bus stops', 'Fee collections', 'Expense categories', 'Students'];
+const TABS = ['Buses', 'Routes', 'Route assignments', 'Daily reports', 'Trips', 'Entries', 'Parts changed', 'Workshops', 'Lists', 'Settings', 'Bus documents', 'Change log', 'Trip settings', 'Tyre fitments', 'Fuel records', 'Expense items', 'Bill lines', 'Bus stops', 'Fee collections', 'Student fees', 'Expense categories', 'Students'];
 
 function memoryStorage(initial = {}) {
   const tables = Object.fromEntries(TABS.map((tab) => [tab, initial[tab] || []]));

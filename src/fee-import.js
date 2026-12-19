@@ -14,6 +14,7 @@
 // is also respected: a payment on a bus and date where that income already covers it is skipped.
 
 import ExcelJS from 'exceljs';
+import { specialShares } from './special-fees.js';
 
 const plain = (v) => (v && typeof v === 'object' && !(v instanceof Date) ? (v.result ?? v.text ?? (v.richText ? v.richText.map((r) => r.text).join('') : '')) : v ?? '');
 const text = (v) => String(plain(v)).replace(/\s+/g, ' ').trim();
@@ -52,7 +53,7 @@ export async function readFeeReport(source, name) {
       const receipt = at(/^receiptno/); const date = at(/^receiptdate|^date/); const adm = at(/^admn+o|^admission/);
       if (receipt < 0 || date < 0 || adm < 0) return; // not the heading row yet
       const terms = [];
-      cells.forEach((c, i) => { const m = c.match(/BUS\s*FEES?\s*(III|II|I)\b/i); if (m) terms.push({ col: i, term: TERMS[m[1].toUpperCase()] }); });
+      cells.forEach((c, i) => { const m = c.match(/BUS\s*FEES?\s*-?\s*(III|II|I)\b/i); const sp = /^\s*SP\b/i.test(c) || /special/i.test(c); if (m) terms.push({ col: i, term: TERMS[m[1].toUpperCase()], special: sp }); else { const e = c.match(/^\s*E\s*\.?\s*B\s*\.?\s*FEES?\s*-?\s*(III|II|I)\b/i); if (e) terms.push({ col: i, term: TERMS[e[1].toUpperCase()], extra: true }); } }); // "E. B. FEES II": the extra bus fee, part of the student's bus fee // "Sp. Bus Fee - I": the special bus fee (classes X and XII)
       cols = { receipt, date, adm, name: at(/^name/), cls: at(/^class/), mode: at(/^paymentmode|^mode/), terms, total: at(/^total/) };
       return;
     }
@@ -61,7 +62,7 @@ export async function readFeeReport(source, name) {
     if (!adm) return;
     const base = { file: name, row: n, receipt: cells[cols.receipt], date: dayOf(row.values.slice(1)[cols.date]), name: cols.name >= 0 ? cells[cols.name] : '', adm, cls: cols.cls >= 0 ? cells[cols.cls] : '', mode: cols.mode >= 0 ? cells[cols.mode] : '' };
     let any = false;
-    for (const t of cols.terms) { const amount = money(row.values.slice(1)[t.col]); if (amount > 0) { payments.push({ ...base, term: t.term, amount }); any = true; } }
+    for (const t of cols.terms) { const amount = money(row.values.slice(1)[t.col]); if (amount > 0) { payments.push({ ...base, term: t.term, amount, ...(t.special ? { special: true } : {}), ...(t.extra ? { extra: true } : {}) }); any = true; } }
     if (!any) payments.push({ ...base, term: '', amount: 0 });
   });
   return { payments, sheetTotal, problem: cols ? '' : 'This does not look like the fee collection report: the ReceiptNo, ReceiptDate and Admnno columns were not found.' };
@@ -72,7 +73,10 @@ export async function planFeeImport({ school, files, today }) {
   const [students, fees, daily] = await Promise.all([school.read('Students'), school.read('Fee collections'), school.read('Daily reports')]);
   const byAdm = new Map(students.filter((s) => s.admission_no && s.record_status !== 'Removed').map((s) => [String(s.admission_no).trim().toUpperCase(), s]));
   const key = (receipt, adm, term, amount, date) => [String(receipt).trim(), String(adm).trim().toUpperCase(), term, r2(Number(amount)), date].join('|');
-  const have = new Set(fees.filter((f) => f.fee_id && f.record_status !== 'Removed' && f.receipt_no).map((f) => key(f.receipt_no, f.admission_no, f.term, f.amount, String(f.collected_date).slice(0, 10))));
+  const have = new Set(fees.filter((f) => f.fee_id && f.record_status !== 'Removed' && f.receipt_no && !/^Special bus fee/.test(f.note || '')).map((f) => key(f.receipt_no, f.admission_no, f.term, f.amount, String(f.collected_date).slice(0, 10))));
+  // a special bus fee is saved in two parts (morning and evening bus), so it is found again by receipt, student, term and day
+  const spKey = (receipt, adm, term, date) => [String(receipt).trim(), String(adm).trim().toUpperCase(), term, date].join('|');
+  const haveSp = new Set(fees.filter((f) => f.fee_id && f.record_status !== 'Removed' && f.receipt_no && /^Special bus fee/.test(f.note || '')).map((f) => spKey(f.receipt_no, f.admission_no, f.term, String(f.collected_date).slice(0, 10))));
   // fee income already entered as a day's income on a bus (the older report import)
   const dayIncome = new Map();
   for (const d of daily) if (/^Bus fees:/i.test(d.notes || '') && Number(d.income_collected) > 0) dayIncome.set(`${d.bus_no}|${String(d.report_date).slice(0, 10)}`, (dayIncome.get(`${d.bus_no}|${String(d.report_date).slice(0, 10)}`) || 0) + Number(d.income_collected));
@@ -92,11 +96,15 @@ export async function planFeeImport({ school, files, today }) {
       const s = byAdm.get(p.adm.toUpperCase());
       if (!s) { skip('the admission number is not in the app'); continue; }
       if (!s.bus_no || s.bus_no === 'Outbus' || s.bus_no === 'Hostel') { skip(`${s.name} is not on a bus yet: put the student on a bus (Attendance page), then load again`); continue; }
-      const k = key(p.receipt, p.adm, p.term, p.amount, p.date);
+      const k = p.special ? `S|${spKey(p.receipt, p.adm, p.term, p.date)}` : key(p.receipt, p.adm, p.term, p.amount, p.date);
       const item = { ...p, bus: s.bus_no, student: s.name };
-      if (have.has(k)) { out.already.push({ ...item, why: 'already in the app (same receipt, student, term and amount)' }); continue; }
+      if (p.special ? haveSp.has(spKey(p.receipt, p.adm, p.term, p.date)) : have.has(k)) { out.already.push({ ...item, why: 'already in the app (same receipt, student, term and amount)' }); continue; }
       if (seen.has(k)) { out.already.push({ ...item, why: 'the same payment is twice in the files' }); continue; }
       seen.add(k);
+      if (p.special) { // two thirds to the morning bus, one third to the evening bus
+        for (const share of specialShares(p.amount, s.bus_no, s.evening_bus_no)) out.fresh.push({ ...item, bus: share.bus, amount: share.amount, full_amount: p.amount, share: share.bus === s.bus_no ? 'morning bus' : 'evening bus' });
+        continue;
+      }
       out.fresh.push(item);
     }
     out.files.push({ name: f.name, rows: rep.payments.length, total: r2(total), sheet_total: rep.sheetTotal });
@@ -123,7 +131,7 @@ export async function applyFeeImport({ service, plan }) {
   const failed = [];
   for (const x of plan.fresh) {
     try {
-      await service.addFee(x.bus, { collected_date: x.date, term: x.term, amount: x.amount, receipt_no: x.receipt, admission_no: x.adm, note: `Receipt ${x.receipt} · ${x.student} (${x.adm})${x.mode ? ` · ${x.mode.replace(/\s*-\s*\d+\s*-\s*QR Code/i, '')}` : ''}` });
+      await service.addFee(x.bus, { collected_date: x.date, term: x.term, amount: x.amount, receipt_no: x.receipt, admission_no: x.adm, special: Boolean(x.special), extra: Boolean(x.extra), note: `${x.special ? `Special bus fee (${x.share}) · ` : ''}Receipt ${x.receipt} · ${x.student} (${x.adm})${x.mode ? ` · ${x.mode.replace(/\s*-\s*\d+\s*-\s*QR Code/i, '')}` : ''}` });
       added++;
     } catch (e) { failed.push(`${x.file} row ${x.row} (receipt ${x.receipt}): ${e.message}`); }
   }

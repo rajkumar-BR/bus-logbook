@@ -1124,7 +1124,7 @@ async function viewStudentReport() {
   const t = r.totals;
   const n = (v) => Number(v).toLocaleString('en-IN');
   main.innerHTML = `
-    ${reportTabs('studentreport')}<div class="topbar"><div><h1>Students report</h1><p class="sub">Each village: its students, how many come in a school bus, how many by outbus (other public or private transport), how many stay in the hostel, and how many are not placed yet · choose the bus or Outbus on the <a href="#attendance">Attendance page</a></p></div></div>
+    ${reportTabs('studentreport')}<div class="topbar"><div><h1>Students report</h1><p class="sub">Each village: its students, how many come in a school bus, how many by outbus (other public or private transport), how many stay in the hostel, how many have paid the bus fee terms due so far (set under Settings) and how many have not, and how many are not placed yet · choose the bus or Outbus on the <a href="#attendance">Attendance page</a></p></div></div>
     <div class="strip">
       <div><div class="n">${n(t.total)}</div><div class="d">Students</div></div>
       <div><div class="n">${n(t.villages)}</div><div class="d">Villages</div></div>
@@ -1137,13 +1137,29 @@ async function viewStudentReport() {
     </div>
     <div class="panel report-panel">
       <div class="panel-h"><h2>By village</h2><input type="search" id="sr-search" placeholder="Search villages…" aria-label="Search villages"></div>
-      <div class="tbl-wrap"><table><thead><tr><th>Village</th><th class="num">Students</th><th class="num">School bus</th><th class="num">Outbus</th><th class="num">Hostel</th><th class="num" title="KG students ride a bus and pay no fee; they are also counted in School bus">KG (no fee)</th><th class="num">Not placed yet</th></tr></thead>
-      <tbody>${r.villages.map((v) => `<tr data-text="${esc(v.village.toLowerCase())}"><td><b>${esc(v.village || 'No village')}</b></td><td class="num mono">${n(v.total)}</td><td class="num mono">${n(v.bus)}</td><td class="num mono">${n(v.outbus)}</td><td class="num mono">${n(v.hostel)}</td><td class="num mono">${n(v.kg)}</td><td class="num mono">${v.pending ? `<span class="pill warn"><i></i>${n(v.pending)}</span>` : '0'}</td></tr>`).join('') || '<tr><td colspan="7" class="hint">No students yet.</td></tr>'}</tbody>
-      <tfoot><tr><th>Total</th><th class="num mono">${n(t.total)}</th><th class="num mono">${n(t.bus)}</th><th class="num mono">${n(t.outbus)}</th><th class="num mono">${n(t.hostel)}</th><th class="num mono">${n(t.kg)}</th><th class="num mono">${n(t.pending)}</th></tr></tfoot></table></div>
+      <div class="tbl-wrap"><table id="sr-table"><thead><tr><th>Village</th><th class="num">Students</th><th class="num">School bus</th><th class="num">Outbus</th><th class="num">Hostel</th><th class="num" title="KG students ride a bus and pay no fee; they are also counted in School bus">KG (no fee)</th><th class="num" title="Students on a bus who have paid every term due so far">Fees paid</th><th class="num" title="Students on a bus with a term due that is not paid yet">Fees pending</th><th class="num">Not placed yet</th></tr></thead>
+      <tbody>${r.villages.map((v) => `<tr class="sr-row" data-text="${esc(v.village.toLowerCase())}" data-key="${esc(v.key)}" tabindex="0" title="Show the students"><td><b>${esc(v.village || 'No village')}</b></td><td class="num mono">${n(v.total)}</td><td class="num mono">${n(v.bus)}</td><td class="num mono">${n(v.outbus)}</td><td class="num mono">${n(v.hostel)}</td><td class="num mono">${n(v.kg)}</td><td class="num mono">${n(v.fee_paid)}</td><td class="num mono">${v.fee_unpaid ? `<span class="pill warn"><i></i>${n(v.fee_unpaid)}</span>` : '0'}</td><td class="num mono">${v.pending ? `<span class="pill warn"><i></i>${n(v.pending)}</span>` : '0'}</td></tr>`).join('') || '<tr><td colspan="9" class="hint">No students yet.</td></tr>'}</tbody>
+      <tfoot><tr><th>Total</th><th class="num mono">${n(t.total)}</th><th class="num mono">${n(t.bus)}</th><th class="num mono">${n(t.outbus)}</th><th class="num mono">${n(t.hostel)}</th><th class="num mono">${n(t.kg)}</th><th class="num mono">${n(t.fee_paid)}</th><th class="num mono">${n(t.fee_unpaid)}</th><th class="num mono">${n(t.pending)}</th></tr></tfoot></table></div>
     </div>`;
   $('#sr-search').addEventListener('input', (e) => {
     const q = e.target.value.trim().toLowerCase();
-    $$('tr[data-text]').forEach((tr) => { tr.hidden = Boolean(q) && !tr.dataset.text.includes(q); });
+    $$('tr.sr-row').forEach((tr) => { const hide = Boolean(q) && !tr.dataset.text.includes(q); tr.hidden = hide; if (hide && tr.nextElementSibling?.classList.contains('sr-detail')) tr.nextElementSibling.hidden = true; });
+  });
+  // a village's row opens the list of its students: class, bus, stop and what fee is pending
+  const feePill = { Paid: 'ok', Pending: 'warn', 'No fee': '', 'No bus': '' };
+  const toggle = (tr) => {
+    const next = tr.nextElementSibling;
+    if (next && next.classList.contains('sr-detail')) { next.hidden = !next.hidden; tr.classList.toggle('open', !next.hidden); return; }
+    const list = r.students.filter((x) => x.village_key === tr.dataset.key);
+    const row = document.createElement('tr');
+    row.className = 'sr-detail';
+    row.innerHTML = `<td colspan="9"><div class="tbl-wrap"><table><thead><tr><th>Student</th><th>Class</th><th>Bus</th><th>Village</th><th>Stop</th><th>Bus fee</th><th>Comments</th></tr></thead><tbody>${list.map((x) => `<tr><td>${esc(x.name)} <span class="hint">${esc(x.admission_no)}</span></td><td>${esc(x.class_sec || '—')}</td><td>${x.bus_no ? esc(busName(x.bus_no)) : '—'}</td><td>${esc(x.village || '—')}</td><td>${esc(x.stop || '—')}</td><td><span class="pill ${feePill[x.fee] || ''}"><i></i>${esc(x.fee)}</span></td><td class="hint">${esc(x.comment)}</td></tr>`).join('')}</tbody></table></div></td>`;
+    tr.after(row);
+    tr.classList.add('open');
+  };
+  $$('tr.sr-row').forEach((tr) => {
+    tr.addEventListener('click', () => toggle(tr));
+    tr.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(tr); } });
   });
 }
 
@@ -2539,6 +2555,8 @@ async function viewSettings() {
       <p class="hint">The classes that can have an evening bus of their own. The evening bus and stop show in a student's details only for these classes.</p>
       <div class="set-classes">${s.all_classes.map((c) => `<label class="set-class"><input type="checkbox" name="late" value="${c.class}" data-evening="${c.with_evening_bus}" ${s.late_evening_classes.includes(c.class) ? 'checked' : ''}><b>${c.class}</b><span class="hint">${c.students} student${c.students === 1 ? '' : 's'}${c.with_evening_bus ? ` · ${c.with_evening_bus} with an evening bus` : ''}</span></label>`).join('')}</div>
       <p class="hint set-warn" id="set-warn" hidden></p>
+      <h2>Bus fee terms</h2>
+      <div class="field"><label for="set-terms">Bus fee terms due now</label><select id="set-terms">${[1, 2, 3].map((n) => `<option value="${n}" ${s.fee_terms_due === n ? 'selected' : ''}>${n === 1 ? 'Term 1' : `Terms 1 to ${n}`}</option>`).join('')}</select><span class="hint">The Students report counts a student as paid when every term due so far is paid. Change it as each term falls due.</span></div>
       <h2>Bus changes</h2>
       <div class="field"><label for="set-days">Remind the office when a bus change lasts (days)</label><input id="set-days" type="number" min="1" max="365" step="1" value="${esc(s.bus_change_days)}"><span class="hint">A student who comes by another bus for this many days or more: the office is reminded to collect the extra bus fee. The fee goes under Fees collected.</span></div>
       <h2>Repair checks</h2>
@@ -2600,7 +2618,7 @@ async function viewSettings() {
   $('#settings-form').addEventListener('submit', async (ev) => {
     ev.preventDefault();
     try {
-      await putJSON('/api/settings', { late_evening_classes: $$('input[name="late"]').filter((b) => b.checked).map((b) => b.value), bus_change_days: $('#set-days').value, repeat_window_days: $('#set-repeat').value, ai_enabled: $('#set-ai').checked });
+      await putJSON('/api/settings', { late_evening_classes: $$('input[name="late"]').filter((b) => b.checked).map((b) => b.value), bus_change_days: $('#set-days').value, fee_terms_due: $('#set-terms').value, repeat_window_days: $('#set-repeat').value, ai_enabled: $('#set-ai').checked });
       listsCache = null; listsAge = 0;
       toast('Settings saved.');
       await viewSettings();

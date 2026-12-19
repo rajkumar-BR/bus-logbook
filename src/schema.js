@@ -100,6 +100,13 @@ export const TABS = {
     ['school_id', 'text'], ['fee_id', 'text'], ['bus_no', 'text'], ['collected_date', 'date'], ['term', 'text'], ['amount', 'number'], ['note', 'text'], ['receipt_no', 'text'], ['admission_no', 'text'],
     ['record_status', 'text'], ['entered_by', 'text'], ['entered_at', 'datetime'],
   ],
+  // What each student has paid, term by term (the student-wise side of the fee money; the income figures come from Fee collections and the daily reports).
+  // kind: Bus fee (Term 1/2/3), Special bus fee (classes X and XII) or Extra bus fee. Only the first two settle a term.
+  'Student fees': [
+    ['school_id', 'text'], ['payment_id', 'text'], ['admission_no', 'text'], ['term', 'text'], ['kind', 'text'], ['amount', 'number'], ['paid_date', 'date'],
+    ['receipt_no', 'text'], ['fee_id', 'text'], ['source', 'text'],
+    ['record_status', 'text'], ['entered_by', 'text'], ['entered_at', 'datetime'],
+  ],
   Outpasses: [
     ['school_id', 'text'], ['outpass_id', 'text'], ['pass_no', 'text'], ['out_date', 'date'], ['out_time', 'text'], ['bus_no', 'text'], ['other_vehicle', 'text'],
     ['return_date', 'date'], ['return_time', 'text'], ['reason', 'text'], ['status', 'text'], ['returned_at', 'text'],
@@ -204,6 +211,7 @@ export const DEFAULT_SETTINGS = [
   ['late_evening_classes', 'X,XII'], // classes that can have an evening bus of their own (the late evening trip)
   ['bus_change_days', '15'], // a temporary bus change this long (or longer) reminds the office to collect the extra bus fee
   ['ai_enabled', 'TRUE'],
+  ['fee_terms_due', '2'], // how many bus fee terms (1 to 3) are due now: the Students report counts a student as paid when those terms are paid
   ['academic_year', ''], // like 2026-27: set when the new academic year is started (students move up a class); stops it being done twice
   ['allowed_users', ''],
   ['reminder_emails', ''],
