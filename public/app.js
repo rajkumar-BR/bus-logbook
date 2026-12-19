@@ -1173,7 +1173,7 @@ async function viewAdmissionReport(arg = '') {
   const cmp = Boolean(r.compare);
   const cell = (c) => (!c || (!c.a && !c.b) ? '<td class="num mono hint">·</td>' : `<td class="num mono">${n(c.a)}${cmp ? deltaHtml(c.a, c.b, { good: true, money: false, title: `Compared with ${label(r.compare)}: ${c.b}` }) : ''}</td>`);
   const head = `<tr><th>Village</th>${r.classes.map((c) => `<th class="num">${esc(c)}</th>`).join('')}<th class="num">Total</th></tr>`;
-  const rows = r.villages.map((v) => `<tr data-text="${esc(v.village.toLowerCase())}"><td><b>${esc(v.village || 'No village')}</b></td>${r.classes.map((c) => cell(v.classes[c])).join('')}${cell(v.total)}</tr>`).join('');
+  const rows = r.villages.map((v) => `<tr class="sr-row" data-text="${esc(v.village.toLowerCase())}" data-key="${esc(v.key)}" tabindex="0" title="Open the Movement report for this village"><td><b>${esc(v.village || 'No village')}</b></td>${r.classes.map((c) => cell(v.classes[c])).join('')}${cell(v.total)}</tr>`).join('');
   const foot = `<tr><th>Total</th>${r.classes.map((c) => cell(r.totals.classes[c])).join('')}${cell(r.totals.total)}</tr>`;
   main.innerHTML = `
     ${reportTabs('admissionreport')}<div class="topbar"><div><h1>Admission report</h1><p class="sub">The students of each class in each village · choose a year and the year to compare it with, to see where the numbers went up or down</p></div></div>
@@ -1183,7 +1183,7 @@ async function viewAdmissionReport(arg = '') {
     <div class="panel report-panel">
       <div class="panel-h"><h2>${esc(label(r.year))}${cmp ? ` compared with ${esc(label(r.compare))}` : ''}</h2><input type="search" id="ad-search" placeholder="Search villages…" aria-label="Search villages"></div>
       <div class="tbl-wrap"><table><thead>${head}</thead><tbody>${rows || `<tr><td colspan="${r.classes.length + 2}" class="hint">No students yet.</td></tr>`}</tbody><tfoot>${foot}</tfoot></table></div>
-      ${cmp ? '<p class="hint" style="padding:0 16px 12px">The line under each number is the change since the year compared with (▲ more students, in green; ▼ fewer, in red). Hover a number to see the earlier figure. Students whose class is not LKG, UKG or I to XII are under Other.</p>' : ''}
+      ${cmp ? '<p class="hint" style="padding:0 16px 12px">The line under each number is the change since the year compared with (▲ more students, in green; ▼ fewer, in red). Hover a number to see the earlier figure. Click a village to open its Movement report. Students whose class is not LKG, UKG or I to XII are under Other.</p>' : ''}
     </div>
     <div class="panel set-form" style="padding:14px 16px">
       <h2>Save today's numbers</h2>
@@ -1194,6 +1194,12 @@ async function viewAdmissionReport(arg = '') {
   const go = () => { location.hash = `#admissionreport/${encodeURIComponent(`${$('#ad-year').value}!${$('#ad-cmp').value}`)}`; };
   $('#ad-year').addEventListener('change', go);
   $('#ad-cmp').addEventListener('change', go);
+  // a village's row opens the Movement report for that village (the years chosen here, or the latest saved year to compare with)
+  const openMovement = (tr) => { const cmpYear = r.compare || r.saved_years.find((y) => y !== r.year) || ''; location.hash = `#movementreport/${encodeURIComponent(`${r.year}!${cmpYear}!village-class!${tr.dataset.key}!`)}`; };
+  $$('tr.sr-row').forEach((tr) => {
+    tr.addEventListener('click', () => openMovement(tr));
+    tr.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openMovement(tr); } });
+  });
   $('#ad-search').addEventListener('input', (e) => { const q = e.target.value.trim().toLowerCase(); $$('tbody tr[data-text]').forEach((tr) => { tr.hidden = Boolean(q) && !tr.dataset.text.includes(q); }); });
   $('#ad-save').addEventListener('click', async () => {
     $('#ad-error').hidden = true;
@@ -1210,8 +1216,8 @@ async function viewAdmissionReport(arg = '') {
 
 // Movement report: between two years, who was newly enrolled, who left and who continued, for each village and class (arg: "year!compare!group").
 async function viewMovementReport(arg = '') {
-  const [yearArg = 'now', compareArg = '', groupArg = 'village-class'] = arg.split('!');
-  const q = `year=${encodeURIComponent(yearArg)}&compare=${encodeURIComponent(compareArg)}&group=${encodeURIComponent(groupArg)}`;
+  const [yearArg = 'now', compareArg = '', groupArg = 'village-class', villageArg = '', classArg = ''] = arg.split('!');
+  const q = `year=${encodeURIComponent(yearArg)}&compare=${encodeURIComponent(compareArg)}&group=${encodeURIComponent(groupArg)}&village=${encodeURIComponent(villageArg)}&class=${encodeURIComponent(classArg)}`;
   const r = await api(`/api/reports/movement?${q}`);
   const n = (v) => Number(v).toLocaleString('en-IN');
   const label = (y) => (y === 'now' ? `Now${r.current_year ? ` (${r.current_year})` : ' (today)'}` : y);
@@ -1220,7 +1226,7 @@ async function viewMovementReport(arg = '') {
   const byClass = r.group !== 'village';
   const num = (row, k) => (row[k] && k !== 'last' && k !== 'now' ? `<td class="num mono"><button class="text-link mv-names" data-row="${row._i}" data-k="${k === 'added' ? 'added' : k}" title="Show the students">${n(row[k])}</button></td>` : `<td class="num mono">${n(row[k])}</td>`);
   r.rows.forEach((row, i) => { row._i = i; });
-  const body = r.rows.map((row) => `<tr data-text="${esc(row.village.toLowerCase())}">${byClass ? `<td><b>${esc(row.class)}</b></td>` : ''}${byVillage ? `<td>${byClass ? esc(row.village || 'No village') : `<b>${esc(row.village || 'No village')}</b>`}</td>` : ''}${num(row, 'last')}${num(row, 'left')}${num(row, 'continued')}${num(row, 'added')}${num(row, 'now')}</tr>`).join('');
+  const body = r.rows.map((row) => `<tr data-text="${esc(row.village.toLowerCase())}">${byClass ? `<td><b>${esc(row.class)}</b></td>` : ''}${byVillage ? `<td>${byClass ? esc(row.village || 'No village') : `<b>${esc(row.village || 'No village')}</b>`}</td>` : ''}${num(row, 'last')}${num(row, 'last_bus')}${num(row, 'left')}${num(row, 'continued')}${num(row, 'added')}${num(row, 'now')}${num(row, 'now_bus')}</tr>`).join('');
   const lead = (byVillage ? 1 : 0) + (byClass ? 1 : 0);
   const t = r.total;
   const ready = Boolean(r.compare);
@@ -1229,17 +1235,19 @@ async function viewMovementReport(arg = '') {
     <div class="panel tt-head"><div class="fgroup"><label for="mv-year">Year</label><select id="mv-year">${r.years.map((y) => opt(y, r.year)).join('')}</select></div>
       <div class="fgroup"><label for="mv-cmp">Compare with</label><select id="mv-cmp"><option value="">Choose a year</option>${r.saved_years.filter((y) => y !== r.year).map((y) => opt(y, r.compare)).join('')}</select></div>
       <div class="fgroup"><label for="mv-group">Group by</label><select id="mv-group">${[['village-class', 'Class and village'], ['village', 'Village'], ['class', 'Class']].map(([v, l]) => `<option value="${v}" ${v === r.group ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+      ${ready ? `<div class="fgroup"><label for="mv-class">Class</label><select id="mv-class"><option value="">All classes</option>${r.class_options.map((c) => `<option value="${esc(c)}" ${c === r.class ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></div>
+      <div class="fgroup"><label for="mv-village">Village</label><select id="mv-village"><option value="">All villages</option>${r.village_options.map((v) => `<option value="${esc(v.key)}" ${v.key === r.village ? 'selected' : ''}>${esc(v.village)}</option>`).join('')}</select></div>` : ''}
       <div class="fgroup"><label>&nbsp;</label>${ready ? `<a class="btn" href="/api/reports/movement.xlsx?${q}" download>Download Excel</a>` : '<button class="btn" type="button" disabled>Download Excel</button>'}</div></div>
     ${ready ? '' : `<div class="panel empty"><b>${r.saved_years.length ? 'Choose the year to compare with' : 'No earlier year is saved yet'}</b><span>${r.saved_years.length ? '' : 'The list of students is saved by hand under Admission report (Save today\'s numbers) and by itself when a new academic year is started. Once a year is saved, choose it here.'}</span></div>`}
     ${ready ? `<div class="panel report-panel">
       <div class="panel-h"><h2>${esc(label(r.year))} compared with ${esc(label(r.compare))}</h2>${byVillage ? '<input type="search" id="mv-search" placeholder="Search villages…" aria-label="Search villages">' : ''}</div>
-      <div class="tbl-wrap"><table><thead><tr>${byClass ? '<th>Class</th>' : ''}${byVillage ? '<th>Village</th>' : ''}<th class="num" title="Students of that village and class last year">Last year</th><th class="num" title="Of last year's students: no longer in the school">Left</th><th class="num" title="Of last year's students: still here (counted under last year's class, even if they moved up)">Continued</th><th class="num" title="Students with no record last year, in this year's village and class">Newly enrolled</th><th class="num" title="Students of that village and class now">Now</th></tr></thead>
-      <tbody>${body || `<tr><td colspan="${lead + 5}" class="hint">No students.</td></tr>`}</tbody>
-      <tfoot><tr><th colspan="${lead}">Total</th><th class="num mono">${n(t.last)}</th><th class="num mono">${n(t.left)}</th><th class="num mono">${n(t.continued)}</th><th class="num mono">${n(t.added)}</th><th class="num mono">${n(t.now)}</th></tr></tfoot></table></div>
-      <p class="hint" style="padding:0 16px 12px">Last year = Left + Continued. A student who moved up a class is counted as Continued under last year's class and in Now under this year's. A student who changed village counts as Continued in the old village and in Now in the new one. Click a Left, Continued or Newly enrolled number to see the students. The Excel file has this table and a second sheet with every student.</p>
+      <div class="tbl-wrap"><table><thead><tr>${byClass ? '<th>Class</th>' : ''}${byVillage ? '<th>Village</th>' : ''}<th class="num" title="Students of that village and class last year">Last year</th><th class="num" title="Of last year's students, how many were on a school bus (not Outbus, hostel or without a bus)">Using bus</th><th class="num" title="Of last year's students: no longer in the school">Left</th><th class="num" title="Of last year's students: still here (counted under last year's class, even if they moved up)">Continued</th><th class="num" title="Students with no record last year, in this year's village and class">Newly enrolled</th><th class="num" title="Students of that village and class now">Now</th><th class="num" title="Of the students now, how many are on a school bus (not Outbus, hostel or without a bus)">Using bus</th></tr></thead>
+      <tbody>${body || `<tr><td colspan="${lead + 7}" class="hint">No students.</td></tr>`}</tbody>
+      <tfoot><tr><th colspan="${lead}">Total</th><th class="num mono">${n(t.last)}</th><th class="num mono">${n(t.last_bus)}</th><th class="num mono">${n(t.left)}</th><th class="num mono">${n(t.continued)}</th><th class="num mono">${n(t.added)}</th><th class="num mono">${n(t.now)}</th><th class="num mono">${n(t.now_bus)}</th></tr></tfoot></table></div>
+      <p class="hint" style="padding:0 16px 12px">Last year = Left + Continued. "Using bus" counts the students on a school bus, not those on Outbus, in the hostel or with no bus. A student who moved up a class is counted as Continued under last year's class and in Now under this year's. A student who changed village counts as Continued in the old village and in Now in the new one. Click a Left, Continued or Newly enrolled number to see the students. The Excel file has this table and a second sheet with every student.</p>
     </div>` : ''}`;
-  const go = () => { location.hash = `#movementreport/${encodeURIComponent(`${$('#mv-year').value}!${$('#mv-cmp').value}!${$('#mv-group').value}`)}`; };
-  ['mv-year', 'mv-cmp', 'mv-group'].forEach((id) => $(`#${id}`).addEventListener('change', go));
+  const go = (keepFilters = true) => { location.hash = `#movementreport/${encodeURIComponent(`${$('#mv-year').value}!${$('#mv-cmp').value}!${$('#mv-group').value}!${keepFilters && $('#mv-village') ? $('#mv-village').value : ''}!${keepFilters && $('#mv-class') ? $('#mv-class').value : ''}`)}`; };
+  ['mv-year', 'mv-cmp', 'mv-group', 'mv-village', 'mv-class'].forEach((id) => $(`#${id}`)?.addEventListener('change', () => go()));
   $('#mv-search')?.addEventListener('input', (e) => { const f = e.target.value.trim().toLowerCase(); $$('tbody tr[data-text]').forEach((tr) => { tr.hidden = Boolean(f) && !tr.dataset.text.includes(f); }); });
   $$('.mv-names').forEach((b) => b.addEventListener('click', () => {
     const row = r.rows[Number(b.dataset.row)];

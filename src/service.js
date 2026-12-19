@@ -2072,17 +2072,25 @@ export function createService(storage, { readBill = null, today = localToday, us
     const roll = rollRows.filter((r) => r.record_status !== 'Removed');
     const years = [...new Set(roll.map((r) => r.academic_year))].sort().reverse();
     const group = ['village', 'class'].includes(input.group) ? input.group : 'village-class';
-    const liveList = () => liveStudents(studentRows).map((s) => ({ admission_no: s.admission_no, name: s.name, class: rungOf(s.class_sec) || 'Other', village: titleCase(text(s.village, 60)), key: villageKey(s.village) }));
+    const liveList = () => liveStudents(studentRows).map((s) => ({ admission_no: s.admission_no, name: s.name, class: rungOf(s.class_sec) || 'Other', village: titleCase(text(s.village, 60)), key: villageKey(s.village), bus_no: s.bus_no || '' }));
     const load = (which) => {
       if (which === 'now') return liveList();
       if (!years.includes(which)) throw new UserError(`There is no student list saved for ${which}.`, 404);
-      return roll.filter((r) => r.academic_year === which).map((r) => ({ admission_no: r.admission_no, name: r.name, class: r.class || 'Other', village: titleCase(r.village || ''), key: r.village_key || villageKey(r.village) }));
+      return roll.filter((r) => r.academic_year === which).map((r) => ({ admission_no: r.admission_no, name: r.name, class: r.class || 'Other', village: titleCase(r.village || ''), key: r.village_key || villageKey(r.village), bus_no: r.bus_no || '' }));
     };
     const year = input.year ? String(input.year) : 'now';
     const compare = input.compare ? String(input.compare) : (years[0] && years[0] !== year ? years[0] : '');
-    const out = { years: ['now', ...years], saved_years: years, current_year: String(settingsOf(settingRows).academic_year || ''), year, compare, group };
-    if (!compare) return { ...out, rows: [], total: { last: 0, left: 0, continued: 0, added: 0, now: 0 }, students: [] };
-    return { ...out, ...computeMovement(load(year), load(compare), group) };
+    const village = String(input.village || '');
+    const cls = String(input.class || '');
+    const out = { years: ['now', ...years], saved_years: years, current_year: String(settingsOf(settingRows).academic_year || ''), year, compare, group, village, class: cls, village_options: [], class_options: [] };
+    if (!compare) return { ...out, rows: [], total: { last: 0, last_bus: 0, left: 0, continued: 0, added: 0, now: 0, now_bus: 0 }, students: [] };
+    const now = load(year);
+    const before = load(compare);
+    const names = new Map();
+    for (const s of [...now, ...before]) if (s.key && s.village) names.set(s.key, names.get(s.key) || s.village);
+    out.village_options = [...names].map(([key, name]) => ({ key, village: name })).sort((a, z) => a.village.localeCompare(z.village));
+    out.class_options = [...LADDER, 'Other'].filter((c) => [...now, ...before].some((s) => s.class === c));
+    return { ...out, ...computeMovement(now, before, group, { village, class: cls }) };
   }
 
   // ---------- The new academic year: every student moves up a class (LKG > UKG > I ... XII), and class XII leaves.

@@ -164,15 +164,20 @@ test('the Movement report: who is newly enrolled, who left and who continued, fo
   assert.deepEqual([r('Kurur', 'I').last, r('Kurur', 'I').left, r('Kurur', 'I').continued, r('Kurur', 'I').added, r('Kurur', 'I').now], [2, 1, 1, 2, 2]); // Last year = Left + Continued
   assert.deepEqual(r('Kurur', 'I').names.left, ['Babu (A2)']);
   assert.deepEqual([r('Kurur', 'II').last, r('Kurur', 'II').now, r('Puthur', 'V').continued, r('Puthur', 'VI').now], [0, 1, 1, 1]); // Anu moved up: continued under I, now under II
-  assert.deepEqual(m.total, { last: 4, left: 2, continued: 2, added: 2, now: 4 });
+  assert.deepEqual(m.total, { last: 4, last_bus: 0, left: 2, continued: 2, added: 2, now: 4, now_bus: 0 });
   assert.deepEqual(m.students.map((x) => [x.name, x.status]), [['Esha', 'New'], ['Farid', 'New'], ['Anu', 'Continued'], ['Chitra', 'Continued'], ['Babu', 'Left'], ['Devi', 'Left']]);
+  // a village and class filter: only what belongs to the chosen village and class is counted and listed
+  const f = computeMovement(now, before, 'village-class', { village: 'kurur', class: 'I' });
+  assert.deepEqual([f.rows.length, f.total.last, f.total.left, f.total.added, f.total.now], [1, 2, 1, 2, 2]);
+  assert.deepEqual(f.students.map((x) => [x.name, x.status]), [['Esha', 'New'], ['Farid', 'New'], ['Anu', 'Continued'], ['Babu', 'Left']]); // Anu moved up to II but was in class I
+  assert.deepEqual(computeMovement(now, before, 'class', { village: 'puthur' }).rows.map((x) => [x.class, x.last, x.now]), [['V', 1, 0], ['VI', 0, 1]]);
   assert.deepEqual(computeMovement(now, before, 'village').rows.map((x) => [x.village, x.last, x.now]), [['Kurur', 3, 3], ['Puthur', 1, 1]]);
   assert.deepEqual(computeMovement(now, before, 'class').rows.map((x) => [x.class, x.left]), [['I', 1], ['II', 0], ['V', 0], ['VI', 0], ['XII', 1]]);
   const buf = await movementWorkbook(m, { year: '2027-28', compare: '2026-27', group: 'village-class' });
   const wb = new ExcelJS.Workbook();
   await wb.xlsx.load(buf);
   const ws = wb.getWorksheet('Movement');
-  assert.deepEqual([ws.getRow(3).getCell(1).value, ws.getRow(ws.rowCount).getCell(1).value, ws.getRow(ws.rowCount).getCell(7).value], ['Class', 'Total', 4]);
+  assert.deepEqual([ws.getRow(3).getCell(1).value, ws.getRow(ws.rowCount).getCell(1).value, ws.getRow(ws.rowCount).getCell(8).value], ['Class', 'Total', 4]);
   assert.equal(wb.getWorksheet('Students').rowCount, 7); // heading + six students
 });
 
@@ -185,6 +190,7 @@ test('the Movement report from saved student lists: a year saved by hand, and ag
   await service.addStudents([{ name: 'Gita', admission_no: 'A7', class_sec: 'LKG - B', village: 'Kurur' }]);
   const m = await service.getMovementReport({ year: 'now', compare: '2026-27' });
   assert.deepEqual([m.years, m.total.left, m.total.added, m.total.continued], [['now', '2026-27'], 0, 1, 6]);
+  assert.deepEqual([m.total.last_bus, m.total.now_bus], [5, 5]); // five of the six were on bus 01; Farid and Gita have no bus
   await assert.rejects(service.getMovementReport({ year: 'now', compare: '2025-26' }), /no student list saved/);
   await service.startAcademicYear({ year: '2027-28', commit: true }); // Esha (XII) leaves
   // the year's list was saved again just before everyone moved up, so Gita (who joined before that) belongs to 2026-27
