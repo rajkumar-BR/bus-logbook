@@ -163,6 +163,7 @@ test('the Movement report: who is newly enrolled, who left and who continued, fo
   const r = (village, cls) => m.rows.find((x) => x.village === village && x.class === cls);
   assert.deepEqual([r('Kurur', 'I').last, r('Kurur', 'I').left, r('Kurur', 'I').continued, r('Kurur', 'I').added, r('Kurur', 'I').now], [2, 1, 1, 2, 2]); // Last year = Left + Continued
   assert.deepEqual(r('Kurur', 'I').names.left, ['Babu (A2)']);
+  assert.deepEqual([r('Kurur', 'I').names.last_bus, r('Kurur', 'I').names.now_bus], [[], []]); // none of these students are on a bus
   assert.deepEqual([r('Kurur', 'II').last, r('Kurur', 'II').now, r('Puthur', 'V').continued, r('Puthur', 'VI').now], [0, 1, 1, 1]); // Anu moved up: continued under I, now under II
   assert.deepEqual(m.total, { last: 4, last_bus: 0, left: 2, continued: 2, added: 2, now: 4, now_bus: 0 });
   assert.deepEqual(m.students.map((x) => [x.name, x.status]), [['Esha', 'New'], ['Farid', 'New'], ['Anu', 'Continued'], ['Chitra', 'Continued'], ['Babu', 'Left'], ['Devi', 'Left']]);
@@ -190,7 +191,8 @@ test('the Movement report from saved student lists: a year saved by hand, and ag
   await service.addStudents([{ name: 'Gita', admission_no: 'A7', class_sec: 'LKG - B', village: 'Kurur' }]);
   const m = await service.getMovementReport({ year: 'now', compare: '2026-27' });
   assert.deepEqual([m.years, m.total.left, m.total.added, m.total.continued], [['now', '2026-27'], 0, 1, 6]);
-  assert.deepEqual([m.total.last_bus, m.total.now_bus], [5, 5]); // five of the six were on bus 01; Farid and Gita have no bus
+  assert.deepEqual([m.total.last_bus, m.total.now_bus], [5, 5]);
+  assert.deepEqual([m.rows.reduce((n, x) => n + x.names.now_bus.length, 0), m.rows.reduce((n, x) => n + x.names.last_bus.length, 0)], [5, 5]); // the names behind each Using bus number // five of the six were on bus 01; Farid and Gita have no bus
   await assert.rejects(service.getMovementReport({ year: 'now', compare: '2025-26' }), /no student list saved/);
   await service.startAcademicYear({ year: '2027-28', commit: true }); // Esha (XII) leaves
   // the year's list was saved again just before everyone moved up, so Gita (who joined before that) belongs to 2026-27
@@ -198,4 +200,27 @@ test('the Movement report from saved student lists: a year saved by hand, and ag
   const after = await service.getMovementReport({ year: 'now', compare: '2026-27' });
   assert.deepEqual([after.total.left, after.total.added], [1, 1]);
   assert.deepEqual(after.students.filter((x) => x.status === 'Left').map((x) => x.name), ['Esha']);
+});
+
+test('the academic year follows the date (June to May); "now" is that year and the year before it is the default to compare with', async () => {
+  const run = async (day) => {
+    const storage = memoryStorage({ Buses: [{ bus_no: '01', active: true }] });
+    const service = createService(storage, { today: () => day, user: 'office' });
+    await service.addStudents([{ name: 'Anu', admission_no: 'D1', class_sec: 'I - A', village: 'Kurur' }]);
+    return { storage, service };
+  };
+  const may = await run('2027-05-31');
+  const june = await run('2027-06-01');
+  assert.deepEqual([(await may.service.getAdmissionReport({})).current_year, (await june.service.getAdmissionReport({})).current_year, (await june.service.getSettings()).current_academic_year], ['2026-27', '2027-28', '2027-28']);
+  assert.equal((await may.service.getAdmissionReport({})).previous_year, '2025-26');
+  // this year's own saved numbers are not a year to compare with; the year before is the default once it is saved
+  await may.service.saveStrength({ year: '2026-27' });
+  let r = await may.service.getAdmissionReport({});
+  assert.deepEqual([r.years, r.compare, r.default_compare], [['now'], '', '']);
+  await may.service.saveStrength({ year: '2025-26' });
+  r = await may.service.getAdmissionReport({});
+  assert.deepEqual([r.years, r.compare, r.default_compare], [['now', '2025-26'], '2025-26', '2025-26']);
+  assert.equal((await may.service.getAdmissionReport({ compare: 'none' })).compare, '');
+  const mv = await may.service.getMovementReport({});
+  assert.deepEqual([mv.compare, mv.years, mv.current_year], ['2025-26', ['now', '2025-26'], '2026-27']);
 });

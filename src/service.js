@@ -1967,6 +1967,7 @@ export function createService(storage, { readBill = null, today = localToday, us
       repeat_window_days: Number(set.repeat_window_days) || 180,
       ai_enabled: String(set.ai_enabled).toUpperCase() !== 'FALSE',
       academic_year: String(set.academic_year || ''),
+      current_academic_year: academicYearOf(today()),
       fee_terms_due: Math.min(3, Math.max(1, Number(set.fee_terms_due) || 1)),
       all_classes: CLASS_ORDER.map((c) => ({ class: c, students: students.filter((x) => classOf(x.class_sec) === c).length, with_evening_bus: students.filter((x) => classOf(x.class_sec) === c && x.evening_bus_no).length })),
     };
@@ -2014,6 +2015,8 @@ export function createService(storage, { readBill = null, today = localToday, us
   };
   const YEAR = /^(\d{4})-(\d{2})$/;
   const checkYear = (year) => { const m = String(year || '').match(YEAR); if (!m || (Number(m[1]) + 1) % 100 !== Number(m[2])) throw new UserError('Write the academic year like 2026-27.'); return String(year); };
+  // the academic year runs from June to May: today's date says which one it is (June 2026 to May 2027 is 2026-27)
+  const academicYearOf = (date) => { const [y, m] = String(date).split('-').map(Number); const start = m >= 6 ? y : y - 1; return `${start}-${String(start + 1).slice(2)}`; };
   const previousYear = (year) => { const y = Number(year.slice(0, 4)) - 1; return `${y}-${String(y + 1).slice(2)}`; };
   const saveStrengthRows = (tx, year, students, now) => {
     tx.update('Student strength', (r) => r.academic_year === year && r.record_status !== 'Removed', { record_status: 'Removed' }); // a year saved again replaces the earlier figures
@@ -2034,7 +2037,9 @@ export function createService(storage, { readBill = null, today = localToday, us
     const [studentRows, strengthRows, settingRows] = await (storage.readMany ? storage.readMany(['Students', 'Student strength', 'Settings']) : Promise.all([storage.read('Students'), storage.read('Student strength'), storage.read('Settings')]));
     const saved = strengthRows.filter((r) => r.record_status !== 'Removed');
     const years = [...new Set(saved.map((r) => r.academic_year))].sort().reverse();
-    const current = String(settingsOf(settingRows).academic_year || '');
+    const current = academicYearOf(today());
+    const earlier = years.filter((y) => y < current); // saved years before this one
+    const defaultCompare = earlier.includes(previousYear(current)) ? previousYear(current) : '';
     const load = (which) => {
       if (!which) return null;
       if (which === 'now') return strengthOf(liveStudents(studentRows));
@@ -2042,7 +2047,7 @@ export function createService(storage, { readBill = null, today = localToday, us
       return saved.filter((r) => r.academic_year === which).map((r) => ({ village: titleCase(r.village || ''), key: r.village_key, class: r.class, students: Number(r.students) || 0 }));
     };
     const a = input.year ? String(input.year) : 'now';
-    const b = input.compare ? String(input.compare) : '';
+    const b = input.compare === 'none' ? '' : input.compare ? String(input.compare) : (defaultCompare && defaultCompare !== a ? defaultCompare : ''); // blank = the year before this one, when saved; 'none' = no comparison
     const A = load(a);
     const B = load(b);
     const names = new Map();
@@ -2063,7 +2068,7 @@ export function createService(storage, { readBill = null, today = localToday, us
       for (const [c, x] of Object.entries(v.classes)) { const t = totals.classes[c] || (totals.classes[c] = { a: 0, b: 0 }); t.a += x.a; t.b += x.b; }
       totals.total.a += v.total.a; totals.total.b += v.total.b;
     }
-    return { years: ['now', ...years], saved_years: years, current_year: current, year: a, compare: b, classes, villages, totals };
+    return { years: ['now', ...years.filter((y) => y !== current)], saved_years: years, current_year: current, previous_year: previousYear(current), default_compare: defaultCompare, year: a, compare: b, classes, villages, totals };
   }
 
   // The Movement report: who was newly enrolled, who left and who continued between two years, for each village and class (see movement.js).
@@ -2079,10 +2084,12 @@ export function createService(storage, { readBill = null, today = localToday, us
       return roll.filter((r) => r.academic_year === which).map((r) => ({ admission_no: r.admission_no, name: r.name, class: r.class || 'Other', village: titleCase(r.village || ''), key: r.village_key || villageKey(r.village), bus_no: r.bus_no || '' }));
     };
     const year = input.year ? String(input.year) : 'now';
-    const compare = input.compare ? String(input.compare) : (years[0] && years[0] !== year ? years[0] : '');
+    const currentYear = academicYearOf(today());
+    const defaultCompare = years.includes(previousYear(currentYear)) ? previousYear(currentYear) : ''; // the year before this one, when its student list is saved
+    const compare = input.compare ? String(input.compare) : (defaultCompare && defaultCompare !== year ? defaultCompare : '');
     const village = String(input.village || '');
     const cls = String(input.class || '');
-    const out = { years: ['now', ...years], saved_years: years, current_year: String(settingsOf(settingRows).academic_year || ''), year, compare, group, village, class: cls, village_options: [], class_options: [] };
+    const out = { years: ['now', ...years.filter((y) => y !== currentYear)], saved_years: years, current_year: currentYear, previous_year: previousYear(currentYear), default_compare: defaultCompare, year, compare, group, village, class: cls, village_options: [], class_options: [] };
     if (!compare) return { ...out, rows: [], total: { last: 0, last_bus: 0, left: 0, continued: 0, added: 0, now: 0, now_bus: 0 }, students: [] };
     const now = load(year);
     const before = load(compare);

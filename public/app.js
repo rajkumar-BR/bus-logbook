@@ -1178,8 +1178,8 @@ async function viewAdmissionReport(arg = '') {
   main.innerHTML = `
     ${reportTabs('admissionreport')}<div class="topbar"><div><h1>Admission report</h1><p class="sub">The students of each class in each village · choose a year and the year to compare it with, to see where the numbers went up or down</p></div></div>
     <div class="panel tt-head"><div class="fgroup"><label for="ad-year">Year</label><select id="ad-year">${r.years.map((y) => opt(y, r.year)).join('')}</select></div>
-      <div class="fgroup"><label for="ad-cmp">Compare with</label><select id="ad-cmp"><option value="">No comparison</option>${r.years.filter((y) => y !== r.year).map((y) => opt(y, r.compare)).join('')}</select></div></div>
-    ${r.saved_years.length ? '' : '<p class="hint">Only today\'s numbers are here so far. Save them below under the year they belong to; the next academic year then has an earlier year to compare with.</p>'}
+      <div class="fgroup"><label for="ad-cmp">Compare with</label><select id="ad-cmp"><option value="none" ${r.compare ? '' : 'selected'}>No comparison</option>${r.years.filter((y) => y !== r.year).map((y) => opt(y, r.compare)).join('')}</select></div></div>
+    ${r.years.length > 1 ? '' : `<p class="hint">Only the numbers of ${esc(label('now'))} are here so far, and no earlier year (${esc(r.previous_year)}) has been saved. The numbers of this year are kept by themselves when the next academic year is started.</p>`}
     <div class="panel report-panel">
       <div class="panel-h"><h2>${esc(label(r.year))}${cmp ? ` compared with ${esc(label(r.compare))}` : ''}</h2><input type="search" id="ad-search" placeholder="Search villages…" aria-label="Search villages"></div>
       <div class="tbl-wrap"><table><thead>${head}</thead><tbody>${rows || `<tr><td colspan="${r.classes.length + 2}" class="hint">No students yet.</td></tr>`}</tbody><tfoot>${foot}</tfoot></table></div>
@@ -1195,7 +1195,7 @@ async function viewAdmissionReport(arg = '') {
   $('#ad-year').addEventListener('change', go);
   $('#ad-cmp').addEventListener('change', go);
   // a village's row opens the Movement report for that village (the years chosen here, or the latest saved year to compare with)
-  const openMovement = (tr) => { const cmpYear = r.compare || r.saved_years.find((y) => y !== r.year) || ''; location.hash = `#movementreport/${encodeURIComponent(`${r.year}!${cmpYear}!village-class!${tr.dataset.key}!`)}`; };
+  const openMovement = (tr) => { const cmpYear = r.compare || r.default_compare || ''; location.hash = `#movementreport/${encodeURIComponent(`${r.year}!${cmpYear}!village-class!${tr.dataset.key}!`)}`; };
   $$('tr.sr-row').forEach((tr) => {
     tr.addEventListener('click', () => openMovement(tr));
     tr.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openMovement(tr); } });
@@ -1224,7 +1224,7 @@ async function viewMovementReport(arg = '') {
   const opt = (v, sel) => `<option value="${esc(v)}" ${v === sel ? 'selected' : ''}>${esc(label(v))}</option>`;
   const byVillage = r.group !== 'class';
   const byClass = r.group !== 'village';
-  const LINKED = ['left', 'continued', 'added'];
+  const LINKED = ['left', 'continued', 'added', 'last_bus', 'now_bus'];
   const shade = (k) => (k === 'last' || k === 'last_bus' ? ' mv-last' : '');
   const num = (row, k) => (row[k] && LINKED.includes(k) ? `<td class="num mono"><button class="text-link mv-names" data-row="${row._i}" data-k="${k}" title="Show the students">${n(row[k])}</button></td>` : `<td class="num mono${shade(k)}">${n(row[k])}</td>`);
   const ORDER = ['last', 'last_bus', 'now', 'now_bus', 'left', 'continued', 'added'];
@@ -1236,19 +1236,19 @@ async function viewMovementReport(arg = '') {
   main.innerHTML = `
     ${reportTabs('movementreport')}<div class="topbar"><div><h1>Movement report</h1><p class="sub">Between two years: the students newly enrolled, the students who left and the students who continued, for each village and class · download it as an Excel file</p></div></div>
     <div class="panel tt-head"><div class="fgroup"><label for="mv-year">Year</label><select id="mv-year">${r.years.map((y) => opt(y, r.year)).join('')}</select></div>
-      <div class="fgroup"><label for="mv-cmp">Compare with</label><select id="mv-cmp"><option value="">Choose a year</option>${r.saved_years.filter((y) => y !== r.year).map((y) => opt(y, r.compare)).join('')}</select></div>
+      <div class="fgroup"><label for="mv-cmp">Compare with</label><select id="mv-cmp"><option value="">Choose a year</option>${r.saved_years.filter((y) => y !== r.year && y !== r.current_year).map((y) => opt(y, r.compare)).join('')}</select></div>
       <div class="fgroup"><label for="mv-group">Group by</label><select id="mv-group">${[['village-class', 'Class and village'], ['village', 'Village'], ['class', 'Class']].map(([v, l]) => `<option value="${v}" ${v === r.group ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
       ${ready ? `<div class="fgroup"><label for="mv-class">Class</label><select id="mv-class"><option value="">All classes</option>${r.class_options.map((c) => `<option value="${esc(c)}" ${c === r.class ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></div>
       <div class="fgroup"><label for="mv-village">Village</label><select id="mv-village"><option value="">All villages</option>${r.village_options.map((v) => `<option value="${esc(v.key)}" ${v.key === r.village ? 'selected' : ''}>${esc(v.village)}</option>`).join('')}</select></div>` : ''}
       <div class="fgroup"><label>&nbsp;</label>${ready ? `<a class="btn" href="/api/reports/movement.xlsx?${q}" download>Download Excel</a>` : '<button class="btn" type="button" disabled>Download Excel</button>'}</div></div>
-    ${ready ? '' : `<div class="panel empty"><b>${r.saved_years.length ? 'Choose the year to compare with' : 'No earlier year is saved yet'}</b><span>${r.saved_years.length ? '' : 'The list of students is saved by hand under Admission report (Save today\'s numbers) and by itself when a new academic year is started. Once a year is saved, choose it here.'}</span></div>`}
+    ${ready ? '' : `<div class="panel empty"><b>${r.years.length > 1 ? 'Choose the year to compare with' : `No earlier year is saved yet (the year before ${esc(r.current_year)} is ${esc(r.previous_year)})`}</b><span>${r.years.length > 1 ? '' : 'The list of students is saved by hand under Admission report (Save today\'s numbers) and by itself when a new academic year is started. Once a year is saved, choose it here.'}</span></div>`}
     ${ready ? `<div class="panel report-panel">
       <div class="panel-h"><h2>${esc(label(r.year))} compared with ${esc(label(r.compare))}</h2>${byVillage ? '<input type="search" id="mv-search" placeholder="Search villages…" aria-label="Search villages">' : ''}</div>
       <div class="tbl-wrap"><table><thead><tr>${byClass ? '<th rowspan="2">Class</th>' : ''}${byVillage ? '<th rowspan="2">Village</th>' : ''}<th class="num mv-last" colspan="2">Last year (${esc(label(r.compare))})</th><th class="num" colspan="2">Now (${esc(label(r.year))})</th><th class="num" rowspan="2" title="Of last year's students: no longer in the school">Left</th><th class="num" rowspan="2" title="Of last year's students: still here (counted under last year's class, even if they moved up)">Continued</th><th class="num" rowspan="2" title="Students with no record last year, in this year's village and class">Newly enrolled</th></tr>
       <tr><th class="num mv-last" title="Students of that village and class last year">Students</th><th class="num mv-last" title="Of last year's students, how many were on a school bus (not Outbus, hostel or without a bus)">Using bus</th><th class="num" title="Students of that village and class now">Students</th><th class="num" title="Of the students now, how many are on a school bus (not Outbus, hostel or without a bus)">Using bus</th></tr></thead>
       <tbody>${body || `<tr><td colspan="${lead + 7}" class="hint">No students.</td></tr>`}</tbody>
       <tfoot><tr><th colspan="${lead}">Total</th>${ORDER.map((k) => `<th class="num mono${shade(k)}">${n(t[k])}</th>`).join('')}</tr></tfoot></table></div>
-      <p class="hint" style="padding:0 16px 12px">Last year = Left + Continued. "Using bus" counts the students on a school bus, not those on Outbus, in the hostel or with no bus. A student who moved up a class is counted as Continued under last year's class and in Now under this year's. A student who changed village counts as Continued in the old village and in Now in the new one. Click a Left, Continued or Newly enrolled number to see the students. The Excel file has this table and a second sheet with every student.</p>
+      <p class="hint" style="padding:0 16px 12px">Last year = Left + Continued. "Using bus" counts the students on a school bus, not those on Outbus, in the hostel or with no bus. A student who moved up a class is counted as Continued under last year's class and in Now under this year's. A student who changed village counts as Continued in the old village and in Now in the new one. Click a Left, Continued, Newly enrolled or Using bus number to see the students. The Excel file has this table and a second sheet with every student.</p>
     </div>` : ''}`;
   const go = (keepFilters = true) => { location.hash = `#movementreport/${encodeURIComponent(`${$('#mv-year').value}!${$('#mv-cmp').value}!${$('#mv-group').value}!${keepFilters && $('#mv-village') ? $('#mv-village').value : ''}!${keepFilters && $('#mv-class') ? $('#mv-class').value : ''}`)}`; };
   ['mv-year', 'mv-cmp', 'mv-group', 'mv-village', 'mv-class'].forEach((id) => $(`#${id}`)?.addEventListener('change', () => go()));
@@ -1256,7 +1256,7 @@ async function viewMovementReport(arg = '') {
   $$('.mv-names').forEach((b) => b.addEventListener('click', () => {
     const row = r.rows[Number(b.dataset.row)];
     const names = row.names[b.dataset.k] || [];
-    const what = { left: 'Left', continued: 'Continued', added: 'Newly enrolled' }[b.dataset.k];
+    const what = { left: 'Left', continued: 'Continued', added: 'Newly enrolled', last_bus: `Using the bus last year (${label(r.compare)})`, now_bus: `Using the bus now (${label(r.year)})` }[b.dataset.k];
     const dlg = document.createElement('dialog');
     dlg.className = 'dlg';
     dlg.innerHTML = `<h2>${what}: ${esc([row.class && `class ${row.class}`, row.village].filter(Boolean).join(' · ') || 'all')}</h2><ol style="margin:8px 0 12px;padding-left:22px">${names.map((x) => `<li>${esc(x)}</li>`).join('')}</ol><div class="btns"><button class="btn ghost" type="button" id="mv-close">Close</button></div>`;
@@ -2672,7 +2672,7 @@ async function viewSettings() {
     <div class="panel set-form" id="year-panel">
       <h2>New academic year</h2>
       <p class="hint">Moves every student up one class: LKG to UKG, UKG to I, I to II … XI to XII, and class XII leaves the school (kept in the history, not deleted). Do it once a year, before school reopens, then add the new admissions with <a href="#import">Import → New students</a>. ${s.academic_year ? `The last year started was <b>${esc(s.academic_year)}</b>.` : 'No year has been started yet.'}</p>
-      <div class="field" style="max-width:260px"><label for="yr-year">The new academic year</label><input id="yr-year" placeholder="2027-28" autocomplete="off"></div>
+      <div class="field" style="max-width:260px"><label for="yr-year">The new academic year</label><input id="yr-year" placeholder="${esc(s.current_academic_year)}" value="${s.current_academic_year !== s.academic_year ? esc(s.current_academic_year) : ''}" autocomplete="off"></div>
       <div class="btns"><button class="btn ghost" type="button" id="yr-preview">Show what will change</button> <button class="btn ghost" type="button" id="yr-backup">Download the student list first (CSV)</button></div>
       <div id="yr-result"></div>
     </div>`;

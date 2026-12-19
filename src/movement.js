@@ -18,7 +18,7 @@ export function computeMovement(now, before, group = 'village-class', filter = {
   const rows = new Map();
   const row = (s, c) => {
     const k = keyOf(s, c);
-    return rows.get(k) || rows.set(k, { village: group === 'class' ? '' : s.village, class: group === 'village' ? '' : c, last: 0, last_bus: 0, left: 0, continued: 0, added: 0, now: 0, now_bus: 0, names: { left: [], continued: [], added: [] } }).get(k);
+    return rows.get(k) || rows.set(k, { village: group === 'class' ? '' : s.village, class: group === 'village' ? '' : c, last: 0, last_bus: 0, left: 0, continued: 0, added: 0, now: 0, now_bus: 0, names: { left: [], continued: [], added: [], last_bus: [], now_bus: [] } }).get(k);
   };
   const nowBy = new Map(now.map((s) => [String(s.admission_no).toLowerCase(), s]));
   const beforeBy = new Map(before.map((s) => [String(s.admission_no).toLowerCase(), s]));
@@ -29,7 +29,7 @@ export function computeMovement(now, before, group = 'village-class', filter = {
     if (ok(s)) {
       const r = row(s, s.class);
       r.last++;
-      if (usesBus(s)) r.last_bus++;
+      if (usesBus(s)) { r.last_bus++; r.names.last_bus.push(label(s)); }
       if (a) { r.continued++; r.names.continued.push(label(s)); } else { r.left++; r.names.left.push(label(s)); }
     }
     if (ok(s) || (a && ok(a))) students.push({ admission_no: s.admission_no, name: s.name, status: a ? 'Continued' : 'Left', class_last: s.class, village_last: s.village, class_now: a ? a.class : '', village_now: a ? a.village : '' });
@@ -38,7 +38,7 @@ export function computeMovement(now, before, group = 'village-class', filter = {
     if (ok(s)) {
       const r = row(s, s.class);
       r.now++;
-      if (usesBus(s)) r.now_bus++;
+      if (usesBus(s)) { r.now_bus++; r.names.now_bus.push(label(s)); }
       if (!beforeBy.has(String(s.admission_no).toLowerCase())) { r.added++; r.names.added.push(label(s)); }
     }
     if (ok(s) && !beforeBy.has(String(s.admission_no).toLowerCase())) {
