@@ -221,6 +221,8 @@ test('the academic year follows the date (June to May); "now" is that year and t
   r = await may.service.getAdmissionReport({});
   assert.deepEqual([r.years, r.compare, r.default_compare], [['now', '2025-26'], '2025-26', '2025-26']);
   assert.equal((await may.service.getAdmissionReport({ compare: 'none' })).compare, '');
+  assert.equal((await may.service.getAdmissionReport({ year: 'now', compare: '2026-27' })).compare, '2025-26'); // an old link comparing the year with itself falls back to the year before
+  assert.equal((await may.service.getMovementReport({ year: '2026-27', compare: '2026-27' })).compare, '2025-26');
   const mv = await may.service.getMovementReport({});
   assert.deepEqual([mv.compare, mv.years, mv.current_year], ['2025-26', ['now', '2025-26'], '2026-27']);
 });

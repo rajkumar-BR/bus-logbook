@@ -2046,8 +2046,9 @@ export function createService(storage, { readBill = null, today = localToday, us
       if (!years.includes(which)) throw new UserError(`There are no saved numbers for ${which}.`, 404);
       return saved.filter((r) => r.academic_year === which).map((r) => ({ village: titleCase(r.village || ''), key: r.village_key, class: r.class, students: Number(r.students) || 0 }));
     };
-    const a = input.year ? String(input.year) : 'now';
-    const b = input.compare === 'none' ? '' : input.compare ? String(input.compare) : (defaultCompare && defaultCompare !== a ? defaultCompare : ''); // blank = the year before this one, when saved; 'none' = no comparison
+    const a = input.year && String(input.year) !== current ? String(input.year) : 'now'; // this year's own numbers are "now"
+    const asked = input.compare && String(input.compare) !== current && String(input.compare) !== a ? String(input.compare) : ''; // a year cannot be compared with itself (an old link may say so)
+    const b = input.compare === 'none' ? '' : asked || (defaultCompare && defaultCompare !== a ? defaultCompare : ''); // blank = the year before this one, when saved; 'none' = no comparison
     const A = load(a);
     const B = load(b);
     const names = new Map();
@@ -2083,10 +2084,11 @@ export function createService(storage, { readBill = null, today = localToday, us
       if (!years.includes(which)) throw new UserError(`There is no student list saved for ${which}.`, 404);
       return roll.filter((r) => r.academic_year === which).map((r) => ({ admission_no: r.admission_no, name: r.name, class: r.class || 'Other', village: titleCase(r.village || ''), key: r.village_key || villageKey(r.village), bus_no: r.bus_no || '' }));
     };
-    const year = input.year ? String(input.year) : 'now';
+    const year = input.year && String(input.year) !== academicYearOf(today()) ? String(input.year) : 'now'; // this year's own list is "now"
     const currentYear = academicYearOf(today());
     const defaultCompare = years.includes(previousYear(currentYear)) ? previousYear(currentYear) : ''; // the year before this one, when its student list is saved
-    const compare = input.compare ? String(input.compare) : (defaultCompare && defaultCompare !== year ? defaultCompare : '');
+    const asked = input.compare && String(input.compare) !== currentYear && String(input.compare) !== year ? String(input.compare) : ''; // never the year itself
+    const compare = asked || (defaultCompare && defaultCompare !== year ? defaultCompare : '');
     const village = String(input.village || '');
     const cls = String(input.class || '');
     const out = { years: ['now', ...years.filter((y) => y !== currentYear)], saved_years: years, current_year: currentYear, previous_year: previousYear(currentYear), default_compare: defaultCompare, year, compare, group, village, class: cls, village_options: [], class_options: [] };
