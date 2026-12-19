@@ -1226,7 +1226,7 @@ async function viewMovementReport(arg = '') {
   const byClass = r.group !== 'village';
   const LINKED = ['left', 'continued', 'added', 'last_bus', 'now_bus'];
   const shade = (k) => (k === 'last' || k === 'last_bus' ? ' mv-last' : '');
-  const num = (row, k) => (row[k] && LINKED.includes(k) ? `<td class="num mono"><button class="text-link mv-names" data-row="${row._i}" data-k="${k}" title="Show the students">${n(row[k])}</button></td>` : `<td class="num mono${shade(k)}">${n(row[k])}</td>`);
+  const num = (row, k) => (row[k] && LINKED.includes(k) ? `<td class="num mono${shade(k)}"><button class="text-link mv-names" data-row="${row._i}" data-k="${k}" title="Show the students">${n(row[k])}</button></td>` : `<td class="num mono${shade(k)}">${n(row[k])}</td>`);
   const ORDER = ['last', 'last_bus', 'now', 'now_bus', 'left', 'continued', 'added'];
   r.rows.forEach((row, i) => { row._i = i; });
   const body = r.rows.map((row) => `<tr data-text="${esc(row.village.toLowerCase())}">${byClass ? `<td><b>${esc(row.class)}</b></td>` : ''}${byVillage ? `<td>${byClass ? esc(row.village || 'No village') : `<b>${esc(row.village || 'No village')}</b>`}</td>` : ''}${ORDER.map((k) => num(row, k)).join('')}</tr>`).join('');
