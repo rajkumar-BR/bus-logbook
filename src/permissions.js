@@ -23,12 +23,14 @@ const STAFF_GET = [
   new RegExp(`^/api/buses/${BUS}$`),
   new RegExp(`^/api/buses/${BUS}/(timetable|fuel|fees|gps-day)$`),
   /^\/api\/import\/(template|fees\/template|fuel\/statement-template|fuel\/km-template|students\/template)$/, // the import templates
+  /^\/api\/village-fees(\/check(\.xlsx)?)?$/, // the bus fee of each village, and the fee each student is linked to
 ];
 const STAFF_POST = [
   /^\/api\/(entries|check-repeat|bills\/read|reports\/daily|reports\/expense|tyres|tyres\/retread-return|tyres\/move|outpasses|buses|users|students|students\/assign|import|import\/fuel|import\/fees|import\/students)$/, // staff import files, and add users (the server limits which roles) and students
   new RegExp(`^/api/buses/${BUS}/(fuel|fees|categories|late-trip)$`),
   /^\/api\/outpasses\/[^/]+\/return$/,
   /^\/api\/bus-changes(\/[^/]+\/fee-noted)?$/, // record a bus change, or mark its extra-fee reminder as seen
+  /^\/api\/village-fees$/, // set the bus fee of a village
 ];
 // staff may add and change timetable stops and trip km (deleting stays with management)
 // staff change a student's details and bus (assigning the students not yet on a bus); removing stays with management
@@ -95,7 +97,7 @@ export const ACCESS = {
   },
   staff: {
     summary: 'Adds data, buses and users (admin staff and drivers), looks at buses and edits timetables (add and change stops and km). Cannot delete, edit or approve users or anything else, and cannot see the Fleet page, Reports, Charts or Change log.',
-    pages: ['Buses', 'Timetable', 'Attendance (mark present, bus changes)', 'Import', 'Outpasses', 'Tyres', 'Enter a bill', 'Bus pages without the service history'],
+    pages: ['Buses', 'Timetable', 'Attendance (mark present, bus changes)', 'Import', 'Village fees (set and check the bus fee of each village)', 'Outpasses', 'Tyres', 'Enter a bill', 'Bus pages without the service history'],
     can: 'Edit timetables: add and change stops and trip km. Add and edit students (put each on a bus and stop) and record a bus change when a student rides another bus for some days. Add the late evening trip of a bus. Import files: bus records and the monthly fuel statements. Add: users (admin staff and drivers, a driver then waits for the approval of management), buses, bills, bus days, expenses, fuel, fees collected, tyres, outpasses (and mark them returned).',
   },
   security: {

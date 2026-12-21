@@ -2260,6 +2260,60 @@ export function createService(storage, { readBill = null, today = localToday, us
     });
   }
 
+  // The bus fee of each village for one term (and the special fee of classes X and XII). A student is linked to it by their village.
+  const villageRates = (rows) => new Map(rows.filter((r) => r.record_status !== 'Removed' && r.village_key).map((r) => [r.village_key, { term_fee: Number(r.term_fee) || 0, special_fee: Number(r.special_fee) || 0 }]));
+  const termFeeFor = (s, rates) => {
+    const r = rates.get(villageKey(s.village));
+    if (!r || !r.term_fee) return null;
+    const c = rungOf(s.class_sec);
+    return (c === 'X' || c === 'XII') && r.special_fee > 0 ? { amount: r.special_fee, source: 'Special fee' } : { amount: r.term_fee, source: 'Village fee' };
+  };
+  async function getVillageFees() {
+    const [studentRows, rateRows, settingRows] = await (storage.readMany ? storage.readMany(['Students', 'Village fees', 'Settings']) : Promise.all([storage.read('Students'), storage.read('Village fees'), storage.read('Settings')]));
+    const live = rateRows.filter((r) => r.record_status !== 'Removed' && r.village_key);
+    const byKey = new Map(live.map((r) => [r.village_key, r]));
+    const groups = new Map();
+    for (const s of liveStudents(studentRows)) {
+      const k = villageKey(s.village);
+      const g = groups.get(k) || { names: new Map(), students: 0, special: 0 };
+      const name = titleCase(text(s.village, 60));
+      if (name) g.names.set(name, (g.names.get(name) || 0) + 1);
+      const payer = s.bus_no && s.bus_no !== OUTBUS && s.bus_no !== HOSTEL && !isKg(s.class_sec);
+      if (payer) { g.students++; if (['X', 'XII'].includes(rungOf(s.class_sec))) g.special++; }
+      groups.set(k, g);
+    }
+    const villages = [...groups].filter(([k]) => k).map(([k, g]) => {
+      const r = byKey.get(k);
+      return { key: k, village: [...g.names].sort((a, z) => z[1] - a[1] || a[0].localeCompare(z[0]))[0]?.[0] || '', students: g.students, special_students: g.special, term_fee: r ? Number(r.term_fee) || '' : '', special_fee: r && Number(r.special_fee) ? Number(r.special_fee) : '', entered_by: r?.entered_by || '', entered_at: r?.entered_at || '' };
+    }).sort((a, z) => a.village.localeCompare(z.village));
+    return { villages, fee_terms_due: Math.min(3, Math.max(1, Number(settingsOf(settingRows).fee_terms_due) || 1)) };
+  }
+  // Sets (or, with both amounts blank, clears) the fee of one village.
+  async function setVillageFee(input = {}) {
+    const key = String(input.village_key || '').trim();
+    const money = (v, label) => { const raw = String(v ?? '').trim(); if (raw === '') return ''; const n = Number(raw); if (!Number.isFinite(n) || n <= 0 || n > 1000000) throw new UserError(`${label} must be an amount in rupees.`); return Math.round(n * 100) / 100; };
+    const term = money(input.term_fee, 'The term fee');
+    const special = money(input.special_fee, 'The special fee');
+    if (special !== '' && term === '') throw new UserError('Enter the term fee of the village too: the special fee is for classes X and XII only.');
+    const now = localNow();
+    return storage.transact((tx) => {
+      const students = liveStudents(tx.read('Students')).filter((s) => villageKey(s.village) === key);
+      if (!key || !students.length) throw new UserError('That village was not found.', 404);
+      const village = titleCase(text(students[0].village, 60));
+      const cur = tx.read('Village fees').find((r) => r.village_key === key && r.record_status !== 'Removed');
+      const was = cur ? `term ₹${cur.term_fee}${Number(cur.special_fee) ? `, special ₹${cur.special_fee}` : ''}` : '';
+      if (term === '') {
+        if (cur) { tx.update('Village fees', (r) => r.village_key === key, { record_status: 'Removed' }); tx.append('Change log', [{ timestamp: now, user, action: 'Removed', tab: 'Village fees', record_id: village, field: 'fee', old_value: was, new_value: '' }]); }
+        return { village, term_fee: '', special_fee: '' };
+      }
+      const next = { village, term_fee: term, special_fee: special === '' ? '' : special, record_status: 'Active', entered_by: user, entered_at: now };
+      if (cur) tx.update('Village fees', (r) => r.village_key === key, next); else tx.append('Village fees', [{ village_key: key, ...next }]);
+      const text2 = `term ₹${term}${special !== '' ? `, special ₹${special}` : ''}`;
+      if (was !== text2) tx.append('Change log', [{ timestamp: now, user, action: cur ? 'Edited' : 'Added', tab: 'Village fees', record_id: village, field: 'fee', old_value: was, new_value: text2 }]);
+      return { village, term_fee: term, special_fee: special };
+    });
+  }
+
   // Student-wise payments loaded from the school's fee files: [{ admission_no, term: 'Term 1', kind, amount, paid_date, receipt_no }].
   // They do not touch the income figures. A payment already there (same student, kind, term, amount and date) is skipped.
   async function loadStudentFees(list = [], source = 'fee file') {
@@ -2317,9 +2371,10 @@ export function createService(storage, { readBill = null, today = localToday, us
   // Fees: a student on a bus (not KG) is "paid" when every term due so far (a setting) has a bus fee payment, else "pending"; the list of students
   // carries who is pending which term.
   async function getStudentReport() {
-    const [studentRows, settingRows, feeRows] = await (storage.readMany ? storage.readMany(['Students', 'Settings', 'Student fees']) : Promise.all([storage.read('Students'), storage.read('Settings'), storage.read('Student fees')]));
+    const [studentRows, settingRows, feeRows, rateRows] = await (storage.readMany ? storage.readMany(['Students', 'Settings', 'Student fees', 'Village fees']) : Promise.all([storage.read('Students'), storage.read('Settings'), storage.read('Student fees'), storage.read('Village fees')]));
     const rows = liveStudents(studentRows);
     const set = settingsOf(settingRows);
+    const rates = villageRates(rateRows);
     const lateClasses = lateClassesOf(set);
     const termsDue = Math.min(3, Math.max(1, Number(set.fee_terms_due) || 1));
     const due = STUDENT_TERMS.slice(0, termsDue);
@@ -2335,22 +2390,34 @@ export function createService(storage, { readBill = null, today = localToday, us
     }
     const money = (n) => `₹${Number(n).toLocaleString('en-IN')}`;
     const feeOf = (s) => {
-      if (!s.bus_no) return { fee: 'No bus', comment: 'Not on a bus yet' };
-      if (s.bus_no === OUTBUS) return { fee: 'No fee', comment: 'Outbus: no bus fee' };
-      if (s.bus_no === HOSTEL) return { fee: 'No fee', comment: 'Hostel: no bus fee' };
-      if (isKg(s.class_sec)) return { fee: 'No fee', comment: 'KG: no bus fee' };
+      const none = { fee_rate: null, rate_source: '', fee_due: null, fee_paid: null, fee_pending: null };
+      if (!s.bus_no) return { fee: 'No bus', comment: 'Not on a bus yet', ...none };
+      if (s.bus_no === OUTBUS) return { fee: 'No fee', comment: 'Outbus: no bus fee', ...none };
+      if (s.bus_no === HOSTEL) return { fee: 'No fee', comment: 'Hostel: no bus fee', ...none };
+      if (isKg(s.class_sec)) return { fee: 'No fee', comment: 'KG: no bus fee', ...none };
       const paid = paidBy.get(String(s.admission_no).toLowerCase()) || {};
+      const rate = termFeeFor(s, rates); // the village's fee for this student, when it has been set
+      const paidTotal = STUDENT_TERMS.reduce((a, t) => a + (paid[t]?.fee || 0), 0);
+      if (rate) {
+        const dueAmount = rate.amount * termsDue;
+        const owing = Math.max(0, Math.round((dueAmount - paidTotal) * 100) / 100);
+        const late = due.filter((t) => !paid[t]?.fee);
+        const detail = `due ${money(dueAmount)}, paid ${money(paidTotal)}`;
+        const extras = STUDENT_TERMS.filter((t) => paid[t]?.extra).map((t) => `${t} ${money(paid[t].extra)}`).join(', ');
+        return { fee: owing > 0 ? 'Pending' : 'Paid', comment: owing > 0 ? `${money(owing)} pending (${detail})${late.length ? ` · ${late.join(', ')} not paid` : ''}` : `Paid (${detail})`, fee_rate: rate.amount, rate_source: rate.source, fee_due: dueAmount, fee_paid: paidTotal, fee_pending: owing, extra_fee_paid: extras };
+      }
       const pending = due.filter((t) => !paid[t]?.fee);
       const paidText = STUDENT_TERMS.filter((t) => paid[t]).map((t) => `${t} ${money(paid[t].fee + paid[t].extra)}${paid[t].extra ? (paid[t].fee ? ` (with ${money(paid[t].extra)} extra bus fee)` : ' (extra bus fee only)') : ''}`).join(', ');
-      if (!pending.length) return { fee: 'Paid', comment: paidText ? `Paid: ${paidText}` : '' };
-      return { fee: 'Pending', comment: `${pending.join(', ')} pending${paidText ? ` · paid: ${paidText}` : ' · nothing paid yet'}` };
+      const unset = { fee_rate: null, rate_source: 'Not set', fee_due: null, fee_paid: paidTotal, fee_pending: null };
+      if (!pending.length) return { fee: 'Paid', comment: `${paidText ? `Paid: ${paidText}` : ''} · the village fee is not set`.replace(/^ · /, ''), ...unset };
+      return { fee: 'Pending', comment: `${pending.join(', ')} pending${paidText ? ` · paid: ${paidText}` : ' · nothing paid yet'} · the village fee is not set`, ...unset };
     };
     const key = (v) => text(v, 60).toLowerCase().replace(/[^a-z0-9]/g, '');
     const groups = new Map();
     const list = [];
     for (const s of rows) {
       const k = key(s.village);
-      const g = groups.get(k) || { names: new Map(), total: 0, bus: 0, outbus: 0, hostel: 0, kg: 0, pending: 0, late: 0, paid: 0, unpaid: 0 };
+      const g = groups.get(k) || { names: new Map(), total: 0, bus: 0, outbus: 0, hostel: 0, kg: 0, pending: 0, late: 0, paid: 0, unpaid: 0, owing: 0, unset: 0 };
       const name = titleCase(text(s.village, 60));
       if (name) g.names.set(name, (g.names.get(name) || 0) + 1);
       g.total++;
@@ -2359,18 +2426,20 @@ export function createService(storage, { readBill = null, today = localToday, us
       if (hasLateEvening(s, lateClasses)) g.late++; // on the late evening trip in the evening (they still ride the usual bus in the morning)
       const fee = feeOf(s);
       if (fee.fee === 'Paid') g.paid++; else if (fee.fee === 'Pending') g.unpaid++;
+      if (fee.fee_pending != null) g.owing += fee.fee_pending;
+      if (fee.rate_source === 'Not set') g.unset++;
       groups.set(k, g);
       list.push({ village_key: k, name: s.name, admission_no: s.admission_no, class_sec: s.class_sec || '', bus_no: s.bus_no || '', village: titleCase(s.village || ''), stop: s.stop || '', ...fee });
     }
     const villages = [...groups].map(([k, g]) => ({
       key: k,
       village: [...g.names].sort((a, z) => z[1] - a[1] || a[0].localeCompare(z[0]))[0]?.[0] || '',
-      total: g.total, bus: g.bus, outbus: g.outbus, hostel: g.hostel, kg: g.kg, pending: g.pending, late_evening: g.late, fee_paid: g.paid, fee_unpaid: g.unpaid,
+      total: g.total, bus: g.bus, outbus: g.outbus, hostel: g.hostel, kg: g.kg, pending: g.pending, late_evening: g.late, fee_paid: g.paid, fee_unpaid: g.unpaid, amount_pending: Math.round(g.owing * 100) / 100, fee_not_set: g.unset,
     })).sort((a, z) => (a.village === '') - (z.village === '') || z.total - a.total || a.village.localeCompare(z.village));
     const sum = (f) => villages.reduce((n, v) => n + v[f], 0);
     const order = { Pending: 0, Paid: 1, 'No fee': 2, 'No bus': 3 };
     list.sort((a, z) => (order[a.fee] - order[z.fee]) || a.name.localeCompare(z.name));
-    return { villages, students: list, fee_terms_due: termsDue, totals: { villages: villages.filter((v) => v.village).length, total: sum('total'), bus: sum('bus'), outbus: sum('outbus'), hostel: sum('hostel'), kg: sum('kg'), pending: sum('pending'), late_evening: sum('late_evening'), fee_paid: sum('fee_paid'), fee_unpaid: sum('fee_unpaid') } };
+    return { villages, students: list, fee_terms_due: termsDue, totals: { villages: villages.filter((v) => v.village).length, total: sum('total'), bus: sum('bus'), outbus: sum('outbus'), hostel: sum('hostel'), kg: sum('kg'), pending: sum('pending'), late_evening: sum('late_evening'), fee_paid: sum('fee_paid'), fee_unpaid: sum('fee_unpaid'), amount_pending: Math.round(sum('amount_pending') * 100) / 100, fee_not_set: sum('fee_not_set') } };
   }
 
   // Puts every student who is not yet on a bus and whose village is `village` on one bus and stop: the office does a village at a time.
@@ -2883,5 +2952,5 @@ export function createService(storage, { readBill = null, today = localToday, us
     return I.buildTemplate({ kinds: lists.entry_kinds, systems: lists.systems });
   }
 
-  return { getLists, getFleet, getBus, getBusBasic, getEntry, getRepeats, getDailyReport, getMonthlyExpenses, getExpenseDetail, getFees, addFee, updateFee, removeFee, listOutpasses, addOutpass, updateOutpass, returnOutpass, removeOutpass, getFuel, getFuelReport, addFuel, updateFuel, removeFuel, addDieselPrice, removeDieselPrice, getStudents, getStudentReport, getSettings, saveSettings, listBusChanges, addBusChange, updateBusChange, noteBusChangeFee, removeBusChange, addLateTrip, addStudent, updateStudent, removeStudent, addStudents, startAcademicYear, saveStrength, getAdmissionReport, getMovementReport, loadStudentFees, applySpecialSplit, assignVillage, getTimetable, loadTimetable, addStop, updateStop, updateStopLocation, removeStop, setTripKm, removeTrip, saveDailyReport, saveExpense, addExpenseCategory, setTripTimes, updateTrip, getTyres, addTyres, moveTyres, returnRetread, updateTyreCosts, getTripPlans, checkRepeat, readBillFields, addBusDocument, removeBusDocument, saveEntry, voidEntry, addBus, updateBus, listBuses, listBusRoutes, getChangeLog, importWorkbook, importTemplate };
+  return { getLists, getFleet, getBus, getBusBasic, getEntry, getRepeats, getDailyReport, getMonthlyExpenses, getExpenseDetail, getFees, addFee, updateFee, removeFee, listOutpasses, addOutpass, updateOutpass, returnOutpass, removeOutpass, getFuel, getFuelReport, addFuel, updateFuel, removeFuel, addDieselPrice, removeDieselPrice, getStudents, getStudentReport, getSettings, saveSettings, listBusChanges, addBusChange, updateBusChange, noteBusChangeFee, removeBusChange, addLateTrip, addStudent, updateStudent, removeStudent, addStudents, startAcademicYear, saveStrength, getAdmissionReport, getMovementReport, getVillageFees, setVillageFee, loadStudentFees, applySpecialSplit, assignVillage, getTimetable, loadTimetable, addStop, updateStop, updateStopLocation, removeStop, setTripKm, removeTrip, saveDailyReport, saveExpense, addExpenseCategory, setTripTimes, updateTrip, getTyres, addTyres, moveTyres, returnRetread, updateTyreCosts, getTripPlans, checkRepeat, readBillFields, addBusDocument, removeBusDocument, saveEntry, voidEntry, addBus, updateBus, listBuses, listBusRoutes, getChangeLog, importWorkbook, importTemplate };
 }

@@ -89,8 +89,8 @@ const reportTabs = (active) => { const students = ['studentreport', 'feestatus',
 
 // ---------- router
 
-const views = { attendance: viewAttendance, drive: () => viewDrive({ api, postJSON, main, esc, toast, getLists, role: userRole, bus: userBus }), approvals: viewApprovals, settings: viewSettings, users: viewUsers, fleet: viewFleet, outpasses: viewOutpasses, outpassprint: viewOutpassPrint, timetable: viewTimetable, charts: viewCharts, studentreport: viewStudentReport, admissionreport: viewAdmissionReport, feestatus: viewFeeStatus, villagestudents: (key) => viewFeeStatus(`${key || ''}!!`), movementreport: viewMovementReport, monthlyyearlyreport: viewMonthlyYearlyReport, fuelreport: viewFuelReport, expensedetail: viewExpenseDetail, incomereport: viewMonthlyYearlyReport, latereport: viewLateReport, bus: viewBus, repeats: viewRepeats, new: viewNew, correct: viewCorrect, buses: viewBuses, import: viewImport, editbus: viewEditBus, changelog: viewChangeLog, tyres: viewTyres, tyrereport: viewTyreReport, tyrebill: viewTyreBill };
-const NAV_FOR = { attendance: '#attendance', drive: '#drive', approvals: '#approvals', settings: '#settings', users: '#users', fleet: '#fleet', outpasses: '#outpasses', outpassprint: '#outpasses', timetable: '#timetable', charts: '#charts', studentreport: '#monthlyyearlyreport', admissionreport: '#monthlyyearlyreport', feestatus: '#monthlyyearlyreport', villagestudents: '#monthlyyearlyreport', movementreport: '#monthlyyearlyreport', monthlyyearlyreport: '#monthlyyearlyreport', fuelreport: '#monthlyyearlyreport', expensedetail: '#monthlyyearlyreport', incomereport: '#monthlyyearlyreport', latereport: '#monthlyyearlyreport', bus: '#fleet', repeats: '#monthlyyearlyreport', new: '#new', correct: '#new', buses: '#buses', import: '#import', editbus: '#fleet', changelog: '#changelog', tyres: '#tyres', tyrereport: '#monthlyyearlyreport', tyrebill: '#new' };
+const views = { attendance: viewAttendance, drive: () => viewDrive({ api, postJSON, main, esc, toast, getLists, role: userRole, bus: userBus }), approvals: viewApprovals, settings: viewSettings, users: viewUsers, fleet: viewFleet, outpasses: viewOutpasses, outpassprint: viewOutpassPrint, timetable: viewTimetable, charts: viewCharts, studentreport: viewStudentReport, admissionreport: viewAdmissionReport, feestatus: viewFeeStatus, villagefees: viewVillageFees, villagestudents: (key) => viewFeeStatus(`${key || ''}!!`), movementreport: viewMovementReport, monthlyyearlyreport: viewMonthlyYearlyReport, fuelreport: viewFuelReport, expensedetail: viewExpenseDetail, incomereport: viewMonthlyYearlyReport, latereport: viewLateReport, bus: viewBus, repeats: viewRepeats, new: viewNew, correct: viewCorrect, buses: viewBuses, import: viewImport, editbus: viewEditBus, changelog: viewChangeLog, tyres: viewTyres, tyrereport: viewTyreReport, tyrebill: viewTyreBill };
+const NAV_FOR = { attendance: '#attendance', drive: '#drive', approvals: '#approvals', settings: '#settings', users: '#users', fleet: '#fleet', outpasses: '#outpasses', outpassprint: '#outpasses', timetable: '#timetable', charts: '#charts', studentreport: '#monthlyyearlyreport', admissionreport: '#monthlyyearlyreport', feestatus: '#monthlyyearlyreport', villagefees: '#villagefees', villagestudents: '#monthlyyearlyreport', movementreport: '#monthlyyearlyreport', monthlyyearlyreport: '#monthlyyearlyreport', fuelreport: '#monthlyyearlyreport', expensedetail: '#monthlyyearlyreport', incomereport: '#monthlyyearlyreport', latereport: '#monthlyyearlyreport', bus: '#fleet', repeats: '#monthlyyearlyreport', new: '#new', correct: '#new', buses: '#buses', import: '#import', editbus: '#fleet', changelog: '#changelog', tyres: '#tyres', tyrereport: '#monthlyyearlyreport', tyrebill: '#new' };
 
 // Who is logged in. Management sees and edits everything; staff add data; a driver sees only their own bus (see src/permissions.js).
 // Until the account is known, assume the least access.
@@ -98,7 +98,7 @@ let isManager = false;
 let userRole = 'driver';
 let userBus = '';
 const MANAGER_ONLY = new Set(['fleet', 'charts', 'studentreport', 'admissionreport', 'feestatus', 'villagestudents', 'movementreport', 'monthlyyearlyreport', 'fuelreport', 'expensedetail', 'incomereport', 'latereport', 'repeats', 'tyrereport', 'changelog', 'correct', 'editbus', 'approvals', 'settings']); // staff may open Users (see and add), drivers may not
-const DRIVER_BLOCKED = new Set(['outpasses', 'outpassprint', 'tyres', 'tyrebill', 'new', 'users']);
+const DRIVER_BLOCKED = new Set(['outpasses', 'outpassprint', 'tyres', 'tyrebill', 'new', 'users', 'villagefees']);
 // security and staff in charge each have only their own page(s)
 const ROLE_PAGES = { security: ['outpasses', 'outpassprint'], staff_in_charge: ['timetable', 'attendance'] };
 const pageAllowed = (name) => Boolean(views[name]) && (ROLE_PAGES[userRole] ? ROLE_PAGES[userRole].includes(name) : isManager || (!MANAGER_ONLY.has(name) && !(userRole === 'driver' && DRIVER_BLOCKED.has(name)) && !(userRole === 'staff' && name === 'drive')));
@@ -1140,9 +1140,9 @@ async function viewStudentReport() {
     </div>
     <div class="panel report-panel">
       <div class="panel-h"><h2>By village</h2><input type="search" id="sr-search" placeholder="Search villages…" aria-label="Search villages"><select id="sr-fee" aria-label="Bus fee status"><option value="">All villages</option><option value="Pending">With fees pending</option><option value="Paid">Fees all paid</option></select><a class="btn ghost" id="sr-dl" href="/api/reports/students.xlsx" download>Download Excel</a></div>
-      <div class="tbl-wrap"><table id="sr-table"><thead><tr><th>Village</th><th class="num">Students</th><th class="num">School bus</th><th class="num">Outbus</th><th class="num">Hostel</th><th class="num" title="KG students ride a bus and pay no fee; they are also counted in School bus">KG (no fee)</th><th class="num" title="Students on a bus who have paid every term due so far">Fees paid</th><th class="num" title="Students on a bus with a term due that is not paid yet">Fees pending</th><th class="num">Not placed yet</th></tr></thead>
-      <tbody>${r.villages.map((v) => `<tr class="sr-row" data-text="${esc(v.village.toLowerCase())}" data-unpaid="${v.fee_unpaid}" data-paid="${v.fee_paid}" data-key="${esc(v.key)}" tabindex="0" title="Open the Fee status report for this village"><td><b>${esc(v.village || 'No village')}</b></td><td class="num mono">${n(v.total)}</td><td class="num mono">${n(v.bus)}</td><td class="num mono">${n(v.outbus)}</td><td class="num mono">${n(v.hostel)}</td><td class="num mono">${n(v.kg)}</td><td class="num mono">${n(v.fee_paid)}</td><td class="num mono">${v.fee_unpaid ? `<span class="pill warn"><i></i>${n(v.fee_unpaid)}</span>` : '0'}</td><td class="num mono">${v.pending ? `<span class="pill warn"><i></i>${n(v.pending)}</span>` : '0'}</td></tr>`).join('') || '<tr><td colspan="9" class="hint">No students yet.</td></tr>'}</tbody>
-      <tfoot><tr><th>Total</th><th class="num mono">${n(t.total)}</th><th class="num mono">${n(t.bus)}</th><th class="num mono">${n(t.outbus)}</th><th class="num mono">${n(t.hostel)}</th><th class="num mono">${n(t.kg)}</th><th class="num mono">${n(t.fee_paid)}</th><th class="num mono">${n(t.fee_unpaid)}</th><th class="num mono">${n(t.pending)}</th></tr></tfoot></table></div>
+      <div class="tbl-wrap"><table id="sr-table"><thead><tr><th>Village</th><th class="num">Students</th><th class="num">School bus</th><th class="num">Outbus</th><th class="num">Hostel</th><th class="num" title="KG students ride a bus and pay no fee; they are also counted in School bus">KG (no fee)</th><th class="num" title="Students on a bus who have paid every term due so far">Fees paid</th><th class="num" title="Students on a bus with a term due that is not paid yet">Fees pending</th><th class="num" title="The money still to be paid by those students, from the fee of each village (Village fees page)">Amount pending</th><th class="num">Not placed yet</th></tr></thead>
+      <tbody>${r.villages.map((v) => `<tr class="sr-row" data-text="${esc(v.village.toLowerCase())}" data-unpaid="${v.fee_unpaid}" data-paid="${v.fee_paid}" data-key="${esc(v.key)}" tabindex="0" title="Open the Fee status report for this village"><td><b>${esc(v.village || 'No village')}</b></td><td class="num mono">${n(v.total)}</td><td class="num mono">${n(v.bus)}</td><td class="num mono">${n(v.outbus)}</td><td class="num mono">${n(v.hostel)}</td><td class="num mono">${n(v.kg)}</td><td class="num mono">${n(v.fee_paid)}</td><td class="num mono">${v.fee_unpaid ? `<span class="pill warn"><i></i>${n(v.fee_unpaid)}</span>` : '0'}</td><td class="num mono" ${v.fee_not_set ? `title="The fee of this village is not set for ${v.fee_not_set} students"` : ''}>${v.amount_pending ? inr(v.amount_pending) : '—'}${v.fee_not_set ? ' <span class="hint">*</span>' : ''}</td><td class="num mono">${v.pending ? `<span class="pill warn"><i></i>${n(v.pending)}</span>` : '0'}</td></tr>`).join('') || '<tr><td colspan="10" class="hint">No students yet.</td></tr>'}</tbody>
+      <tfoot><tr><th>Total</th><th class="num mono">${n(t.total)}</th><th class="num mono">${n(t.bus)}</th><th class="num mono">${n(t.outbus)}</th><th class="num mono">${n(t.hostel)}</th><th class="num mono">${n(t.kg)}</th><th class="num mono">${n(t.fee_paid)}</th><th class="num mono">${n(t.fee_unpaid)}</th><th class="num mono">${inr(t.amount_pending)}</th><th class="num mono">${n(t.pending)}</th></tr></tfoot></table></div>
     </div>`;
   const srFilter = () => {
     const q = $('#sr-search').value.trim().toLowerCase();
@@ -1158,6 +1158,70 @@ async function viewStudentReport() {
     tr.addEventListener('click', () => open(tr));
     tr.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(tr); } });
   });
+}
+
+// Village fees: the bus fee of each village for one term (and a special fee for classes X and XII), and a list to check which fee each student is linked to.
+// Open to admin staff and management. arg: "check" shows the list of students.
+async function viewVillageFees(arg = '') {
+  const checking = arg === 'check';
+  const tabs = `<nav class="rtabs rtabs-main" aria-label="Village fees"><a href="#villagefees" ${checking ? '' : 'aria-current="page"'}>Fee amounts</a><a href="#villagefees/check" ${checking ? 'aria-current="page"' : ''}>Check by student</a></nav>`;
+  const n = (x) => Number(x).toLocaleString('en-IN');
+  if (!checking) {
+    const d = await api('/api/village-fees');
+    main.innerHTML = `${tabs}<div class="topbar"><div><h1>Village fees</h1><p class="sub">The bus fee of each village for one term. Classes X and XII can have a special fee: a village without one uses its term fee. A village with no fee set is left out of the amounts pending. KG, hostel and outbus students pay nothing.</p></div></div>
+      <div class="panel tt-head"><div class="fgroup"><label for="vf-find">Search</label><input id="vf-find" type="search" placeholder="Village" autocomplete="off"></div>
+        <div class="fgroup"><label for="vf-show">Show</label><select id="vf-show"><option value="">All villages</option><option value="missing">Fee not set</option><option value="set">Fee set</option></select></div></div>
+      <div class="panel report-panel"><div class="tbl-wrap"><table><thead><tr><th>Village</th><th class="num">Students paying</th><th class="num">in X and XII</th><th class="num">Fee per term (₹)</th><th class="num">Special fee, X and XII (₹)</th><th>Last entered by</th><th></th></tr></thead>
+      <tbody>${d.villages.map((v) => `<tr data-text="${esc(v.village.toLowerCase())}" data-set="${v.term_fee === '' ? 'missing' : 'set'}" data-key="${esc(v.key)}"><td><b>${esc(v.village)}</b></td><td class="num mono">${n(v.students)}</td><td class="num mono">${n(v.special_students)}</td>
+        <td class="num"><input class="vf-term" type="number" min="0" step="1" inputmode="numeric" value="${esc(v.term_fee)}" aria-label="Fee per term for ${esc(v.village)}" style="width:110px"></td>
+        <td class="num"><input class="vf-special" type="number" min="0" step="1" inputmode="numeric" value="${esc(v.special_fee)}" aria-label="Special fee for ${esc(v.village)}" style="width:110px" ${v.special_students ? '' : 'title="No student of X or XII pays from this village"'}></td>
+        <td class="hint">${v.entered_by ? `${esc(v.entered_by)}<br>${esc(String(v.entered_at).slice(0, 10))}` : '—'}</td><td><button class="btn ghost vf-save" type="button">Save</button></td></tr>`).join('') || '<tr><td colspan="7" class="hint">No students yet.</td></tr>'}</tbody></table></div></div>`;
+    const filter = () => { const q = $('#vf-find').value.trim().toLowerCase(); const show = $('#vf-show').value; $$('tbody tr[data-key]').forEach((tr) => { tr.hidden = (Boolean(q) && !tr.dataset.text.includes(q)) || (Boolean(show) && tr.dataset.set !== show); }); };
+    $('#vf-find').addEventListener('input', filter);
+    $('#vf-show').addEventListener('change', filter);
+    $$('.vf-save').forEach((b) => b.addEventListener('click', async () => {
+      const tr = b.closest('tr');
+      b.disabled = true;
+      try {
+        const r = await postJSON('/api/village-fees', { village_key: tr.dataset.key, term_fee: $('.vf-term', tr).value, special_fee: $('.vf-special', tr).value });
+        toast(r.term_fee === '' ? `Fee of ${r.village} cleared.` : `Saved the fee of ${r.village}.`);
+        await viewVillageFees('');
+      } catch (err) { toast(err.message); b.disabled = false; }
+    }));
+    return;
+  }
+  const r = await api('/api/village-fees/check');
+  const classOf = (x) => x.class_sec.split(/[\s-]+/)[0];
+  const ladder = ['LKG', 'UKG', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII'];
+  const classes = [...new Set(r.students.map(classOf).filter(Boolean))].sort((a, z) => (ladder.indexOf(a) < 0 ? 99 : ladder.indexOf(a)) - (ladder.indexOf(z) < 0 ? 99 : ladder.indexOf(z)));
+  const villages = r.villages.filter((v) => v.village).sort((a, z) => a.village.localeCompare(z.village));
+  const sourceOf = (x) => x.rate_source || 'No fee';
+  main.innerHTML = `${tabs}<div class="topbar"><div><h1>Check by student</h1><p class="sub">Each student with the fee their village gives them, to check what was entered · download it as Excel</p></div></div>
+    <div class="strip" id="vc-strip"></div>
+    <div class="panel tt-head"><div class="fgroup"><label for="vc-village">Village</label><select id="vc-village"><option value="">All villages</option>${villages.map((v) => `<option value="${esc(v.key)}">${esc(v.village)}</option>`).join('')}</select></div>
+      <div class="fgroup"><label for="vc-class">Class</label><select id="vc-class"><option value="">All classes</option>${classes.map((c) => `<option>${esc(c)}</option>`).join('')}</select></div>
+      <div class="fgroup"><label for="vc-source">Fee from</label><select id="vc-source"><option value="">All</option><option>Village fee</option><option>Special fee</option><option>Not set</option><option>No fee</option></select></div>
+      <div class="fgroup"><label for="vc-find">Search</label><input id="vc-find" type="search" placeholder="Name or admission no" autocomplete="off"></div>
+      <div class="fgroup"><label>&nbsp;</label><a class="btn" id="vc-dl" href="/api/village-fees/check.xlsx" download>Download Excel</a></div></div>
+    <div class="panel report-panel"><div class="tbl-wrap"><table><thead><tr><th>Student</th><th>Class</th><th>Village</th><th>Bus</th><th class="num">Fee per term</th><th>Fee from</th></tr></thead>
+      <tbody>${r.students.slice().sort((a, z) => a.village.localeCompare(z.village) || a.name.localeCompare(z.name)).map((x) => `<tr data-village="${esc(x.village_key)}" data-class="${esc(classOf(x))}" data-source="${esc(sourceOf(x))}" data-text="${esc(`${x.name} ${x.admission_no}`.toLowerCase())}"><td>${esc(x.name)} <span class="hint">${esc(x.admission_no)}</span></td><td>${esc(x.class_sec || '—')}</td><td>${esc(x.village || '—')}</td><td>${x.bus_no ? esc(busName(x.bus_no)) : '—'}</td><td class="num mono">${x.fee_rate == null ? '—' : inr(x.fee_rate)}</td><td><span class="pill ${x.rate_source === 'Not set' ? 'warn' : x.rate_source ? 'ok' : ''}"><i></i>${esc(sourceOf(x))}</span></td></tr>`).join('')}</tbody></table></div></div>`;
+  const filter = () => {
+    const village = $('#vc-village').value;
+    const cls = $('#vc-class').value;
+    const source = $('#vc-source').value;
+    const q = $('#vc-find').value.trim().toLowerCase();
+    const shown = [];
+    $$('tbody tr[data-source]').forEach((tr) => {
+      tr.hidden = (Boolean(village) && tr.dataset.village !== village) || (Boolean(cls) && tr.dataset.class !== cls) || (Boolean(source) && tr.dataset.source !== source) || (Boolean(q) && !tr.dataset.text.includes(q));
+      if (!tr.hidden) shown.push(tr.dataset.source);
+    });
+    const c = (f) => shown.filter((x) => x === f).length;
+    $('#vc-strip').innerHTML = `<div><div class="n">${n(shown.length)}</div><div class="d">Students shown</div></div><div><div class="n">${n(c('Village fee'))}</div><div class="d">On the village fee</div></div><div><div class="n">${n(c('Special fee'))}</div><div class="d">On the special fee (X, XII)</div></div><div><div class="n">${n(c('Not set'))}</div><div class="d">Village fee not set</div></div><div><div class="n">${n(c('No fee'))}</div><div class="d">No fee (KG, hostel, outbus, no bus)</div></div>`;
+    $('#vc-dl').href = `/api/village-fees/check.xlsx?village=${encodeURIComponent(village)}&class=${encodeURIComponent(cls)}&source=${encodeURIComponent(source)}&q=${encodeURIComponent(q)}`;
+  };
+  ['vc-village', 'vc-class', 'vc-source'].forEach((id) => $(`#${id}`).addEventListener('change', filter));
+  $('#vc-find').addEventListener('input', filter);
+  filter();
 }
 
 // Fee status report: the students with class, bus, village, stop and which bus fee terms are pending, for all villages or one (arg: "village!fee!class").
@@ -1180,20 +1244,21 @@ async function viewFeeStatus(arg = '') {
       <div class="fgroup"><label for="fs-class">Class</label><select id="fs-class"><option value="">All classes</option>${classes.map((c) => `<option ${c === classArg ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></div>
       <div class="fgroup"><label for="fs-find">Search</label><input id="fs-find" type="search" placeholder="Name or admission no" autocomplete="off"></div>
       <div class="fgroup"><label>&nbsp;</label><a class="btn" id="fs-dl" href="/api/reports/students.xlsx?list=1" download>Download Excel</a></div></div>
-    <div class="panel report-panel"><div class="tbl-wrap"><table><thead><tr><th>Student</th><th>Class</th><th>Bus</th><th>Village</th><th>Stop</th><th>Bus fee</th><th>Comments</th></tr></thead>
-      <tbody>${r.students.map((x) => `<tr data-village="${esc(x.village_key)}" data-fee="${esc(x.fee)}" data-class="${esc(classOf(x))}" data-text="${esc(`${x.name} ${x.admission_no}`.toLowerCase())}"><td>${esc(x.name)} <span class="hint">${esc(x.admission_no)}</span></td><td>${esc(x.class_sec || '—')}</td><td>${x.bus_no ? esc(busName(x.bus_no)) : '—'}</td><td>${esc(x.village || '—')}</td><td>${esc(x.stop || '—')}</td><td><span class="pill ${feePill[x.fee] || ''}"><i></i>${esc(x.fee)}</span></td><td class="hint">${esc(x.comment)}</td></tr>`).join('') || '<tr><td colspan="7" class="hint">No students.</td></tr>'}</tbody></table></div></div>`;
+    <div class="panel report-panel"><div class="tbl-wrap"><table><thead><tr><th>Student</th><th>Class</th><th>Bus</th><th>Village</th><th>Stop</th><th class="num">Due so far</th><th class="num">Paid</th><th class="num">Pending</th><th>Bus fee</th><th>Comments</th></tr></thead>
+      <tbody>${r.students.map((x) => `<tr data-pending="${x.fee_pending ?? 0}" data-due="${x.fee_due ?? 0}" data-paid="${x.fee_paid ?? 0}" data-village="${esc(x.village_key)}" data-fee="${esc(x.fee)}" data-class="${esc(classOf(x))}" data-text="${esc(`${x.name} ${x.admission_no}`.toLowerCase())}"><td>${esc(x.name)} <span class="hint">${esc(x.admission_no)}</span></td><td>${esc(x.class_sec || '—')}</td><td>${x.bus_no ? esc(busName(x.bus_no)) : '—'}</td><td>${esc(x.village || '—')}</td><td>${esc(x.stop || '—')}</td><td class="num mono">${x.fee_due == null ? '—' : inr(x.fee_due)}</td><td class="num mono">${x.fee_paid == null ? '—' : inr(x.fee_paid)}</td><td class="num mono">${x.fee_pending == null ? '—' : inr(x.fee_pending)}</td><td><span class="pill ${feePill[x.fee] || ''}"><i></i>${esc(x.fee)}</span></td><td class="hint">${esc(x.comment)}</td></tr>`).join('') || '<tr><td colspan="10" class="hint">No students.</td></tr>'}</tbody></table></div></div>`;
   const filter = () => {
     const village = $('#fs-village').value;
     const fee = $('#fs-fee').value;
     const cls = $('#fs-class').value;
     const q = $('#fs-find').value.trim().toLowerCase();
     const shown = [];
+    let owing = 0;
     $$('tbody tr[data-fee]').forEach((tr) => {
       tr.hidden = (Boolean(village) && tr.dataset.village !== village) || (Boolean(fee) && tr.dataset.fee !== fee) || (Boolean(cls) && tr.dataset.class !== cls) || (Boolean(q) && !tr.dataset.text.includes(q));
-      if (!tr.hidden) shown.push(tr.dataset.fee);
+      if (!tr.hidden) { shown.push(tr.dataset.fee); owing += Number(tr.dataset.pending) || 0; }
     });
     const c = (f) => shown.filter((x) => x === f).length;
-    $('#fs-strip').innerHTML = `<div><div class="n">${n(shown.length)}</div><div class="d">Students shown</div></div><div><div class="n">${n(c('Paid'))}</div><div class="d">Fees paid</div></div><div><div class="n">${n(c('Pending'))}</div><div class="d">Fees pending</div></div><div><div class="n">${n(c('No fee'))}</div><div class="d">No fee (KG, hostel, outbus)</div></div><div><div class="n">${n(c('No bus'))}</div><div class="d">Not on a bus yet</div></div>`;
+    $('#fs-strip').innerHTML = `<div><div class="n">${n(shown.length)}</div><div class="d">Students shown</div></div><div><div class="n">${n(c('Paid'))}</div><div class="d">Fees paid</div></div><div><div class="n">${n(c('Pending'))}</div><div class="d">Fees pending</div></div><div><div class="n">${inr(owing)}</div><div class="d">Amount pending</div></div><div><div class="n">${n(c('No fee'))}</div><div class="d">No fee (KG, hostel, outbus)</div></div><div><div class="n">${n(c('No bus'))}</div><div class="d">Not on a bus yet</div></div>`;
     $('#fs-dl').href = `/api/reports/students.xlsx?list=1&village=${encodeURIComponent(village)}&fee=${encodeURIComponent(fee)}&class=${encodeURIComponent(cls)}&q=${encodeURIComponent(q)}`; // the file has what is shown
   };
   ['fs-village', 'fs-fee', 'fs-class'].forEach((id) => $(`#${id}`).addEventListener('change', filter));

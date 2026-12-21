@@ -117,6 +117,11 @@ export const TABS = {
     ['school_id', 'text'], ['academic_year', 'text'], ['admission_no', 'text'], ['name', 'text'], ['class_sec', 'text'], ['class', 'text'], ['village', 'text'], ['village_key', 'text'], ['bus_no', 'text'],
     ['record_status', 'text'], ['saved_by', 'text'], ['saved_at', 'datetime'],
   ],
+  // The bus fee of a village for one term: term_fee for every class, special_fee (blank = none) for classes X and XII. Students are linked to it by their village.
+  'Village fees': [
+    ['school_id', 'text'], ['village_key', 'text'], ['village', 'text'], ['term_fee', 'number'], ['special_fee', 'number'],
+    ['record_status', 'text'], ['entered_by', 'text'], ['entered_at', 'datetime'],
+  ],
   Outpasses: [
     ['school_id', 'text'], ['outpass_id', 'text'], ['pass_no', 'text'], ['out_date', 'date'], ['out_time', 'text'], ['bus_no', 'text'], ['other_vehicle', 'text'],
     ['return_date', 'date'], ['return_time', 'text'], ['reason', 'text'], ['status', 'text'], ['returned_at', 'text'],

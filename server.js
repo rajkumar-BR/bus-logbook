@@ -465,13 +465,24 @@ app.get('/api/changelog', wrap((req) => req.service.getChangeLog({ action: Strin
 app.get('/api/repeats', wrap((req) => req.service.getRepeats()));
 app.get('/api/reports/daily', wrap((req) => req.service.getDailyReport(String(req.query.start_date || ''), String(req.query.end_date || req.query.start_date || ''), String(req.query.bus_no || ''), { status: String(req.query.status || ''), late: String(req.query.late || ''), extra: String(req.query.extra || '') })));
 app.get('/api/reports/students', wrap((req) => req.service.getStudentReport()));
+// The bus fee of each village (admin staff and management): set it, and check which fee each student is linked to
+app.get('/api/village-fees', wrap((req) => req.service.getVillageFees()));
+app.post('/api/village-fees', wrap((req) => req.service.setVillageFee(req.body || {})));
+app.get('/api/village-fees/check', wrap((req) => req.service.getStudentReport()));
+app.get('/api/village-fees/check.xlsx', async (req, res, next) => {
+  try {
+    const report = await req.service.getStudentReport();
+    res.set({ 'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'Content-Disposition': 'attachment; filename="Village fees check.xlsx"' });
+    res.send(await studentReportWorkbook(report, { list: true, check: true, village: String(req.query.village || ''), fee: String(req.query.fee || ''), class: String(req.query.class || ''), q: String(req.query.q || ''), source: String(req.query.source || ''), busName: (b) => `Bus ${b}` }));
+  } catch (err) { next(err); }
+});
 app.get('/api/reports/students.xlsx', async (req, res, next) => {
   try {
     const report = await req.service.getStudentReport();
     const village = String(req.query.village || '');
     const name = village ? (report.villages.find((v) => v.key === village)?.village || 'village') : req.query.list === '1' ? 'fee status' : 'by village';
     res.set({ 'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'Content-Disposition': `attachment; filename="Students report ${name.replace(/[^\w .-]/g, '')}.xlsx"` });
-    res.send(await studentReportWorkbook(report, { village, fee: String(req.query.fee || ''), class: String(req.query.class || ''), q: String(req.query.q || ''), list: req.query.list === '1', busName: (b) => `Bus ${b}` }));
+    res.send(await studentReportWorkbook(report, { village, fee: String(req.query.fee || ''), class: String(req.query.class || ''), q: String(req.query.q || ''), source: String(req.query.source || ''), list: req.query.list === '1', busName: (b) => `Bus ${b}` }));
   } catch (err) { next(err); }
 });
 app.get('/api/reports/admissions', wrap((req) => req.service.getAdmissionReport({ year: String(req.query.year || ''), compare: String(req.query.compare || '') })));

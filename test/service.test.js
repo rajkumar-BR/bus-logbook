@@ -5,7 +5,7 @@ import { createService } from '../src/service.js';
 function memoryStorage(initial = {}) {
   const tables = Object.fromEntries([
     'Buses', 'Routes', 'Route assignments', 'Daily reports', 'Trips', 'Entries', 'Parts changed',
-    'Workshops', 'Lists', 'Settings', 'Bus documents', 'Change log', 'Tyres', 'Tyre fitments', 'Tyre retreads', 'Trip settings', 'Expense items', 'Bill lines', 'Bus stops', 'Bus trips', 'Fuel records', 'Diesel prices', 'Outpasses', 'Fee collections', 'Student fees', 'Student strength', 'Student roll', 'Expense categories', 'Students', 'Bus changes',
+    'Workshops', 'Lists', 'Settings', 'Bus documents', 'Change log', 'Tyres', 'Tyre fitments', 'Tyre retreads', 'Trip settings', 'Expense items', 'Bill lines', 'Bus stops', 'Bus trips', 'Fuel records', 'Diesel prices', 'Outpasses', 'Fee collections', 'Student fees', 'Student strength', 'Student roll', 'Village fees', 'Expense categories', 'Students', 'Bus changes',
   ].map((tab) => [tab, initial[tab] || []]));
   return {
     tables,
@@ -1432,7 +1432,7 @@ test('students: Outbus is a choice of its own (no school bus, no stop), and the 
   assert.deepEqual([moved.assigned, moved.bus_no], [1, 'Outbus']);
   const r = await service.getStudentReport();
   assert.deepEqual(r.villages.map((v) => [v.village, v.total, v.bus, v.outbus, v.pending]), [['Kurur', 3, 1, 2, 0], ['Puthur', 1, 0, 1, 0], ['', 1, 0, 0, 1]]);
-  assert.deepEqual(r.totals, { villages: 2, total: 5, bus: 1, outbus: 3, hostel: 0, kg: 0, pending: 1, late_evening: 0, fee_paid: 0, fee_unpaid: 1 });
+  assert.deepEqual(r.totals, { villages: 2, total: 5, bus: 1, outbus: 3, hostel: 0, kg: 0, pending: 1, late_evening: 0, fee_paid: 0, fee_unpaid: 1, amount_pending: 0, fee_not_set: 1 });
   assert.equal((await service.getStudents('01')).students.length, 1); // a bus's own list has no Outbus students
   // Hostel is another choice that is no bus: no stop, counted on its own, not "not on a bus yet"
   const kid = (await service.getStudents()).students.find((x) => x.admission_no === 'A2');
@@ -1671,4 +1671,39 @@ test('students report: who paid the terms due so far, who is pending which term,
   const one = await service.getStudentReport();
   assert.deepEqual([one.totals.fee_paid, one.totals.fee_unpaid], [3, 1]);
   await assert.rejects(service.saveSettings({ fee_terms_due: 4 }), /whole number from 1 to 3/);
+});
+
+test('village fees: a fee for each village (and a special fee for X and XII), linked to the students, with the amount pending', async () => {
+  const storage = memoryStorage({ Buses: [{ bus_no: '01', active: true, status: 'On route' }] });
+  const service = createService(storage, { today: () => '2026-12-01', user: 'office' });
+  await service.addStudents([
+    { name: 'Anu', admission_no: 'V1', class_sec: 'V - A', village: 'Kurur', bus_no: '01' },
+    { name: 'Babu', admission_no: 'V2', class_sec: 'X - A', village: 'KURUR', bus_no: '01' }, // special fee
+    { name: 'Chitra', admission_no: 'V3', class_sec: 'XII - A', village: 'Puthur', bus_no: '01' }, // Puthur has no special fee: the term fee
+    { name: 'Devi', admission_no: 'V4', class_sec: 'V - B', village: 'Thenur', bus_no: '01' }, // Thenur has no fee set
+    { name: 'Esha', admission_no: 'V5', class_sec: 'LKG - A', village: 'Kurur', bus_no: '01' }, // KG pays nothing
+  ]);
+  const fees = await service.getVillageFees();
+  assert.deepEqual(fees.villages.map((v) => [v.village, v.students, v.special_students, v.term_fee]), [['Kurur', 2, 1, ''], ['Puthur', 1, 1, ''], ['Thenur', 1, 0, '']]);
+  await service.setVillageFee({ village_key: 'kurur', term_fee: 3000, special_fee: 4500 });
+  await service.setVillageFee({ village_key: 'puthur', term_fee: 2000 });
+  await assert.rejects(service.setVillageFee({ village_key: 'thenur', special_fee: 5000 }), /term fee/);
+  await assert.rejects(service.setVillageFee({ village_key: 'nowhere', term_fee: 100 }), /not found/);
+  await assert.rejects(service.setVillageFee({ village_key: 'thenur', term_fee: 'abc' }), /amount in rupees/);
+  const pay = (admission_no, term, amount, kind = 'Bus fee') => ({ admission_no, term, kind, amount, paid_date: '2026-06-01' });
+  await service.loadStudentFees([pay('V1', 'Term 1', 3000), pay('V2', 'Term 1', 4500), pay('V2', 'Term 2', 4500), pay('V3', 'Term 1', 1000), pay('V1', 'Term 2', 400, 'Extra bus fee')]);
+  const r = await service.getStudentReport(); // two terms are due
+  const by = Object.fromEntries(r.students.map((s) => [s.admission_no, s]));
+  assert.deepEqual([by.V1.fee, by.V1.fee_rate, by.V1.fee_due, by.V1.fee_paid, by.V1.fee_pending], ['Pending', 3000, 6000, 3000, 3000]); // the extra bus fee is not part of the village fee
+  assert.deepEqual([by.V2.fee, by.V2.rate_source, by.V2.fee_pending], ['Paid', 'Special fee', 0]);
+  assert.deepEqual([by.V3.fee, by.V3.rate_source, by.V3.fee_due, by.V3.fee_pending], ['Pending', 'Village fee', 4000, 3000]); // a part-payment leaves the rest pending
+  assert.match(by.V3.comment, /₹3,000 pending \(due ₹4,000, paid ₹1,000\)/);
+  assert.deepEqual([by.V4.fee, by.V4.rate_source, by.V4.fee_pending], ['Pending', 'Not set', null]); // no fee set: the old rule (terms paid) is used
+  assert.match(by.V4.comment, /village fee is not set/);
+  assert.equal(by.V5.fee, 'No fee');
+  assert.deepEqual(r.villages.map((v) => [v.village, v.amount_pending, v.fee_not_set]), [['Kurur', 3000, 0], ['Puthur', 3000, 0], ['Thenur', 0, 1]]);
+  assert.deepEqual([r.totals.amount_pending, r.totals.fee_not_set], [6000, 1]);
+  await service.setVillageFee({ village_key: 'kurur', term_fee: '', special_fee: '' }); // clearing a village's fee
+  assert.equal((await service.getVillageFees()).villages[0].term_fee, '');
+  assert.ok(storage.tables['Change log'].some((c) => c.tab === 'Village fees' && /term ₹3000, special ₹4500/.test(c.new_value)));
 });

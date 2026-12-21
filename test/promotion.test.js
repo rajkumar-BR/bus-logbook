@@ -9,7 +9,7 @@ import { planStudentImport, applyStudentImport, studentTemplate } from '../src/s
 function memoryStorage(initial = {}) {
   const tables = Object.fromEntries([
     'Buses', 'Routes', 'Route assignments', 'Daily reports', 'Trips', 'Entries', 'Parts changed',
-    'Workshops', 'Lists', 'Settings', 'Bus documents', 'Change log', 'Tyres', 'Tyre fitments', 'Tyre retreads', 'Trip settings', 'Expense items', 'Bill lines', 'Bus stops', 'Bus trips', 'Fuel records', 'Diesel prices', 'Outpasses', 'Fee collections', 'Student fees', 'Student strength', 'Student roll', 'Expense categories', 'Students', 'Bus changes',
+    'Workshops', 'Lists', 'Settings', 'Bus documents', 'Change log', 'Tyres', 'Tyre fitments', 'Tyre retreads', 'Trip settings', 'Expense items', 'Bill lines', 'Bus stops', 'Bus trips', 'Fuel records', 'Diesel prices', 'Outpasses', 'Fee collections', 'Student fees', 'Student strength', 'Student roll', 'Village fees', 'Expense categories', 'Students', 'Bus changes',
   ].map((tab) => [tab, initial[tab] || []]));
   return {
     tables,
@@ -240,11 +240,11 @@ test('the Students report Excel files: the villages table and the students of on
   assert.deepEqual(filterVillageStudents(report, { village: key, q: 'chit' }).map((x) => x.name), ['Chitra']);
   const read = async (buf) => { const wb = new ExcelJS.Workbook(); await wb.xlsx.load(buf); return wb.worksheets[0]; };
   const one = await read(await studentReportWorkbook(report, { village: key, fee: 'Paid' }));
-  assert.deepEqual([one.rowCount, one.getRow(4).getCell(1).value, one.getRow(4).getCell(7).value], [4, 'Chitra', 'Paid']); // title, blank, heading, one student
+  assert.deepEqual([one.rowCount, one.getRow(4).getCell(1).value, one.getRow(4).getCell(12).value], [5, 'Chitra', 'Paid']); // title, blank, heading, one student, total
   // the Fee status report: the students of all villages, with the fee filter
   assert.equal(filterVillageStudents(report, { fee: 'Pending' }).length, report.students.filter((x) => x.fee === 'Pending').length);
   const everyone = await read(await studentReportWorkbook(report, { list: true, fee: 'Pending' }));
-  assert.equal(everyone.rowCount, 3 + report.students.filter((x) => x.fee === 'Pending').length);
+  assert.equal(everyone.rowCount, 4 + report.students.filter((x) => x.fee === 'Pending').length);
   assert.match(everyone.getRow(1).getCell(1).value, /^All villages/);
   const all = await read(await studentReportWorkbook(report, { fee: 'Pending' }));
   assert.equal(all.getRow(all.rowCount).getCell(1).value, 'Total');
