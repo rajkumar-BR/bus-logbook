@@ -5,7 +5,8 @@ import { randomUUID } from 'node:crypto';
 import ExcelJS from 'exceljs';
 import { UserError } from './ai.js';
 
-export const ROLES = ['Driver', 'Cleaner'];
+export const ROLES = ['Driver', 'Cleaner', 'Casual leave driver']; // a casual leave driver covers a bus when its driver is away: always a substitute, for the days given
+const roleOrder = (r) => ROLES.indexOf(r);
 export const STATUSES = ['Present', 'Half day', 'Absent'];
 const DAY = 86400000;
 const isDate = (v) => /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(`${v}T00:00:00Z`));
@@ -59,7 +60,7 @@ export function createStaff(storage, { user = '', now = () => new Date(), today 
         allocations: mine.map((a) => ({ allocation_id: a.allocation_id, bus_no: a.bus_no, from_date: a.from_date, to_date: a.to_date || '', kind: a.kind })),
         entered_by: s.entered_by || '', entered_at: s.entered_at || '',
       };
-    }).sort((a, z) => (a.status === 'Left') - (z.status === 'Left') || a.role.localeCompare(z.role) || a.name.localeCompare(z.name));
+    }).sort((a, z) => (a.status === 'Left') - (z.status === 'Left') || roleOrder(a.role) - roleOrder(z.role) || a.name.localeCompare(z.name));
     return { staff, buses: buses.filter((b) => b.bus_no && b.active !== false).map((b) => b.bus_no).sort(), today: t };
   }
 
@@ -68,7 +69,7 @@ export function createStaff(storage, { user = '', now = () => new Date(), today 
     const name = String(input.name ?? '').trim().replace(/\s+/g, ' ').slice(0, 80);
     if (name.length < 2) throw new UserError('Enter the name.');
     const role = String(input.role ?? '').trim();
-    if (!ROLES.includes(role)) throw new UserError('Choose Driver or Cleaner.');
+    if (!ROLES.includes(role)) throw new UserError('Choose Driver, Cleaner or Casual leave driver.');
     const f = {
       name, role, phone: String(input.phone ?? '').trim().slice(0, 30), licence_no: String(input.licence_no ?? '').trim().slice(0, 40), licence_valid_until: day(input.licence_valid_until, 'The licence date'),
       salary: num(input.salary, 'The salary'), beta: num(input.beta, 'The beta'), joined_date: day(input.joined_date, 'The joining date'), left_date: day(input.left_date, 'The leaving date'),
@@ -117,7 +118,8 @@ export function createStaff(storage, { user = '', now = () => new Date(), today 
   async function allocate(input = {}) {
     const staff_id = String(input.staff_id ?? '').trim();
     const bus_no = String(input.bus_no ?? '').trim();
-    const kind = input.kind === 'Substitute' ? 'Substitute' : 'Regular';
+    const staffRole = (await storage.read('Staff')).find((s) => s.staff_id === String(input.staff_id ?? '').trim() && s.record_status !== 'Removed')?.role;
+    const kind = input.kind === 'Substitute' || staffRole === 'Casual leave driver' ? 'Substitute' : 'Regular'; // a casual leave driver is only ever a substitute
     const from_date = day(input.from_date, 'The from date') || today();
     const to_date = day(input.to_date, 'The to date');
     if (kind === 'Substitute' && !to_date) throw new UserError('A substitute needs the last day too.');
@@ -206,7 +208,7 @@ export function createStaff(storage, { user = '', now = () => new Date(), today 
       const dayCount = days.reduce((n, d) => n + (cells[d]?.status === 'Present' ? 1 : cells[d]?.status === 'Half day' ? 0.5 : 0), 0);
       const paid = live(payments).filter((p) => p.staff_id === s.staff_id && String(p.week_start).slice(0, 10) === start).reduce((n, p) => n + (Number(p.amount) || 0), 0);
       return { staff_id: s.staff_id, name: s.name, role: s.role, buses, cells, paid, days_present: dayCount, joined_date: s.joined_date || '', left_date: s.left_date || '', beta: s.beta === '' || s.beta == null ? '' : Number(s.beta) };
-    }).sort((a, z) => a.role.localeCompare(z.role) || a.name.localeCompare(z.name));
+    }).sort((a, z) => roleOrder(a.role) - roleOrder(z.role) || a.name.localeCompare(z.name));
     return { week_start: start, week_end: end, days, today: today(), rows };
   }
 

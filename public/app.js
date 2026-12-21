@@ -1209,7 +1209,7 @@ async function viewDrivers(arg = '') {
   const loginName = (id) => { const u = logins.find((x) => String(x.user_id) === String(id)); return u ? u.name || u.email || u.phone : ''; };
   main.innerHTML = `${tabs}<div class="topbar"><div><h1>Drivers and cleaners</h1><p class="sub">Who drives or cleans which bus, their salary and beta, joining and leaving dates, and substitutes for a bus</p></div><button class="btn" type="button" id="dr-add">+ Add a driver or cleaner</button></div>
     <div class="panel tt-head"><div class="fgroup"><label for="dr-find">Search</label><input id="dr-find" type="search" placeholder="Name" autocomplete="off"></div>
-      <div class="fgroup"><label for="dr-role">Role</label><select id="dr-role"><option value="">All</option><option>Driver</option><option>Cleaner</option></select></div>
+      <div class="fgroup"><label for="dr-role">Role</label><select id="dr-role"><option value="">All</option><option>Driver</option><option>Cleaner</option><option>Casual leave driver</option></select></div>
       <div class="fgroup"><label for="dr-status">Status</label><select id="dr-status"><option value="Working">Working</option><option value="Left">Left</option><option value="">All</option></select></div>
       <div class="fgroup"><label for="dr-bus">Bus</label><select id="dr-bus"><option value="">All buses</option>${d.buses.map((b) => `<option value="${esc(b)}">${esc(busName(b))}</option>`).join('')}</select></div>
       <div class="fgroup"><label>&nbsp;</label><a class="btn ghost" href="/api/staff.xlsx" download>Download Excel</a></div></div>
@@ -1237,7 +1237,7 @@ async function viewDrivers(arg = '') {
     dlg.innerHTML = `<form id="dp-form" novalidate><h2>${s ? 'Edit' : 'Add'} a driver or cleaner</h2><div class="error" id="dp-error" hidden></div>
       <div class="dlg-grid">
         <div class="field full"><label for="dp-name">Name<span class="req">*</span></label><input id="dp-name" maxlength="80" value="${v('name')}" autocomplete="off"></div>
-        <div class="field"><label for="dp-role">Role<span class="req">*</span></label><select id="dp-role"><option ${s?.role === 'Driver' || !s ? 'selected' : ''}>Driver</option><option ${s?.role === 'Cleaner' ? 'selected' : ''}>Cleaner</option></select></div>
+        <div class="field"><label for="dp-role">Role<span class="req">*</span></label><select id="dp-role"><option ${s?.role === 'Driver' || !s ? 'selected' : ''}>Driver</option><option ${s?.role === 'Cleaner' ? 'selected' : ''}>Cleaner</option><option ${s?.role === 'Casual leave driver' ? 'selected' : ''}>Casual leave driver</option></select></div>
         <div class="field"><label for="dp-phone">Phone</label><input id="dp-phone" value="${v('phone')}" inputmode="tel"></div>
         <div class="field"><label for="dp-salary">Salary (₹ a month)</label><input id="dp-salary" type="number" min="0" step="1" value="${v('salary')}"></div>
         <div class="field"><label for="dp-beta">Beta (₹ a day)</label><input id="dp-beta" type="number" min="0" step="1" value="${v('beta')}"></div>
@@ -1278,10 +1278,10 @@ async function viewDrivers(arg = '') {
       <div class="tbl-wrap"><table><thead><tr><th>Bus</th><th>Kind</th><th>From</th><th>To</th><th></th></tr></thead><tbody>${s.allocations.map((a) => `<tr><td>${esc(busName(a.bus_no))}</td><td>${esc(a.kind)}</td><td>${fullDate(a.from_date)}</td><td>${a.to_date ? fullDate(a.to_date) : '<span class="hint">open</span>'}</td><td><button type="button" class="icon-btn danger" data-rm="${esc(a.allocation_id)}" aria-label="Remove this line" title="Remove">${ICON_TRASH}</button></td></tr>`).join('') || '<tr><td colspan="5" class="hint">No bus yet.</td></tr>'}</tbody></table></div>
       <form id="db-form" novalidate><h3 style="margin:14px 0 6px">Put on a bus</h3><div class="dlg-grid">
         <div class="field"><label for="db-bus">Bus</label><select id="db-bus">${d.buses.map((b) => `<option value="${esc(b)}">${esc(busName(b))}</option>`).join('')}</select></div>
-        <div class="field"><label for="db-kind">Kind</label><select id="db-kind"><option value="Regular">Regular (the bus's own ${s.role.toLowerCase()})</option><option value="Substitute">Substitute (for some days)</option></select></div>
+        <div class="field"><label for="db-kind">Kind</label><select id="db-kind">${s.role === 'Casual leave driver' ? '' : `<option value="Regular">Regular (the bus's own ${s.role.toLowerCase()})</option>`}<option value="Substitute">Substitute (for some days)</option></select></div>
         <div class="field"><label for="db-from">From</label><input id="db-from" type="date" value="${today}"></div>
         <div class="field"><label for="db-to">To <span class="hint" id="db-to-hint">(substitutes only)</span></label><input id="db-to" type="date"></div></div>
-        <p class="hint">A regular ${esc(s.role.toLowerCase())} replaces the bus's earlier regular one from that day, and the bus's name for it follows. A substitute covers the days from and to.</p>
+        <p class="hint">${s.role === 'Casual leave driver' ? 'A casual leave driver covers a bus for the days from and to, whenever its driver is away.' : `A regular ${esc(s.role.toLowerCase())} ${s.role === 'Driver' ? "replaces the bus's earlier regular driver from that day, and the bus's driver name follows" : 'is added to the bus (a bus can have more than one cleaner)'}. A substitute covers the days from and to.`}</p>
         <div class="btns"><button class="btn ghost" type="button" id="db-close">Close</button><button class="btn" type="submit">Add</button></div></form>`;
     document.body.append(dlg);
     dlg.addEventListener('close', () => dlg.remove());

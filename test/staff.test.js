@@ -32,7 +32,7 @@ test('weeks run Monday to Sunday', () => {
 test('a driver is added, put on a bus, and the bus shows the name; a new regular driver replaces the old one from that day; a substitute covers some days', async () => {
   const { storage, staff } = setup();
   await assert.rejects(staff.saveStaff({ name: 'A', role: 'Driver' }), /name/);
-  await assert.rejects(staff.saveStaff({ name: 'Ravi', role: 'Pilot' }), /Driver or Cleaner/);
+  await assert.rejects(staff.saveStaff({ name: 'Ravi', role: 'Pilot' }), /Driver, Cleaner or Casual/);
   await assert.rejects(staff.saveStaff({ name: 'Ravi', role: 'Driver', joined_date: '2026-05-02', left_date: '2026-05-01' }), /before the joining/);
   const ravi = await staff.saveStaff({ name: 'Ravi', role: 'Driver', salary: 15000, beta: 300, joined_date: '2026-06-01', phone: '9000000001' });
   const mani = await staff.saveStaff({ name: 'Mani', role: 'Driver', beta: 350, joined_date: '2026-12-10' });
@@ -81,8 +81,8 @@ test('attendance by hand and from START, and the weekly beta: days present x bet
   assert.equal((await staff.markFromStart({ user_id: '42', bus_no: '01', date: '2026-12-16' })).kept, true);
   assert.equal((await staff.markFromStart({ user_id: '42', bus_no: '01', date: '2026-12-15' })).status, 'Absent');
   const week = await staff.getAttendance('2026-12-16');
-  assert.deepEqual([week.week_start, week.week_end, week.rows.map((r) => r.name)], ['2026-12-14', '2026-12-20', ['Kala', 'Nobody beta', 'Ravi']]);
-  assert.deepEqual([week.rows[2].cells['2026-12-16'].source, week.rows[2].cells['2026-12-14'].source], ['App start', 'Manual']);
+  assert.deepEqual([week.week_start, week.week_end, week.rows.map((r) => r.name)], ['2026-12-14', '2026-12-20', ['Ravi', 'Kala', 'Nobody beta']]); // drivers first
+  assert.deepEqual([week.rows[0].cells['2026-12-16'].source, week.rows[0].cells['2026-12-14'].source], ['App start', 'Manual']);
   const beta = await staff.getBeta('2026-12-14');
   const row = (n) => beta.rows.find((r) => r.name === n);
   assert.deepEqual([row('Ravi').days_present, row('Ravi').amount, row('Ravi').buses], [2, 600, ['01']]); // Monday and Wednesday
@@ -111,4 +111,18 @@ test('several cleaners can be on one bus; recorded weekly payments are kept once
   assert.deepEqual(await staff.loadPayments(list), { added: 2, skipped: 2 });
   const beta = await staff.getBeta('2026-12-14');
   assert.deepEqual([beta.rows.map((r) => r.paid), beta.total.paid], [[500, 700], 1200]);
+});
+
+test('a casual leave driver is a role of its own and is only ever a substitute, for the days given', async () => {
+  const { storage, staff } = setup();
+  const casual = await staff.saveStaff({ name: 'Selvam', role: 'Casual leave driver', beta: 150 });
+  await staff.allocate({ staff_id: casual.staff_id, bus_no: '01', from_date: '2026-12-16', to_date: '2026-12-17' }); // asked for Regular: made a substitute
+  const person = (await staff.getStaff()).staff[0];
+  assert.deepEqual([person.role, person.allocations[0].kind, person.buses_now], ['Casual leave driver', 'Substitute', [{ bus_no: '01', kind: 'Substitute' }]]);
+  await assert.rejects(staff.allocate({ staff_id: casual.staff_id, bus_no: '02', from_date: '2026-12-18' }), /last day/); // the days are needed
+  assert.equal(storage.tables.Buses[0].driver_name, 'Old driver'); // the bus's own driver name is not changed
+  const driver = await staff.saveStaff({ name: 'Ravi', role: 'Driver' });
+  const order = (await staff.getAttendance('2026-12-14')).rows.map((r) => r.role);
+  assert.deepEqual(order, ['Driver', 'Casual leave driver']); // drivers first, then casual leave drivers, then cleaners
+  void driver;
 });
