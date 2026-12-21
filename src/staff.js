@@ -30,12 +30,18 @@ export function createStaff(storage, { user = '', now = () => new Date(), today 
   function syncBusNames(tx) {
     const t = today();
     const people = new Map(live(tx.read('Staff')).map((s) => [s.staff_id, s]));
+    const names = new Map(); // bus|field -> the names (a bus can have more than one cleaner)
     for (const a of live(tx.read('Staff allocations'))) {
       const s = people.get(a.staff_id);
       if (a.kind !== 'Regular' || !s || !activeOn(a, t) || (s.left_date && s.left_date <= t)) continue;
-      const field = s.role === 'Driver' ? 'driver_name' : 'cleaner_name';
-      const bus = tx.read('Buses').find((b) => b.bus_no === a.bus_no);
-      if (bus && bus[field] !== s.name) tx.update('Buses', (b) => b.bus_no === a.bus_no, { [field]: s.name });
+      const k = `${a.bus_no}|${s.role === 'Driver' ? 'driver_name' : 'cleaner_name'}`;
+      names.set(k, [...(names.get(k) || []), s.name]);
+    }
+    for (const [k, list] of names) {
+      const [bus_no, field] = k.split('|');
+      const value = list.join(', ');
+      const bus = tx.read('Buses').find((b) => b.bus_no === bus_no);
+      if (bus && bus[field] !== value) tx.update('Buses', (b) => b.bus_no === bus_no, { [field]: value });
     }
   }
 
@@ -125,8 +131,8 @@ export function createStaff(storage, { user = '', now = () => new Date(), today 
       const all = live(tx.read('Staff allocations'));
       const people = new Map(live(tx.read('Staff')).map((s) => [s.staff_id, s]));
       if (kind === 'Regular') {
-        // the same person, and anyone of the same role regular on this bus, stop the day before
-        const clash = all.filter((a) => a.kind === 'Regular' && (!a.to_date || a.to_date >= from_date) && (a.staff_id === staff_id || (a.bus_no === bus_no && people.get(a.staff_id)?.role === person.role)));
+        // the same person, and (for a driver: a bus has one) the bus's earlier regular driver, stop the day before; a bus can have several cleaners at once
+        const clash = all.filter((a) => a.kind === 'Regular' && (!a.to_date || a.to_date >= from_date) && (a.staff_id === staff_id || (person.role === 'Driver' && a.bus_no === bus_no && people.get(a.staff_id)?.role === 'Driver')));
         for (const a of clash) {
           if (a.from_date >= from_date) throw new UserError(`${people.get(a.staff_id)?.name || 'Someone'} is already on Bus ${a.bus_no} from ${a.from_date}. Remove that line first, or choose a later date.`);
           tx.update('Staff allocations', (r) => r.allocation_id === a.allocation_id, { to_date: addDays(from_date, -1) });
@@ -191,14 +197,15 @@ export function createStaff(storage, { user = '', now = () => new Date(), today 
   async function getAttendance(week = '') {
     const start = mondayOf(isDate(week) ? week : today());
     const end = addDays(start, 6);
-    const [people, marks, allocations] = await Promise.all([storage.read('Staff'), storage.read('Staff attendance'), storage.read('Staff allocations')]);
+    const [people, marks, allocations, payments] = await Promise.all([storage.read('Staff'), storage.read('Staff attendance'), storage.read('Staff allocations'), storage.read('Staff payments')]);
     const days = Array.from({ length: 7 }, (_, i) => addDays(start, i));
     const rows = live(people).filter((s) => s.staff_id && (!s.joined_date || s.joined_date <= end) && (!s.left_date || s.left_date >= start)).map((s) => {
       const mine = live(marks).filter((m) => m.staff_id === s.staff_id);
       const cells = Object.fromEntries(days.map((d) => { const m = mine.find((x) => String(x.att_date).slice(0, 10) === d); return [d, m ? { status: m.status, source: m.source || 'Manual' } : null]; }));
       const buses = [...new Set(live(allocations).filter((a) => a.staff_id === s.staff_id && a.from_date <= end && (!a.to_date || a.to_date >= start)).map((a) => a.bus_no))].sort();
       const dayCount = days.reduce((n, d) => n + (cells[d]?.status === 'Present' ? 1 : cells[d]?.status === 'Half day' ? 0.5 : 0), 0);
-      return { staff_id: s.staff_id, name: s.name, role: s.role, buses, cells, days_present: dayCount, joined_date: s.joined_date || '', left_date: s.left_date || '', beta: s.beta === '' || s.beta == null ? '' : Number(s.beta) };
+      const paid = live(payments).filter((p) => p.staff_id === s.staff_id && String(p.week_start).slice(0, 10) === start).reduce((n, p) => n + (Number(p.amount) || 0), 0);
+      return { staff_id: s.staff_id, name: s.name, role: s.role, buses, cells, paid, days_present: dayCount, joined_date: s.joined_date || '', left_date: s.left_date || '', beta: s.beta === '' || s.beta == null ? '' : Number(s.beta) };
     }).sort((a, z) => a.role.localeCompare(z.role) || a.name.localeCompare(z.name));
     return { week_start: start, week_end: end, days, today: today(), rows };
   }
@@ -206,12 +213,30 @@ export function createStaff(storage, { user = '', now = () => new Date(), today 
   // The beta to pay for a week: days present x the beta per day, for every driver and cleaner.
   async function getBeta(week = '') {
     const a = await getAttendance(week);
-    const rows = a.rows.map((r) => ({ staff_id: r.staff_id, name: r.name, role: r.role, buses: r.buses, days_present: r.days_present, beta: r.beta, amount: r.beta === '' ? '' : Math.round(r.days_present * r.beta * 100) / 100, marks: a.days.map((d) => r.cells[d]?.status || '') }));
-    const total = { days_present: rows.reduce((n, r) => n + r.days_present, 0), amount: Math.round(rows.reduce((n, r) => n + (Number(r.amount) || 0), 0) * 100) / 100, no_beta: rows.filter((r) => r.beta === '' && r.days_present > 0).length };
+    const rows = a.rows.map((r) => ({ staff_id: r.staff_id, name: r.name, role: r.role, buses: r.buses, days_present: r.days_present, beta: r.beta, paid: r.paid, amount: r.beta === '' ? '' : Math.round(r.days_present * r.beta * 100) / 100, marks: a.days.map((d) => r.cells[d]?.status || '') }));
+    const total = { days_present: rows.reduce((n, r) => n + r.days_present, 0), amount: Math.round(rows.reduce((n, r) => n + (Number(r.amount) || 0), 0) * 100) / 100, no_beta: rows.filter((r) => r.beta === '' && r.days_present > 0).length, paid: Math.round(rows.reduce((n, r) => n + r.paid, 0) * 100) / 100 };
     return { week_start: a.week_start, week_end: a.week_end, days: a.days, rows, total };
   }
 
-  return { getStaff, saveStaff, removeStaff, allocate, removeAllocation, setAttendance, markFromStart, getAttendance, getBeta };
+  // The beta already paid for weeks: [{ staff_id, week_start, amount, source }]. A week already recorded for a person is skipped.
+  async function loadPayments(list = [], source = 'payment sheet') {
+    const t = stamp();
+    return storage.transact((tx) => {
+      const have = new Set(live(tx.read('Staff payments')).map((p) => `${p.staff_id}|${p.kind}|${String(p.week_start).slice(0, 10)}`));
+      const add = [];
+      let skipped = 0;
+      for (const p of list) {
+        const k = `${p.staff_id}|Beta|${p.week_start}`;
+        if (!p.staff_id || !isDate(p.week_start) || !(Number(p.amount) > 0) || have.has(k)) { skipped++; continue; }
+        have.add(k);
+        add.push({ payment_id: `SP-${randomUUID().slice(0, 8)}`, staff_id: p.staff_id, kind: 'Beta', week_start: p.week_start, week_end: addDays(p.week_start, 6), amount: Number(p.amount), source: p.source || source, record_status: 'Active', entered_by: user, entered_at: t });
+      }
+      if (add.length) { tx.append('Staff payments', add); tx.append('Change log', [{ timestamp: t, user, action: 'Added', tab: 'Staff payments', record_id: source, field: '', old_value: '', new_value: `${add.length} weekly beta payments` }]); }
+      return { added: add.length, skipped };
+    });
+  }
+
+  return { loadPayments, getStaff, saveStaff, removeStaff, allocate, removeAllocation, setAttendance, markFromStart, getAttendance, getBeta };
 }
 
 const mark = { Present: 'P', 'Half day': 'H', Absent: 'A', '': '' };
@@ -221,9 +246,9 @@ export async function betaWorkbook(report) {
   ws.addRow([`Beta to pay · ${report.week_start} to ${report.week_end}`]).font = { bold: true, size: 13 };
   ws.addRow([]);
   const dayNames = report.days.map((d) => `${['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'][report.days.indexOf(d)]} ${d.slice(8)}`);
-  ws.addRow(['Role', 'Name', 'Bus', ...dayNames, 'Days present', 'Beta per day', 'Amount to pay']).font = { bold: true };
-  for (const r of report.rows) ws.addRow([r.role, r.name, r.buses.join(', '), ...r.marks.map((m) => mark[m] ?? ''), r.days_present, r.beta, r.amount]);
-  ws.addRow(['Total', '', '', ...report.days.map(() => ''), report.total.days_present, '', report.total.amount]).font = { bold: true };
+  ws.addRow(['Role', 'Name', 'Bus', ...dayNames, 'Days present', 'Beta per day', 'Amount to pay', 'Paid (recorded)']).font = { bold: true };
+  for (const r of report.rows) ws.addRow([r.role, r.name, r.buses.join(', '), ...r.marks.map((m) => mark[m] ?? ''), r.days_present, r.beta, r.amount, r.paid || '']);
+  ws.addRow(['Total', '', '', ...report.days.map(() => ''), report.total.days_present, '', report.total.amount, report.total.paid || '']).font = { bold: true };
   ws.addRow([]);
   ws.addRow(['P = present, H = half day (counts 0.5), A = absent. Amount = days present x beta per day.']);
   ws.columns.forEach((c, i) => { c.width = i === 1 ? 26 : i < 3 ? 12 : 11; });

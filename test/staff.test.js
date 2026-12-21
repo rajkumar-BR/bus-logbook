@@ -6,7 +6,7 @@ import ExcelJS from 'exceljs';
 import { createStaff, mondayOf, betaWorkbook, staffWorkbook } from '../src/staff.js';
 
 function memoryStorage(initial = {}) {
-  const tables = Object.fromEntries(['Buses', 'Staff', 'Staff allocations', 'Staff attendance', 'Change log'].map((tab) => [tab, initial[tab] || []]));
+  const tables = Object.fromEntries(['Buses', 'Staff', 'Staff allocations', 'Staff attendance', 'Staff payments', 'Change log'].map((tab) => [tab, initial[tab] || []]));
   return {
     tables,
     async read(tab) { return tables[tab].map((row) => ({ ...row })); },
@@ -97,4 +97,18 @@ test('attendance by hand and from START, and the weekly beta: days present x bet
   const last = ws.getRow(ws.rowCount - 2); // the total line is above the blank line and the note
   assert.equal(last.getCell(1).value, 'Total');
   assert.equal((await read(await staffWorkbook(await staff.getStaff()))).getWorksheet('Drivers and cleaners').rowCount, 4);
+});
+
+test('several cleaners can be on one bus; recorded weekly payments are kept once and shown with the week', async () => {
+  const { storage, staff } = setup();
+  const a = await staff.saveStaff({ name: 'Nalla', role: 'Cleaner' });
+  const b = await staff.saveStaff({ name: 'Shanthi', role: 'Cleaner' });
+  await staff.allocate({ staff_id: a.staff_id, bus_no: '02', from_date: '2026-06-01' });
+  await staff.allocate({ staff_id: b.staff_id, bus_no: '02', from_date: '2026-06-01' });
+  assert.deepEqual((await staff.getStaff()).staff.map((s) => s.buses_now.length), [1, 1]); // neither replaced the other
+  assert.equal(storage.tables.Buses[1].cleaner_name, 'Nalla, Shanthi');
+  const list = [{ staff_id: a.staff_id, week_start: '2026-12-14', amount: 500 }, { staff_id: b.staff_id, week_start: '2026-12-14', amount: 700 }, { staff_id: a.staff_id, week_start: '2026-12-14', amount: 500 }, { staff_id: a.staff_id, week_start: '2026-12-07', amount: 0 }];
+  assert.deepEqual(await staff.loadPayments(list), { added: 2, skipped: 2 });
+  const beta = await staff.getBeta('2026-12-14');
+  assert.deepEqual([beta.rows.map((r) => r.paid), beta.total.paid], [[500, 700], 1200]);
 });
