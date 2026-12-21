@@ -24,6 +24,7 @@ const STAFF_GET = [
   new RegExp(`^/api/buses/${BUS}/(timetable|fuel|fees|gps-day)$`),
   /^\/api\/import\/(template|fees\/template|fuel\/statement-template|fuel\/km-template|students\/template)$/, // the import templates
   /^\/api\/staff(\.xlsx|\/attendance|\/beta|\/beta\.xlsx)?$/, // drivers and cleaners: the list, attendance and the weekly beta
+  /^\/api\/saved-filters$/, // the filters a person saved on a report
   /^\/api\/village-fees(\/check(\.xlsx)?)?$/, // the bus fee of each village, and the fee each student is linked to
 ];
 const STAFF_POST = [
@@ -32,6 +33,7 @@ const STAFF_POST = [
   /^\/api\/outpasses\/[^/]+\/return$/,
   /^\/api\/bus-changes(\/[^/]+\/fee-noted)?$/, // record a bus change, or mark its extra-fee reminder as seen
   /^\/api\/village-fees$/, // set the bus fee of a village
+  /^\/api\/saved-filters(\/remove)?$/,
   /^\/api\/staff(\/remove|\/allocations|\/allocations\/remove|\/attendance)?$/, // add or change a driver or cleaner, their buses and their attendance
 ];
 // staff may add and change timetable stops and trip km (deleting stays with management)

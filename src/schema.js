@@ -137,6 +137,11 @@ export const TABS = {
     ['school_id', 'text'], ['payment_id', 'text'], ['staff_id', 'text'], ['kind', 'text'], ['week_start', 'date'], ['week_end', 'date'], ['amount', 'number'], ['source', 'text'],
     ['record_status', 'text'], ['entered_by', 'text'], ['entered_at', 'datetime'],
   ],
+  // Filters a user saved on a report (Students reports), by name; filters is a JSON list.
+  'Saved filters': [
+    ['school_id', 'text'], ['filter_id', 'text'], ['report', 'text'], ['name', 'text'], ['filters', 'text'], ['owner', 'text'],
+    ['record_status', 'text'], ['created_at', 'datetime'],
+  ],
   'Staff attendance': [
     ['school_id', 'text'], ['staff_id', 'text'], ['att_date', 'date'], ['status', 'text'], ['source', 'text'], ['bus_no', 'text'],
     ['record_status', 'text'], ['marked_by', 'text'], ['marked_at', 'datetime'],

@@ -558,3 +558,12 @@ body.nav-open .burger .b-close{display:block}
 .sr-row:hover td{background:var(--accent-soft)}
 
 .mv-last{background:rgba(127,127,127,.13)}
+
+.cf-panel{padding:12px 16px}
+.cf-panel:empty{display:none}
+.cf{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end}
+.cf-item{display:flex;flex-direction:column;gap:4px;border:1px solid var(--line);border-radius:8px;padding:6px 10px;background:var(--surface)}
+.cf-item label{font-size:12px;color:var(--muted,#6b7280)}
+.cf-item .cf-val,.cf-item input{min-width:120px}
+.cf-range{display:flex;gap:6px}.cf-range input{width:90px;min-width:0}
+.cf-btns{display:flex;gap:8px;flex-wrap:wrap}

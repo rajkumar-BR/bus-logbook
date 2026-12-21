@@ -2371,7 +2371,7 @@ export function createService(storage, { readBill = null, today = localToday, us
   // Fees: a student on a bus (not KG) is "paid" when every term due so far (a setting) has a bus fee payment, else "pending"; the list of students
   // carries who is pending which term.
   async function getStudentReport() {
-    const [studentRows, settingRows, feeRows, rateRows] = await (storage.readMany ? storage.readMany(['Students', 'Settings', 'Student fees', 'Village fees']) : Promise.all([storage.read('Students'), storage.read('Settings'), storage.read('Student fees'), storage.read('Village fees')]));
+    const [studentRows, settingRows, feeRows, rateRows, stopRows, tripRows] = await (storage.readMany ? storage.readMany(['Students', 'Settings', 'Student fees', 'Village fees', 'Bus stops', 'Bus trips']) : Promise.all([storage.read('Students'), storage.read('Settings'), storage.read('Student fees'), storage.read('Village fees'), storage.read('Bus stops'), storage.read('Bus trips')]));
     const rows = liveStudents(studentRows);
     const set = settingsOf(settingRows);
     const rates = villageRates(rateRows);
@@ -2413,6 +2413,19 @@ export function createService(storage, { readBill = null, today = localToday, us
       return { fee: 'Pending', comment: `${pending.join(', ')} pending${paidText ? ` · paid: ${paidText}` : ' · nothing paid yet'} · the village fee is not set`, ...unset };
     };
     const key = (v) => text(v, 60).toLowerCase().replace(/[^a-z0-9]/g, '');
+    // when the bus picks up at each stop in the morning (the earliest time of the stop in an ordinary trip, not the late evening trip)
+    const pickup = new Map();
+    const lateOf = new Map();
+    for (const r of stopRows) {
+      if (!r.stop_id || r.record_status === 'Removed' || !r.stop || !r.pickup_time) continue;
+      if (!lateOf.has(r.bus_no)) lateOf.set(r.bus_no, lateTripNumbers(tripRows, r.bus_no));
+      if (lateOf.get(r.bus_no).has(tripOf(r))) continue;
+      const k2 = `${r.bus_no}|${key(r.stop)}`;
+      if (!pickup.has(k2) || r.pickup_time < pickup.get(k2)) pickup.set(k2, r.pickup_time);
+    }
+    const boarding = new Map(); // village key -> Map('bus|time' -> { bus_no, time })
+    const addBoarding = (k, bus_no, time) => { if (!time) return; const m = boarding.get(k) || boarding.set(k, new Map()).get(k); if (!m.has(bus_no) || time < m.get(bus_no).time) m.set(bus_no, { bus_no, time }); }; // one time for each bus: its earliest
+    for (const s of rows) if (s.bus_no && s.bus_no !== OUTBUS && s.bus_no !== HOSTEL && s.stop) addBoarding(key(s.village), s.bus_no, pickup.get(`${s.bus_no}|${key(s.stop)}`)); // the stop the students of the village use
     const groups = new Map();
     const list = [];
     for (const s of rows) {
@@ -2431,8 +2444,13 @@ export function createService(storage, { readBill = null, today = localToday, us
       groups.set(k, g);
       list.push({ village_key: k, name: s.name, admission_no: s.admission_no, class_sec: s.class_sec || '', bus_no: s.bus_no || '', village: titleCase(s.village || ''), stop: s.stop || '', ...fee });
     }
+    for (const [k2, time] of pickup) { // and the stops named after the village (Chettikulam Bus Stand for Chettikulam), whoever the students' own stop is
+      const [bus_no, stopKey] = k2.split('|');
+      for (const k of groups.keys()) if (k.length >= 4 && stopKey.startsWith(k)) addBoarding(k, bus_no, time);
+    }
     const villages = [...groups].map(([k, g]) => ({
       key: k,
+      boarding: [...(boarding.get(k)?.values() || [])].sort((a, z) => a.time.localeCompare(z.time) || a.bus_no.localeCompare(z.bus_no)),
       village: [...g.names].sort((a, z) => z[1] - a[1] || a[0].localeCompare(z[0]))[0]?.[0] || '',
       total: g.total, bus: g.bus, outbus: g.outbus, hostel: g.hostel, kg: g.kg, pending: g.pending, late_evening: g.late, fee_paid: g.paid, fee_unpaid: g.unpaid, amount_pending: Math.round(g.owing * 100) / 100, fee_not_set: g.unset,
     })).sort((a, z) => (a.village === '') - (z.village === '') || z.total - a.total || a.village.localeCompare(z.village));

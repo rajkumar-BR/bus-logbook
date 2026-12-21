@@ -230,11 +230,14 @@ test('the academic year follows the date (June to May); "now" is that year and t
 
 test('the Students report Excel files: the villages table and the students of one village with the filters chosen', async () => {
   const { studentReportWorkbook, filterVillageStudents } = await import('../src/students-export.js');
+  const { applyFilters, VILLAGE_COLUMNS } = await import('../src/column-filters.js');
   const ExcelJS = (await import('exceljs')).default;
   const { service } = await setup();
   await service.loadStudentFees([{ admission_no: 'A3', term: 'Term 1', amount: 100, paid_date: '2026-06-01' }, { admission_no: 'A3', term: 'Term 2', amount: 100, paid_date: '2026-08-01' }]);
   const report = await service.getStudentReport();
   const key = report.villages[0].key;
+  assert.deepEqual(report.villages[0].boarding, [{ bus_no: '01', time: '07:10' }]); // the morning pick-up time of the stop the students of the village use
+  assert.deepEqual(applyFilters(report.villages, VILLAGE_COLUMNS, [{ key: 'boarding', value: '07:10' }]).length, 1);
   assert.deepEqual(filterVillageStudents(report, { village: key, fee: 'Paid' }).map((x) => x.name), ['Chitra']);
   assert.deepEqual(filterVillageStudents(report, { village: key, class: 'X' }).map((x) => x.name), ['Devi']);
   assert.deepEqual(filterVillageStudents(report, { village: key, q: 'chit' }).map((x) => x.name), ['Chitra']);
@@ -248,5 +251,6 @@ test('the Students report Excel files: the villages table and the students of on
   assert.match(everyone.getRow(1).getCell(1).value, /^All villages/);
   const all = await read(await studentReportWorkbook(report, { fee: 'Pending' }));
   assert.equal(all.getRow(all.rowCount).getCell(1).value, 'Total');
-  assert.equal(all.getRow(all.rowCount).getCell(8).value, report.villages.filter((v) => v.fee_unpaid > 0).reduce((n, v) => n + v.fee_unpaid, 0));
+  assert.deepEqual([all.getRow(3).getCell(2).value, all.getRow(4).getCell(2).value], ['Boarding time', '07:10 (bus 01)']); // the second column of the villages table
+  assert.equal(all.getRow(all.rowCount).getCell(9).value, report.villages.filter((v) => v.fee_unpaid > 0).reduce((n, v) => n + v.fee_unpaid, 0));
 });

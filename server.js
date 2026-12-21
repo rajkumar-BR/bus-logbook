@@ -20,6 +20,8 @@ import { statementTemplate, kmSheetTemplate } from './src/fuel-import.js';
 import { planStudentImport, applyStudentImport, studentTemplate } from './src/student-import.js';
 import { movementWorkbook } from './src/movement.js';
 import { studentReportWorkbook } from './src/students-export.js';
+import { parseFilters } from './src/column-filters.js';
+import { createSavedFilters } from './src/saved-filters.js';
 import { createAccounts } from './src/accounts.js';
 import { contentTypeFor, isSafeLink } from './src/storage/files.js';
 import { createBillReader, UserError } from './src/ai.js';
@@ -259,6 +261,7 @@ app.use(async (req, res, next) => {
     // every request gets a service that can only see its own organisation's data
     req.service = createService(storage.forSchool(req.user.school_id), { readBill, user: req.user.identifier });
     req.attendance = createAttendance(storage.forSchool(req.user.school_id), { user: req.user.identifier }); // who was on a bus on a trip
+    req.savedFilters = createSavedFilters(storage.forSchool(req.user.school_id), { user: req.user.identifier }); // filters saved on a report
     req.staff = createStaff(storage.forSchool(req.user.school_id), { user: req.user.identifier }); // drivers and cleaners: buses, attendance, weekly beta
     req.live = createLive(storage.forSchool(req.user.school_id), { user: req.user.identifier }); // the driver's phone app: trips, stops reached, bus positions
     return next();
@@ -512,9 +515,12 @@ app.get('/api/reports/students.xlsx', async (req, res, next) => {
     const village = String(req.query.village || '');
     const name = village ? (report.villages.find((v) => v.key === village)?.village || 'village') : req.query.list === '1' ? 'fee status' : 'by village';
     res.set({ 'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'Content-Disposition': `attachment; filename="Students report ${name.replace(/[^\w .-]/g, '')}.xlsx"` });
-    res.send(await studentReportWorkbook(report, { village, fee: String(req.query.fee || ''), class: String(req.query.class || ''), q: String(req.query.q || ''), source: String(req.query.source || ''), list: req.query.list === '1', busName: (b) => `Bus ${b}` }));
+    res.send(await studentReportWorkbook(report, { village, fee: String(req.query.fee || ''), class: String(req.query.class || ''), q: String(req.query.q || ''), source: String(req.query.source || ''), filters: parseFilters(req.query.filters), list: req.query.list === '1', busName: (b) => `Bus ${b}` }));
   } catch (err) { next(err); }
 });
+app.get('/api/saved-filters', wrap((req) => req.savedFilters.list(String(req.query.report || ''))));
+app.post('/api/saved-filters', wrap((req) => req.savedFilters.save(req.body || {})));
+app.post('/api/saved-filters/remove', wrap((req) => req.savedFilters.remove(String((req.body || {}).filter_id || ''))));
 app.get('/api/reports/admissions', wrap((req) => req.service.getAdmissionReport({ year: String(req.query.year || ''), compare: String(req.query.compare || '') })));
 app.get('/api/reports/movement', wrap((req) => req.service.getMovementReport({ year: String(req.query.year || ''), compare: String(req.query.compare || ''), group: String(req.query.group || ''), village: String(req.query.village || ''), class: String(req.query.class || '') })));
 app.get('/api/reports/movement.xlsx', async (req, res, next) => {

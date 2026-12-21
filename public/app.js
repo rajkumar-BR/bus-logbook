@@ -1138,20 +1138,28 @@ async function viewStudentReport() {
       ${t.late_evening ? `<div><div class="n">${n(t.late_evening)}</div><div class="d">On the late evening trip</div></div>` : ''}
       <div><div class="n">${n(t.pending)}</div><div class="d">Not placed yet</div></div>
     </div>
+    <div class="panel cf-panel" id="sr-cf"></div>
     <div class="panel report-panel">
       <div class="panel-h"><h2>By village</h2><input type="search" id="sr-search" placeholder="Search villages…" aria-label="Search villages"><select id="sr-fee" aria-label="Bus fee status"><option value="">All villages</option><option value="Pending">With fees pending</option><option value="Paid">Fees all paid</option></select><a class="btn ghost" id="sr-dl" href="/api/reports/students.xlsx" download>Download Excel</a></div>
-      <div class="tbl-wrap"><table id="sr-table"><thead><tr><th>Village</th><th class="num">Students</th><th class="num">School bus</th><th class="num">Outbus</th><th class="num">Hostel</th><th class="num" title="KG students ride a bus and pay no fee; they are also counted in School bus">KG (no fee)</th><th class="num" title="Students on a bus who have paid every term due so far">Fees paid</th><th class="num" title="Students on a bus with a term due that is not paid yet">Fees pending</th><th class="num" title="The money still to be paid by those students, from the fee of each village (Village fees page)">Amount pending</th><th class="num">Not placed yet</th></tr></thead>
-      <tbody>${r.villages.map((v) => `<tr class="sr-row" data-text="${esc(v.village.toLowerCase())}" data-unpaid="${v.fee_unpaid}" data-paid="${v.fee_paid}" data-key="${esc(v.key)}" tabindex="0" title="Open the Fee status report for this village"><td><b>${esc(v.village || 'No village')}</b></td><td class="num mono">${n(v.total)}</td><td class="num mono">${n(v.bus)}</td><td class="num mono">${n(v.outbus)}</td><td class="num mono">${n(v.hostel)}</td><td class="num mono">${n(v.kg)}</td><td class="num mono">${n(v.fee_paid)}</td><td class="num mono">${v.fee_unpaid ? `<span class="pill warn"><i></i>${n(v.fee_unpaid)}</span>` : '0'}</td><td class="num mono" ${v.fee_not_set ? `title="The fee of this village is not set for ${v.fee_not_set} students"` : ''}>${v.amount_pending ? inr(v.amount_pending) : '—'}${v.fee_not_set ? ' <span class="hint">*</span>' : ''}</td><td class="num mono">${v.pending ? `<span class="pill warn"><i></i>${n(v.pending)}</span>` : '0'}</td></tr>`).join('') || '<tr><td colspan="10" class="hint">No students yet.</td></tr>'}</tbody>
-      <tfoot><tr><th>Total</th><th class="num mono">${n(t.total)}</th><th class="num mono">${n(t.bus)}</th><th class="num mono">${n(t.outbus)}</th><th class="num mono">${n(t.hostel)}</th><th class="num mono">${n(t.kg)}</th><th class="num mono">${n(t.fee_paid)}</th><th class="num mono">${n(t.fee_unpaid)}</th><th class="num mono">${inr(t.amount_pending)}</th><th class="num mono">${n(t.pending)}</th></tr></tfoot></table></div>
+      <div class="tbl-wrap"><table id="sr-table"><thead><tr><th>Village</th><th title="When the bus picks up in the morning at the stop of this village">Boarding time</th><th class="num">Students</th><th class="num">School bus</th><th class="num">Outbus</th><th class="num">Hostel</th><th class="num" title="KG students ride a bus and pay no fee; they are also counted in School bus">KG (no fee)</th><th class="num" title="Students on a bus who have paid every term due so far">Fees paid</th><th class="num" title="Students on a bus with a term due that is not paid yet">Fees pending</th><th class="num" title="The money still to be paid by those students, from the fee of each village (Village fees page)">Amount pending</th><th class="num">Not placed yet</th></tr></thead>
+      <tbody>${r.villages.map((v, i) => `<tr class="sr-row" data-i="${i}" data-text="${esc(v.village.toLowerCase())}" data-unpaid="${v.fee_unpaid}" data-paid="${v.fee_paid}" data-key="${esc(v.key)}" tabindex="0" title="Open the Fee status report for this village"><td><b>${esc(v.village || 'No village')}</b></td><td>${(v.boarding || []).map((b) => `<div class="mono">${clock12(b.time)}${v.boarding.length > 1 ? ` <span class="hint">${esc(busName(b.bus_no))}</span>` : ''}</div>`).join('') || '<span class="hint">—</span>'}</td><td class="num mono">${n(v.total)}</td><td class="num mono">${n(v.bus)}</td><td class="num mono">${n(v.outbus)}</td><td class="num mono">${n(v.hostel)}</td><td class="num mono">${n(v.kg)}</td><td class="num mono">${n(v.fee_paid)}</td><td class="num mono">${v.fee_unpaid ? `<span class="pill warn"><i></i>${n(v.fee_unpaid)}</span>` : '0'}</td><td class="num mono" ${v.fee_not_set ? `title="The fee of this village is not set for ${v.fee_not_set} students"` : ''}>${v.amount_pending ? inr(v.amount_pending) : '—'}${v.fee_not_set ? ' <span class="hint">*</span>' : ''}</td><td class="num mono">${v.pending ? `<span class="pill warn"><i></i>${n(v.pending)}</span>` : '0'}</td></tr>`).join('') || '<tr><td colspan="11" class="hint">No students yet.</td></tr>'}</tbody>
+      <tfoot><tr><th>Total</th><th></th><th class="num mono">${n(t.total)}</th><th class="num mono">${n(t.bus)}</th><th class="num mono">${n(t.outbus)}</th><th class="num mono">${n(t.hostel)}</th><th class="num mono">${n(t.kg)}</th><th class="num mono">${n(t.fee_paid)}</th><th class="num mono">${n(t.fee_unpaid)}</th><th class="num mono">${inr(t.amount_pending)}</th><th class="num mono">${n(t.pending)}</th></tr></tfoot></table></div>
     </div>`;
   const srFilter = () => {
     const q = $('#sr-search').value.trim().toLowerCase();
     const fee = $('#sr-fee').value;
-    $$('tr.sr-row').forEach((tr) => { tr.hidden = (Boolean(q) && !tr.dataset.text.includes(q)) || (fee === 'Pending' && Number(tr.dataset.unpaid) === 0) || (fee === 'Paid' && (Number(tr.dataset.unpaid) > 0 || Number(tr.dataset.paid) === 0)); });
-    $('#sr-dl').href = `/api/reports/students.xlsx${fee ? `?fee=${fee}` : ''}`; // the file has the same villages as the table
+    $$('tr.sr-row').forEach((tr) => { tr.hidden = (Boolean(q) && !tr.dataset.text.includes(q)) || (fee === 'Pending' && Number(tr.dataset.unpaid) === 0) || (fee === 'Paid' && (Number(tr.dataset.unpaid) > 0 || Number(tr.dataset.paid) === 0)) || (srCf && !srCf.test(r.villages[Number(tr.dataset.i)])); });
+    $('#sr-dl').href = `/api/reports/students.xlsx?filters=${encodeURIComponent(srCf ? srCf.json() : '[]')}${fee ? `&fee=${fee}` : ''}`; // the file has the same villages as the table
   };
+  let srCf = null;
   $('#sr-search').addEventListener('input', srFilter);
   $('#sr-fee').addEventListener('change', srFilter);
+  srCf = await columnFilterBar($('#sr-cf'), {
+    report: 'byvillage', onChange: () => srFilter(),
+    columns: [{ key: 'village', label: 'Village', type: 'text', get: (v) => v.village },
+      { key: 'boarding', label: 'Boarding time', type: 'text', get: (v) => (v.boarding || []).map((b) => `${b.time} bus ${b.bus_no}`).join(' ') },
+      ...[['total', 'Students'], ['bus', 'School bus'], ['outbus', 'Outbus'], ['hostel', 'Hostel'], ['kg', 'KG (no fee)'], ['fee_paid', 'Fees paid'], ['fee_unpaid', 'Fees pending'], ['amount_pending', 'Amount pending'], ['pending', 'Not placed yet']].map(([key, label]) => ({ key, label, type: 'number', get: (v) => v[key] }))],
+  });
   // a village's row opens the Fee status report with that village chosen
   const open = (tr) => { location.hash = `#feestatus/${encodeURIComponent(`${tr.dataset.key}!!`)}`; };
   $$('tr.sr-row').forEach((tr) => {
@@ -1364,6 +1372,76 @@ async function viewVillageFees(arg = '') {
   filter();
 }
 
+// Filters chosen by column on a Students report: "Add a filter" lists the columns; a chosen one becomes a filter box (text contains, a choice, or a number from-to);
+// the set can be saved by name and brought back. columns: [{ key, label, type: 'text' | 'select' | 'number', get(row), options?: [{ value, label }] }].
+// The same rules run on the server for the Excel download (src/column-filters.js). Returns { test(row), json(), onChange }.
+async function columnFilterBar(slot, { report, columns, onChange }) {
+  let filters = [];
+  let saved = [];
+  try { saved = await api(`/api/saved-filters?report=${report}`); } catch { /* the bar works without saved filters */ }
+  const col = (k) => columns.find((c) => c.key === k);
+  const draw = () => {
+    const free = columns.filter((c) => !filters.some((f) => f.key === c.key));
+    slot.innerHTML = `<div class="cf"><div class="fgroup"><label>Add a filter</label><select class="cf-add"><option value="">Choose a column…</option>${free.map((c) => `<option value="${esc(c.key)}">${esc(c.label)}</option>`).join('')}</select></div>
+      ${filters.map((f) => { const c = col(f.key); return `<div class="cf-item" data-key="${esc(f.key)}"><label>${esc(c.label)}</label>${c.type === 'number'
+        ? `<span class="cf-range"><input class="cf-min" type="number" step="any" placeholder="from" value="${esc(f.min ?? '')}"><input class="cf-max" type="number" step="any" placeholder="to" value="${esc(f.max ?? '')}"></span>`
+        : c.type === 'select' ? `<select class="cf-val"><option value="">Any</option>${(c.options || []).map((o) => `<option value="${esc(o.value)}" ${String(f.value ?? '') === String(o.value) ? 'selected' : ''}>${esc(o.label)}</option>`).join('')}</select>`
+          : `<input class="cf-val" type="search" placeholder="contains…" value="${esc(f.value ?? '')}">`}<button type="button" class="icon-btn cf-rm" aria-label="Remove the ${esc(c.label)} filter" title="Remove">×</button></div>`; }).join('')}
+      <div class="fgroup"><label>Saved filters</label><select class="cf-saved"><option value="">${saved.length ? 'Choose…' : 'None saved yet'}</option>${saved.map((x) => `<option value="${esc(x.filter_id)}">${esc(x.name)}</option>`).join('')}</select></div>
+      <div class="cf-btns"><button type="button" class="btn ghost cf-save" ${filters.length ? '' : 'disabled'}>Save these filters</button><button type="button" class="btn ghost cf-del" disabled>Delete saved</button><button type="button" class="btn ghost cf-clear" ${filters.length ? '' : 'disabled'}>Clear</button></div></div>`;
+    $('.cf-add', slot).addEventListener('change', (e) => { if (e.target.value) { filters.push({ key: e.target.value }); draw(); onChange(); } });
+    $$('.cf-item', slot).forEach((box) => {
+      const f = filters.find((x) => x.key === box.dataset.key);
+      $('.cf-rm', box).addEventListener('click', () => { filters = filters.filter((x) => x !== f); draw(); onChange(); });
+      $('.cf-val', box)?.addEventListener(col(f.key).type === 'select' ? 'change' : 'input', (e) => { f.value = e.target.value; onChange(); });
+      $('.cf-min', box)?.addEventListener('input', (e) => { f.min = e.target.value; onChange(); });
+      $('.cf-max', box)?.addEventListener('input', (e) => { f.max = e.target.value; onChange(); });
+    });
+    $('.cf-clear', slot).addEventListener('click', () => { filters = []; draw(); onChange(); });
+    const pick = $('.cf-saved', slot);
+    pick.addEventListener('change', () => {
+      const x = saved.find((y) => y.filter_id === pick.value);
+      filters = x ? x.filters.filter((f) => col(f.key)).map((f) => ({ ...f })) : filters;
+      draw();
+      if (x) { $('.cf-saved', slot).value = x.filter_id; $('.cf-del', slot).disabled = false; }
+      onChange();
+    });
+    $('.cf-del', slot).addEventListener('click', async () => {
+      const x = saved.find((y) => y.filter_id === $('.cf-saved', slot).value);
+      if (!x || !confirm(`Delete the saved filters "${x.name}"?`)) return;
+      await postJSON('/api/saved-filters/remove', { filter_id: x.filter_id });
+      saved = saved.filter((y) => y !== x);
+      draw();
+    });
+    $('.cf-save', slot).addEventListener('click', async () => {
+      const name = prompt('A name for these filters (the same name replaces the earlier ones):');
+      if (!name || !name.trim()) return;
+      try {
+        await postJSON('/api/saved-filters', { report, name, filters });
+        saved = await api(`/api/saved-filters?report=${report}`);
+        draw();
+        toast('Saved.');
+      } catch (err) { toast(err.message); }
+    });
+  };
+  draw();
+  const test = (row) => filters.every((f) => {
+    const c = col(f.key);
+    const v = c.get(row);
+    if (c.type === 'number') {
+      const lo = f.min === '' || f.min == null ? null : Number(f.min);
+      const hi = f.max === '' || f.max == null ? null : Number(f.max);
+      if (lo === null && hi === null) return true;
+      if (v === '' || v == null) return false;
+      return (lo === null || Number(v) >= lo) && (hi === null || Number(v) <= hi);
+    }
+    const want = String(f.value ?? '').trim().toLowerCase();
+    if (!want) return true;
+    return c.type === 'text' ? String(v ?? '').toLowerCase().includes(want) : String(v ?? '').toLowerCase() === want;
+  });
+  return { test, json: () => JSON.stringify(filters.filter((f) => f.value || f.min || f.max)), onChange };
+}
+
 // Fee status report: the students with class, bus, village, stop and which bus fee terms are pending, for all villages or one (arg: "village!fee!class").
 // A village of the By village report opens it with that village chosen; the download has what is shown.
 async function viewFeeStatus(arg = '') {
@@ -1384,8 +1462,9 @@ async function viewFeeStatus(arg = '') {
       <div class="fgroup"><label for="fs-class">Class</label><select id="fs-class"><option value="">All classes</option>${classes.map((c) => `<option ${c === classArg ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></div>
       <div class="fgroup"><label for="fs-find">Search</label><input id="fs-find" type="search" placeholder="Name or admission no" autocomplete="off"></div>
       <div class="fgroup"><label>&nbsp;</label><a class="btn" id="fs-dl" href="/api/reports/students.xlsx?list=1" download>Download Excel</a></div></div>
+    <div class="panel cf-panel" id="fs-cf"></div>
     <div class="panel report-panel"><div class="tbl-wrap"><table><thead><tr><th>Student</th><th>Class</th><th>Bus</th><th>Village</th><th>Stop</th><th class="num">Due so far</th><th class="num">Paid</th><th class="num">Pending</th><th>Bus fee</th><th>Comments</th></tr></thead>
-      <tbody>${r.students.map((x) => `<tr data-pending="${x.fee_pending ?? 0}" data-due="${x.fee_due ?? 0}" data-paid="${x.fee_paid ?? 0}" data-village="${esc(x.village_key)}" data-fee="${esc(x.fee)}" data-class="${esc(classOf(x))}" data-text="${esc(`${x.name} ${x.admission_no}`.toLowerCase())}"><td>${esc(x.name)} <span class="hint">${esc(x.admission_no)}</span></td><td>${esc(x.class_sec || '—')}</td><td>${x.bus_no ? esc(busName(x.bus_no)) : '—'}</td><td>${esc(x.village || '—')}</td><td>${esc(x.stop || '—')}</td><td class="num mono">${x.fee_due == null ? '—' : inr(x.fee_due)}</td><td class="num mono">${x.fee_paid == null ? '—' : inr(x.fee_paid)}</td><td class="num mono">${x.fee_pending == null ? '—' : inr(x.fee_pending)}</td><td><span class="pill ${feePill[x.fee] || ''}"><i></i>${esc(x.fee)}</span></td><td class="hint">${esc(x.comment)}</td></tr>`).join('') || '<tr><td colspan="10" class="hint">No students.</td></tr>'}</tbody></table></div></div>`;
+      <tbody>${r.students.map((x, i) => `<tr data-i="${i}" data-pending="${x.fee_pending ?? 0}" data-due="${x.fee_due ?? 0}" data-paid="${x.fee_paid ?? 0}" data-village="${esc(x.village_key)}" data-fee="${esc(x.fee)}" data-class="${esc(classOf(x))}" data-text="${esc(`${x.name} ${x.admission_no}`.toLowerCase())}"><td>${esc(x.name)} <span class="hint">${esc(x.admission_no)}</span></td><td>${esc(x.class_sec || '—')}</td><td>${x.bus_no ? esc(busName(x.bus_no)) : '—'}</td><td>${esc(x.village || '—')}</td><td>${esc(x.stop || '—')}</td><td class="num mono">${x.fee_due == null ? '—' : inr(x.fee_due)}</td><td class="num mono">${x.fee_paid == null ? '—' : inr(x.fee_paid)}</td><td class="num mono">${x.fee_pending == null ? '—' : inr(x.fee_pending)}</td><td><span class="pill ${feePill[x.fee] || ''}"><i></i>${esc(x.fee)}</span></td><td class="hint">${esc(x.comment)}</td></tr>`).join('') || '<tr><td colspan="10" class="hint">No students.</td></tr>'}</tbody></table></div></div>`;
   const filter = () => {
     const village = $('#fs-village').value;
     const fee = $('#fs-fee').value;
@@ -1395,14 +1474,34 @@ async function viewFeeStatus(arg = '') {
     let owing = 0;
     $$('tbody tr[data-fee]').forEach((tr) => {
       tr.hidden = (Boolean(village) && tr.dataset.village !== village) || (Boolean(fee) && tr.dataset.fee !== fee) || (Boolean(cls) && tr.dataset.class !== cls) || (Boolean(q) && !tr.dataset.text.includes(q));
+      if (!tr.hidden && cf && !cf.test(r.students[Number(tr.dataset.i)])) tr.hidden = true;
       if (!tr.hidden) { shown.push(tr.dataset.fee); owing += Number(tr.dataset.pending) || 0; }
     });
     const c = (f) => shown.filter((x) => x === f).length;
     $('#fs-strip').innerHTML = `<div><div class="n">${n(shown.length)}</div><div class="d">Students shown</div></div><div><div class="n">${n(c('Paid'))}</div><div class="d">Fees paid</div></div><div><div class="n">${n(c('Pending'))}</div><div class="d">Fees pending</div></div><div><div class="n">${inr(owing)}</div><div class="d">Amount pending</div></div><div><div class="n">${n(c('No fee'))}</div><div class="d">No fee (KG, hostel, outbus)</div></div><div><div class="n">${n(c('No bus'))}</div><div class="d">Not on a bus yet</div></div>`;
-    $('#fs-dl').href = `/api/reports/students.xlsx?list=1&village=${encodeURIComponent(village)}&fee=${encodeURIComponent(fee)}&class=${encodeURIComponent(cls)}&q=${encodeURIComponent(q)}`; // the file has what is shown
+    $('#fs-dl').href = `/api/reports/students.xlsx?list=1&village=${encodeURIComponent(village)}&fee=${encodeURIComponent(fee)}&class=${encodeURIComponent(cls)}&q=${encodeURIComponent(q)}&filters=${encodeURIComponent(cf ? cf.json() : '[]')}`; // the file has what is shown
   };
   ['fs-village', 'fs-fee', 'fs-class'].forEach((id) => $(`#${id}`).addEventListener('change', filter));
   $('#fs-find').addEventListener('input', filter);
+  let cf = null;
+  const opts = (f) => [...new Set(r.students.map(f).filter((v) => v !== '' && v != null))].sort().map((v) => ({ value: v, label: v }));
+  cf = await columnFilterBar($('#fs-cf'), {
+    report: 'feestatus', onChange: () => filter(),
+    columns: [
+      { key: 'name', label: 'Student', type: 'text', get: (x) => x.name },
+      { key: 'admission_no', label: 'Admission no', type: 'text', get: (x) => x.admission_no },
+      { key: 'class', label: 'Class', type: 'select', get: (x) => classOf(x), options: classes.map((c) => ({ value: c, label: c })) },
+      { key: 'bus', label: 'Bus', type: 'select', get: (x) => x.bus_no || '', options: opts((x) => x.bus_no).map((o) => ({ value: o.value, label: busName(o.value) })) },
+      { key: 'village', label: 'Village', type: 'select', get: (x) => x.village_key, options: villages.map((v) => ({ value: v.key, label: v.village })) },
+      { key: 'stop', label: 'Stop', type: 'text', get: (x) => x.stop },
+      { key: 'fee_due', label: 'Due so far', type: 'number', get: (x) => x.fee_due },
+      { key: 'fee_paid', label: 'Paid', type: 'number', get: (x) => x.fee_paid },
+      { key: 'fee_pending', label: 'Pending amount', type: 'number', get: (x) => x.fee_pending },
+      { key: 'fee', label: 'Bus fee status', type: 'select', get: (x) => x.fee, options: ['Pending', 'Paid', 'No fee', 'No bus'].map((v) => ({ value: v, label: v })) },
+      { key: 'rate_source', label: 'Fee from', type: 'select', get: (x) => x.rate_source || 'No fee', options: ['Village fee', 'Special fee', 'Not set', 'No fee'].map((v) => ({ value: v, label: v })) },
+      { key: 'comment', label: 'Comments', type: 'text', get: (x) => x.comment },
+    ],
+  });
   filter();
 }
 
