@@ -201,6 +201,18 @@ export function createStaff(storage, { user = '', now = () => new Date(), today 
     });
   }
 
+  // Takes away every mark of some days (made by hand or by START), to start the days again.
+  async function clearAttendance(input = {}) {
+    const dates = [...new Set((Array.isArray(input.dates) ? input.dates : [input.date]).map((d) => String(d ?? '').trim()))];
+    if (!dates.length || dates.length > 7 || dates.some((d) => !isDate(d))) throw new UserError('Choose the days to clear.');
+    const t = stamp();
+    return storage.transact((tx) => {
+      const gone = tx.update('Staff attendance', (m) => m.record_status !== 'Removed' && dates.includes(String(m.att_date).slice(0, 10)), { record_status: 'Removed' });
+      if (gone.length) tx.append('Change log', [{ timestamp: t, user, action: 'Removed', tab: 'Staff attendance', record_id: dates.length === 1 ? dates[0] : `${dates[0]} to ${dates.at(-1)}`, field: '', old_value: `${gone.length} marks`, new_value: '' }]);
+      return { cleared: gone.length, days: dates.length };
+    });
+  }
+
   // A driver pressed START in the Drive page: the person linked to that login is present that day (a mark made by hand is left as it is).
   async function markFromStart({ user_id, bus_no, date } = {}) {
     if (!user_id) return null;
@@ -259,7 +271,7 @@ export function createStaff(storage, { user = '', now = () => new Date(), today 
     });
   }
 
-  return { markAllPresent, loadPayments, getStaff, saveStaff, removeStaff, allocate, removeAllocation, setAttendance, markFromStart, getAttendance, getBeta };
+  return { clearAttendance, markAllPresent, loadPayments, getStaff, saveStaff, removeStaff, allocate, removeAllocation, setAttendance, markFromStart, getAttendance, getBeta };
 }
 
 const mark = { Present: 'P', 'Half day': 'H', Absent: 'A', '': '' };

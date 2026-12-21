@@ -143,3 +143,20 @@ test('mark all present: everyone working who has no mark yet; marks already ther
   assert.deepEqual([cell('Ravi', '2026-12-14'), cell('Ravi', '2026-12-15'), cell('Kala', '2026-12-14'), cell('Gone', '2026-12-15'), cell('Selvam', '2026-12-14'), cell('New', '2026-12-15')], ['Absent', 'Present', 'Present', '', '', '']);
   assert.deepEqual(await staff.markAllPresent({ date: '2026-12-14' }), { marked: 0, days: 1 }); // nothing more to mark
 });
+
+test('clear all: every mark of the days is taken away (by hand or from START) and the days can be marked again', async () => {
+  const { staff } = setup();
+  const ravi = await staff.saveStaff({ name: 'Ravi', role: 'Driver', joined_date: '2026-06-01', user_id: '7' });
+  const kala = await staff.saveStaff({ name: 'Kala', role: 'Cleaner', joined_date: '2026-06-01' });
+  await staff.markAllPresent({ dates: ['2026-12-14', '2026-12-15'] });
+  await staff.markFromStart({ user_id: '7', bus_no: '01', date: '2026-12-16' });
+  await staff.setAttendance({ staff_id: kala.staff_id, date: '2026-12-16', status: 'Absent' });
+  assert.deepEqual(await staff.clearAttendance({ dates: ['2026-12-14'] }), { cleared: 2, days: 1 });
+  const marks = async () => (await staff.getAttendance('2026-12-14')).rows.map((r) => Object.values(r.cells).filter(Boolean).length);
+  assert.deepEqual(await marks(), [2, 2]); // Ravi: 15th and 16th; Kala: 15th and 16th
+  assert.deepEqual(await staff.clearAttendance({ dates: ['2026-12-14', '2026-12-15', '2026-12-16', '2026-12-17', '2026-12-18', '2026-12-19', '2026-12-20'] }), { cleared: 4, days: 7 });
+  assert.deepEqual(await marks(), [0, 0]);
+  await assert.rejects(staff.clearAttendance({ dates: [] }), /days to clear/);
+  assert.deepEqual(await staff.markAllPresent({ dates: ['2026-12-14'] }), { marked: 2, days: 1 }); // the day can be marked again
+  void ravi;
+});

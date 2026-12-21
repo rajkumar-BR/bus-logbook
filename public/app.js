@@ -1189,8 +1189,8 @@ async function viewDrivers(arg = '') {
       return;
     }
     main.innerHTML = `${tabs}<div class="topbar"><div><h1>Attendance of drivers and cleaners</h1><p class="sub">A driver is marked present by itself when they press START in the Drive page (App update). Everything can be changed by hand (Manual update).</p></div></div>
-      ${weekNav(w, 'attendance')}<div class="fgroup"><label>&nbsp;</label><button class="btn" type="button" id="sa-all-week" title="Marks everyone who has no mark yet as present, Monday to Saturday (up to today). Then change the ones who were absent.">Mark all present (Mon to Sat)</button></div></div>
-      <div class="panel report-panel"><div class="tbl-wrap"><table><thead><tr><th>Role</th><th>Name</th><th>Bus</th>${w.days.map((d) => `<th class="num">${shortDay(d)}${d <= w.today ? `<div><button type="button" class="text-link sa-all-day" data-date="${d}" title="Mark everyone who has no mark on this day as present">all present</button></div>` : ''}</th>`).join('')}<th class="num">Days</th></tr></thead>
+      ${weekNav(w, 'attendance')}<div class="fgroup"><label>&nbsp;</label><button class="btn" type="button" id="sa-all-week" title="Marks everyone who has no mark yet as present, Monday to Saturday (up to today). Then change the ones who were absent.">Mark all present (Mon to Sat)</button> <button class="btn ghost" type="button" id="sa-clear-week" title="Takes away every mark of this week, so it can be done again">Clear all</button></div></div>
+      <div class="panel report-panel"><div class="tbl-wrap"><table><thead><tr><th>Role</th><th>Name</th><th>Bus</th>${w.days.map((d) => `<th class="num">${shortDay(d)}${d <= w.today ? `<div><button type="button" class="text-link sa-all-day" data-date="${d}" title="Mark everyone who has no mark on this day as present">all present</button> · <button type="button" class="text-link sa-clear-day" data-date="${d}" title="Take away every mark of this day">clear</button></div>` : ''}</th>`).join('')}<th class="num">Days</th></tr></thead>
       <tbody>${w.rows.map((r) => `<tr data-staff="${esc(r.staff_id)}"><td>${esc(r.role)}</td><td><b>${esc(r.name)}</b></td><td>${esc(r.buses.map((b) => busName(b)).join(', ') || '—')}</td>${w.days.map((d) => {
         const c = r.cells[d];
         const off = d > w.today || (r.joined_date && d < r.joined_date) || (r.left_date && d > r.left_date);
@@ -1200,6 +1200,12 @@ async function viewDrivers(arg = '') {
       if (!dates.length) { toast('There is no day to mark yet.'); return; }
       try { const r = await postJSON('/api/staff/attendance/all', { dates }); toast(r.marked ? `${r.marked} marked present. Change the ones who were absent.` : 'Everyone already has a mark.'); await viewDrivers(`attendance!${w.week_start}`); } catch (err) { toast(err.message); }
     };
+    const clearMarks = async (dates, what) => {
+      if (!confirm(`Clear all the marks of ${what}? This takes away the marks made by hand and the ones from the app.`)) return;
+      try { const r = await postJSON('/api/staff/attendance/clear', { dates }); toast(r.cleared ? `${r.cleared} marks cleared.` : 'There was nothing to clear.'); await viewDrivers(`attendance!${w.week_start}`); } catch (err) { toast(err.message); }
+    };
+    $('#sa-clear-week').addEventListener('click', () => clearMarks(w.days, 'this week'));
+    $$('.sa-clear-day').forEach((b) => b.addEventListener('click', () => clearMarks([b.dataset.date], fullDate(b.dataset.date))));
     $('#sa-all-week').addEventListener('click', () => markAll(w.days.slice(0, 6).filter((d) => d <= w.today)));
     $$('.sa-all-day').forEach((b) => b.addEventListener('click', () => markAll([b.dataset.date])));
     $$('.sa-mark').forEach((sel) => sel.addEventListener('change', async () => {
