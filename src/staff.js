@@ -180,6 +180,27 @@ export function createStaff(storage, { user = '', now = () => new Date(), today 
     });
   }
 
+  // Marks everyone present for some days, so only the people who were absent have to be changed. Only the drivers and cleaners who were working that day
+  // and have no mark yet are marked; a mark already there is left as it is. A casual leave driver is not marked (they work only on the days they cover a bus).
+  async function markAllPresent(input = {}) {
+    const dates = [...new Set((Array.isArray(input.dates) ? input.dates : [input.date]).map((d) => String(d ?? '').trim()))];
+    if (!dates.length || dates.length > 7 || dates.some((d) => !isDate(d) || d > today())) throw new UserError('Choose days that are not in the future.');
+    const t = stamp();
+    return storage.transact((tx) => {
+      const people = live(tx.read('Staff')).filter((s) => s.role !== 'Casual leave driver');
+      const have = new Set(live(tx.read('Staff attendance')).map((m) => `${m.staff_id}|${String(m.att_date).slice(0, 10)}`));
+      const add = [];
+      for (const d of dates) {
+        for (const s of people) {
+          if ((s.joined_date && s.joined_date > d) || (s.left_date && s.left_date < d) || have.has(`${s.staff_id}|${d}`)) continue;
+          add.push({ staff_id: s.staff_id, att_date: d, status: 'Present', source: 'Manual', bus_no: '', marked_by: user, marked_at: t, record_status: 'Active' });
+        }
+      }
+      if (add.length) tx.append('Staff attendance', add);
+      return { marked: add.length, days: dates.length };
+    });
+  }
+
   // A driver pressed START in the Drive page: the person linked to that login is present that day (a mark made by hand is left as it is).
   async function markFromStart({ user_id, bus_no, date } = {}) {
     if (!user_id) return null;
@@ -238,7 +259,7 @@ export function createStaff(storage, { user = '', now = () => new Date(), today 
     });
   }
 
-  return { loadPayments, getStaff, saveStaff, removeStaff, allocate, removeAllocation, setAttendance, markFromStart, getAttendance, getBeta };
+  return { markAllPresent, loadPayments, getStaff, saveStaff, removeStaff, allocate, removeAllocation, setAttendance, markFromStart, getAttendance, getBeta };
 }
 
 const mark = { Present: 'P', 'Half day': 'H', Absent: 'A', '': '' };

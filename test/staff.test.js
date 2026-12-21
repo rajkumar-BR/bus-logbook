@@ -126,3 +126,20 @@ test('a casual leave driver is a role of its own and is only ever a substitute, 
   assert.deepEqual(order, ['Driver', 'Casual leave driver']); // drivers first, then casual leave drivers, then cleaners
   void driver;
 });
+
+test('mark all present: everyone working who has no mark yet; marks already there and casual leave drivers are left alone', async () => {
+  const { staff } = setup();
+  const ravi = await staff.saveStaff({ name: 'Ravi', role: 'Driver', joined_date: '2026-06-01' });
+  await staff.saveStaff({ name: 'Kala', role: 'Cleaner', joined_date: '2026-06-01' });
+  await staff.saveStaff({ name: 'Selvam', role: 'Casual leave driver' });
+  await staff.saveStaff({ name: 'New', role: 'Driver', joined_date: '2026-12-16' }); // joins on the 16th
+  await staff.saveStaff({ name: 'Gone', role: 'Cleaner', joined_date: '2026-06-01', left_date: '2026-12-14' });
+  await staff.setAttendance({ staff_id: ravi.staff_id, date: '2026-12-14', status: 'Absent' });
+  await assert.rejects(staff.markAllPresent({ dates: ['2026-12-30'] }), /not in the future/);
+  const r = await staff.markAllPresent({ dates: ['2026-12-14', '2026-12-15'] });
+  assert.deepEqual(r, { marked: 4, days: 2 }); // the 14th: Kala and Gone (Ravi was marked absent); the 15th: Ravi and Kala (Gone had left)
+  const week = await staff.getAttendance('2026-12-14');
+  const cell = (n, d) => week.rows.find((x) => x.name === n).cells[d]?.status || '';
+  assert.deepEqual([cell('Ravi', '2026-12-14'), cell('Ravi', '2026-12-15'), cell('Kala', '2026-12-14'), cell('Gone', '2026-12-15'), cell('Selvam', '2026-12-14'), cell('New', '2026-12-15')], ['Absent', 'Present', 'Present', '', '', '']);
+  assert.deepEqual(await staff.markAllPresent({ date: '2026-12-14' }), { marked: 0, days: 1 }); // nothing more to mark
+});

@@ -485,6 +485,7 @@ app.post('/api/staff/allocations', wrap((req) => req.staff.allocate(req.body || 
 app.post('/api/staff/allocations/remove', wrap((req) => req.staff.removeAllocation(String((req.body || {}).allocation_id || ''))));
 app.get('/api/staff/attendance', wrap((req) => req.staff.getAttendance(String(req.query.week || ''))));
 app.post('/api/staff/attendance', wrap((req) => req.staff.setAttendance(req.body || {})));
+app.post('/api/staff/attendance/all', wrap((req) => req.staff.markAllPresent(req.body || {})));
 app.get('/api/staff/beta', wrap((req) => req.staff.getBeta(String(req.query.week || ''))));
 app.get('/api/staff/beta.xlsx', async (req, res, next) => {
   try {
