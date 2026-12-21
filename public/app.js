@@ -1867,7 +1867,8 @@ function expensePanel(lists, busNo, tab) {
         <div class="field" id="${p}-discount-box" hidden><label for="${p}-discount">Discount (if applicable)</label><input id="${p}-discount" type="number" min="0" step="0.01" inputmode="decimal"><span class="hint">In ₹ · the expense saved is the amount less this discount</span><div class="final-amount" id="${p}-final" aria-live="polite" hidden></div></div>
         <div class="btns full"><button class="btn" type="submit" id="${p}-save">Save expense</button></div>
       </form>
-    </div>`;
+    </div>
+    <div class="panel report-panel" id="${p}-records"><div class="panel-h"><h2>${title} · ${esc(busName(busNo))}</h2><span class="hint">Every entry of this bus, newest first</span></div><div id="${p}-list"><p class="hint" style="padding:12px">Loading…</p></div></div>`;
 }
 function busEntryPanels(lists, busNo) {
   return {
@@ -1949,8 +1950,29 @@ function wireExpenseForm(lists, p) {
   });
 }
 
+// The entries already saved on a bus's Driver expense / Insurance & tax tab (salary, beta, toll, tax…), for one year at a time.
+async function showExpenseRecords(lists, tab, year) {
+  const p = EXPENSE_TABS[tab].prefix;
+  const slot = $(`#${p}-list`);
+  if (!slot) return; // a driver's bus page has no expense tabs
+  const busNo = $(`#${p}-bus`).value;
+  const thisYear = Number(lists.today.slice(0, 4));
+  year = year || thisYear;
+  try {
+    const data = await api(`/api/reports/expense-detail?bus_no=${encodeURIComponent(busNo)}&start_date=${year}-01-01&end_date=${year}-12-31`);
+    const key = GROUP_OF_TAB[tab];
+    const names = new Set([...((lists.expense_groups || []).find((g) => g.key === key)?.categories || []), ...(lists.custom_expense_categories || []).filter((c) => c.bus_no === busNo && c.kind === key).map((c) => c.name)]);
+    const items = data.items.filter((i) => names.has(i.category)).reverse();
+    const total = items.reduce((a, i) => a + i.amount, 0);
+    slot.innerHTML = `<div class="fgroup" style="padding:8px 12px"><label for="${p}-year">Year</label><select id="${p}-year">${[thisYear, thisYear - 1, thisYear - 2].map((y) => `<option ${y === year ? 'selected' : ''}>${y}</option>`).join('')}</select></div>
+      <div class="tbl-wrap"><table><thead><tr><th>Date</th><th>Category</th><th>Details</th><th>Amount</th></tr></thead><tbody>${items.map((i) => `<tr><td>${fullDate(i.date)}</td><td>${esc(i.category)}</td><td>${esc(i.detail || '—')}</td><td class="mono">${inr(i.amount)}</td></tr>`).join('') || '<tr><td colspan="4" class="hint">No entries in this year.</td></tr>'}
+      ${items.length ? `<tr><td colspan="3"><b>Total · ${items.length} entries</b></td><td class="mono"><b>${inr(total)}</b></td></tr>` : ''}</tbody></table></div>`;
+    $(`#${p}-year`).addEventListener('change', (e) => showExpenseRecords(lists, tab, Number(e.target.value)));
+  } catch (err) { slot.innerHTML = `<p class="hint" style="padding:12px">${esc(err.message)}</p>`; }
+}
+
 function wireBusEntryForms(lists) {
-  for (const tab of Object.keys(EXPENSE_TABS)) wireExpenseForm(lists, EXPENSE_TABS[tab].prefix);
+  for (const tab of Object.keys(EXPENSE_TABS)) { wireExpenseForm(lists, EXPENSE_TABS[tab].prefix); showExpenseRecords(lists, tab); }
   // Only as many trips as the chosen bus runs in a day are shown; none until a bus is chosen.
   const shownTrips = () => [...document.querySelectorAll('#trip-form .trip-leg:not([disabled])')].map((el) => ({ number: Number(el.dataset.trip), session: el.dataset.session, id: `trip-${el.dataset.trip}-${el.dataset.session === 'Morning' ? 'm' : 'e'}` }));
   // The trips, stops, times and planned km are those in force on the chosen date, so they follow the date as well as the bus.
