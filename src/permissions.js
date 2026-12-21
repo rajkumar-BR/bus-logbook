@@ -24,6 +24,7 @@ const STAFF_GET = [
   new RegExp(`^/api/buses/${BUS}/(timetable|fuel|fees|gps-day)$`),
   /^\/api\/import\/(template|fees\/template|fuel\/statement-template|fuel\/km-template|students\/template)$/, // the import templates
   /^\/api\/staff(\.xlsx|\/attendance|\/beta|\/beta\.xlsx)?$/, // drivers and cleaners: the list, attendance and the weekly beta
+  /^\/api\/reports\/students(\.xlsx)?$/, // the By village and Fee status reports
   /^\/api\/saved-filters$/, // the filters a person saved on a report
   /^\/api\/village-fees(\/check(\.xlsx)?)?$/, // the bus fee of each village, and the fee each student is linked to
 ];
@@ -101,7 +102,7 @@ export const ACCESS = {
   },
   staff: {
     summary: 'Adds data, buses and users (admin staff and drivers), looks at buses and edits timetables (add and change stops and km). Cannot delete, edit or approve users or anything else, and cannot see the Fleet page, Reports, Charts or Change log.',
-    pages: ['Buses', 'Timetable', 'Attendance (mark present, bus changes)', 'Import', 'Village fees (set and check the bus fee of each village)', 'Drivers and cleaners (buses, attendance, weekly beta)', 'Outpasses', 'Tyres', 'Enter a bill', 'Bus pages without the service history'],
+    pages: ['Buses', 'Timetable', 'Attendance (mark present, bus changes)', 'Import', 'Village fees (set and check the bus fee of each village)', 'Students report (By village and Fee status, with Excel downloads)', 'Drivers and cleaners (buses, attendance, weekly beta)', 'Outpasses', 'Tyres', 'Enter a bill', 'Bus pages without the service history'],
     can: 'Edit timetables: add and change stops and trip km. Add and edit students (put each on a bus and stop) and record a bus change when a student rides another bus for some days. Add the late evening trip of a bus. Import files: bus records and the monthly fuel statements. Add: users (admin staff and drivers, a driver then waits for the approval of management), buses, bills, bus days, expenses, fuel, fees collected, tyres, outpasses (and mark them returned).',
   },
   security: {

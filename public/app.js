@@ -85,7 +85,7 @@ const billTabs = (active) => `<nav class="rtabs" aria-label="Bills">${[['new', '
 
 // Daily report, Tyre report and Repeat repairs live under one "Reports" item in the menu; these tabs move between them.
 // Two reports sections: the bus reports (all the earlier reports) and the students report. The bus reports have their own tabs underneath.
-const reportTabs = (active) => { const students = ['studentreport', 'feestatus', 'admissionreport', 'movementreport'].includes(active); return `<nav class="rtabs rtabs-main" aria-label="Report sections"><a href="#monthlyyearlyreport" ${!students ? 'aria-current="page"' : ''}>Bus reports</a><a href="#studentreport" ${students ? 'aria-current="page"' : ''}>Students report</a></nav>${students ? `<nav class="rtabs" aria-label="Students reports"><a href="#studentreport" ${active === 'studentreport' ? 'aria-current="page"' : ''}>By village</a><a href="#feestatus" ${active === 'feestatus' ? 'aria-current="page"' : ''}>Fee status</a><a href="#admissionreport" ${active === 'admissionreport' ? 'aria-current="page"' : ''}>Admission report</a><a href="#movementreport" ${active === 'movementreport' ? 'aria-current="page"' : ''}>Movement report</a></nav>` : `<nav class="rtabs" aria-label="Bus reports">${[['monthlyyearlyreport', 'Income / Expense report'], ['fuelreport', 'Fuel & mileage report'], ['latereport', 'Late & extra km report'], ['tyrereport', 'Tyre report'], ['repeats', 'Repeat repairs']].map(([k, l]) => `<a href="#${k}" ${k === active ? 'aria-current="page"' : ''}>${l}</a>`).join('')}</nav>`}` };
+const reportTabs = (active) => { const students = ['studentreport', 'feestatus', 'admissionreport', 'movementreport'].includes(active); return `${isManager ? `<nav class="rtabs rtabs-main" aria-label="Report sections"><a href="#monthlyyearlyreport" ${!students ? 'aria-current="page"' : ''}>Bus reports</a><a href="#studentreport" ${students ? 'aria-current="page"' : ''}>Students report</a></nav>` : ''}${students ? `<nav class="rtabs" aria-label="Students reports"><a href="#studentreport" ${active === 'studentreport' ? 'aria-current="page"' : ''}>By village</a><a href="#feestatus" ${active === 'feestatus' ? 'aria-current="page"' : ''}>Fee status</a>${isManager ? `<a href="#admissionreport" ${active === 'admissionreport' ? 'aria-current="page"' : ''}>Admission report</a><a href="#movementreport" ${active === 'movementreport' ? 'aria-current="page"' : ''}>Movement report</a>` : ''}</nav>` : `<nav class="rtabs" aria-label="Bus reports">${[['monthlyyearlyreport', 'Income / Expense report'], ['fuelreport', 'Fuel & mileage report'], ['latereport', 'Late & extra km report'], ['tyrereport', 'Tyre report'], ['repeats', 'Repeat repairs']].map(([k, l]) => `<a href="#${k}" ${k === active ? 'aria-current="page"' : ''}>${l}</a>`).join('')}</nav>`}` };
 
 // ---------- router
 
@@ -97,7 +97,7 @@ const NAV_FOR = { attendance: '#attendance', drive: '#drive', approvals: '#appro
 let isManager = false;
 let userRole = 'driver';
 let userBus = '';
-const MANAGER_ONLY = new Set(['fleet', 'charts', 'studentreport', 'admissionreport', 'feestatus', 'villagestudents', 'movementreport', 'monthlyyearlyreport', 'fuelreport', 'expensedetail', 'incomereport', 'latereport', 'repeats', 'tyrereport', 'changelog', 'correct', 'editbus', 'approvals', 'settings']); // staff may open Users (see and add), drivers may not
+const MANAGER_ONLY = new Set(['fleet', 'charts', 'admissionreport', 'movementreport', 'monthlyyearlyreport', 'fuelreport', 'expensedetail', 'incomereport', 'latereport', 'repeats', 'tyrereport', 'changelog', 'correct', 'editbus', 'approvals', 'settings']); // staff may open Users (see and add), drivers may not
 const DRIVER_BLOCKED = new Set(['outpasses', 'outpassprint', 'tyres', 'tyrebill', 'new', 'users', 'villagefees', 'drivers']);
 // security and staff in charge each have only their own page(s)
 const ROLE_PAGES = { security: ['outpasses', 'outpassprint'], staff_in_charge: ['timetable', 'attendance'] };
@@ -108,7 +108,7 @@ async function router() {
   const home = isManager ? 'fleet' : ROLE_PAGES[userRole] ? ROLE_PAGES[userRole][0] : userRole === 'driver' ? 'drive' : 'buses'; // a driver starts on the trip screen
   const view = pageAllowed(name) ? name : home;
   if (view !== name && name) history.replaceState(null, '', `#${home}`); // a page this login may not open sends it to its own home
-  const navTarget = view === 'bus' && !isManager ? '#buses' : NAV_FOR[view];
+  const navTarget = view === 'bus' && !isManager ? '#buses' : !isManager && ['studentreport', 'feestatus', 'villagestudents'].includes(view) ? '#studentreport' : NAV_FOR[view];
   $$('.nav button').forEach((b) => b.toggleAttribute('aria-current', b.dataset.go === navTarget));
   $$('.nav button[aria-current]').forEach((b) => b.setAttribute('aria-current', 'page'));
   const thisNav = ++navId;
@@ -142,7 +142,7 @@ async function showAccount() {
     // the sidebar shows only the pages this login may open
     $$('.nav button').forEach((b) => {
       const name = (b.dataset.go || '').slice(1);
-      b.style.display = (name === 'approvals' ? isManager : pageAllowed(name)) ? '' : 'none';
+      b.style.display = (b.dataset.only === 'staff' ? userRole === 'staff' : name === 'approvals' ? isManager : pageAllowed(name)) ? '' : 'none';
     });
     $$('.nav-group').forEach((g) => { g.hidden = !$$('button', g).some((b) => b.style.display !== 'none'); }); // a heading with nothing under it is hidden
     if (isManager) setApprovalBadge(account.pending_approvals || 0);
