@@ -1188,13 +1188,13 @@ async function viewDrivers(arg = '') {
         <tfoot><tr><th colspan="3">Total</th>${w.days.map(() => '<th></th>').join('')}<th class="num mono">${n(w.total.days_present)}</th><th></th><th class="num mono">${inr(w.total.amount)}</th><th class="num mono">${w.total.paid ? inr(w.total.paid) : '—'}</th></tr></tfoot></table></div></div>`;
       return;
     }
-    main.innerHTML = `${tabs}<div class="topbar"><div><h1>Attendance of drivers and cleaners</h1><p class="sub">A driver is marked present by itself when they press START in the Drive page (App). Everything can be changed by hand (Hand).</p></div></div>
+    main.innerHTML = `${tabs}<div class="topbar"><div><h1>Attendance of drivers and cleaners</h1><p class="sub">A driver is marked present by itself when they press START in the Drive page (App update). Everything can be changed by hand (Manual update).</p></div></div>
       ${weekNav(w, 'attendance')}<div class="fgroup"><label>&nbsp;</label><button class="btn" type="button" id="sa-all-week" title="Marks everyone who has no mark yet as present, Monday to Saturday (up to today). Then change the ones who were absent.">Mark all present (Mon to Sat)</button></div></div>
       <div class="panel report-panel"><div class="tbl-wrap"><table><thead><tr><th>Role</th><th>Name</th><th>Bus</th>${w.days.map((d) => `<th class="num">${shortDay(d)}${d <= w.today ? `<div><button type="button" class="text-link sa-all-day" data-date="${d}" title="Mark everyone who has no mark on this day as present">all present</button></div>` : ''}</th>`).join('')}<th class="num">Days</th></tr></thead>
       <tbody>${w.rows.map((r) => `<tr data-staff="${esc(r.staff_id)}"><td>${esc(r.role)}</td><td><b>${esc(r.name)}</b></td><td>${esc(r.buses.map((b) => busName(b)).join(', ') || '—')}</td>${w.days.map((d) => {
         const c = r.cells[d];
         const off = d > w.today || (r.joined_date && d < r.joined_date) || (r.left_date && d > r.left_date);
-        return `<td class="num">${off ? '<span class="hint">·</span>' : `<select class="sa-mark" data-date="${d}" aria-label="${esc(r.name)} ${d}"><option value=""></option>${['Present', 'Half day', 'Absent'].map((st) => `<option ${c?.status === st ? 'selected' : ''}>${st}</option>`).join('')}</select>${c ? `<div class="hint">${c.source === 'App start' ? 'App' : 'Hand'}</div>` : ''}`}</td>`;
+        return `<td class="num">${off ? '<span class="hint">·</span>' : `<select class="sa-mark" data-date="${d}" aria-label="${esc(r.name)} ${d}"><option value=""></option>${['Present', 'Half day', 'Absent'].map((st) => `<option ${c?.status === st ? 'selected' : ''}>${st}</option>`).join('')}</select>${c ? `<div class="hint">${c.source === 'App start' ? 'App update' : 'Manual update'}</div>` : ''}`}</td>`;
       }).join('')}<td class="num mono sa-days">${n(r.days_present)}</td></tr>`).join('') || '<tr><td colspan="11" class="hint">Nobody is working in this week. Add people under People.</td></tr>'}</tbody></table></div></div>`;
     const markAll = async (dates) => {
       if (!dates.length) { toast('There is no day to mark yet.'); return; }
