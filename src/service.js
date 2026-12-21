@@ -1654,7 +1654,7 @@ export function createService(storage, { readBill = null, today = localToday, us
 
   const FEE_TERMS = ['Term 1', 'Term 2', 'Term 3', 'All terms', 'Other'];
   const STUDENT_TERMS = ['Term 1', 'Term 2', 'Term 3'];
-  const publicFee = (r) => ({ fee_id: r.fee_id, bus_no: r.bus_no, collected_date: r.collected_date, term: r.term || '', amount: Number(r.amount) || 0, note: r.note || '' });
+  const publicFee = (r) => ({ fee_id: r.fee_id, bus_no: r.bus_no, collected_date: r.collected_date, term: r.term || '', amount: Number(r.amount) || 0, note: r.note || '', receipt_no: r.receipt_no || '', admission_no: r.admission_no || '' });
   const liveFees = (rows) => rows.filter((r) => r.fee_id && r.record_status !== 'Removed');
   const feeFields = (input) => {
     const collected_date = String(input.collected_date ?? '').trim();
@@ -1675,11 +1675,16 @@ export function createService(storage, { readBill = null, today = localToday, us
   async function getFees(busNo) {
     const bus = (await storage.read('Buses')).find((b) => b.bus_no === String(busNo) && b.active !== false);
     if (!bus) throw new UserError(`Bus ${busNo} is not active or does not exist.`, 404);
-    const records = liveFees(await storage.read('Fee collections')).filter((r) => r.bus_no === bus.bus_no).map(publicFee)
+    const allStudents = (await storage.read('Students')).filter((s) => s.record_status !== 'Removed');
+    const byAdm = new Map(allStudents.map((s) => [String(s.admission_no), s]));
+    const kinds = new Map((await storage.read('Student fees')).filter((p) => p.record_status !== 'Removed' && p.fee_id).map((p) => [p.fee_id, p.kind]));
+    const records = liveFees(await storage.read('Fee collections')).filter((r) => r.bus_no === bus.bus_no)
+      .map((r) => ({ ...publicFee(r), student_name: byAdm.get(String(r.admission_no))?.name || '', class_sec: byAdm.get(String(r.admission_no))?.class_sec || '', kind: kinds.get(r.fee_id) || '' }))
       .sort((a, b) => b.collected_date.localeCompare(a.collected_date) || b.fee_id.localeCompare(a.fee_id)); // newest first
     const year = today().slice(0, 4);
     const sum = (rows) => Math.round(rows.reduce((a, r) => a + r.amount, 0) * 100) / 100;
-    return { bus_no: bus.bus_no, records, terms: FEE_TERMS, summary: { year, year_total: sum(records.filter((r) => r.collected_date.startsWith(year))), total: sum(records), count: records.length }, today: today() };
+    const students = allStudents.filter((s) => s.bus_no === bus.bus_no && s.admission_no).map((s) => ({ admission_no: String(s.admission_no), name: s.name, class_sec: s.class_sec || '' })).sort((a, b) => a.name.localeCompare(b.name));
+    return { bus_no: bus.bus_no, records, students, terms: FEE_TERMS, summary: { year, year_total: sum(records.filter((r) => r.collected_date.startsWith(year))), total: sum(records), count: records.length }, today: today() };
   }
 
   async function addFee(busNo, input) {
@@ -1688,9 +1693,10 @@ export function createService(storage, { readBill = null, today = localToday, us
     return storage.transact((tx) => {
       const bus = tx.read('Buses').find((b) => b.bus_no === String(busNo) && b.active !== false);
       if (!bus) throw new UserError(`Bus ${busNo} is not active or does not exist.`, 404);
+      if (f.admission_no && !tx.read('Students').some((s) => s.record_status !== 'Removed' && String(s.admission_no) === f.admission_no)) throw new UserError('That student was not found.');
       const row = { fee_id: `E-${f.collected_date}-${bus.bus_no}-${randomUUID().slice(0, 6)}`, bus_no: bus.bus_no, ...f, record_status: 'Active', entered_by: user, entered_at: now };
       tx.append('Fee collections', [row]);
-      if (f.admission_no && STUDENT_TERMS.includes(f.term)) tx.append('Student fees', [{ payment_id: `SF-${randomUUID().slice(0, 8)}`, admission_no: f.admission_no, term: f.term, kind: input.special ? 'Special bus fee' : input.extra ? 'Extra bus fee' : 'Bus fee', amount: f.amount, paid_date: f.collected_date, receipt_no: f.receipt_no || '', fee_id: row.fee_id, source: 'fee import', record_status: 'Active', entered_by: user, entered_at: now }]);
+      if (f.admission_no && STUDENT_TERMS.includes(f.term)) tx.append('Student fees', [{ payment_id: `SF-${randomUUID().slice(0, 8)}`, admission_no: f.admission_no, term: f.term, kind: input.kind === 'Special bus fee' || input.special ? 'Special bus fee' : input.kind === 'Extra bus fee' || input.extra ? 'Extra bus fee' : 'Bus fee', amount: f.amount, paid_date: f.collected_date, receipt_no: f.receipt_no || '', fee_id: row.fee_id, source: input.source === 'import' || input.receipt_no ? 'fee import' : 'fees tab', record_status: 'Active', entered_by: user, entered_at: now }]);
       tx.append('Change log', [{ timestamp: now, user, action: 'Added', tab: 'Fee collections', record_id: bus.bus_no, field: f.term || 'fees', old_value: '', new_value: `₹${f.amount} collected on ${f.collected_date}` }]);
       return publicFee(row);
     });
@@ -1704,7 +1710,13 @@ export function createService(storage, { readBill = null, today = localToday, us
       if (!cur) throw new UserError('That fee entry was not found.', 404);
       const changed = Object.keys(f).filter((k) => String(cur[k] ?? '') !== String(f[k] ?? ''));
       if (changed.length) tx.update('Fee collections', (r) => r.fee_id === feeId, f);
-      if (changed.length) tx.update('Student fees', (r) => r.fee_id === feeId && r.record_status !== 'Removed', { term: f.term, amount: f.amount, paid_date: f.collected_date });
+      if (f.admission_no && !tx.read('Students').some((s) => s.record_status !== 'Removed' && String(s.admission_no) === f.admission_no)) throw new UserError('That student was not found.');
+      const kind = input.kind === 'Special bus fee' ? 'Special bus fee' : input.kind === 'Extra bus fee' ? 'Extra bus fee' : 'Bus fee';
+      const sfRows = tx.read('Student fees').filter((r) => r.fee_id === feeId && r.record_status !== 'Removed');
+      const adm = 'admission_no' in f ? f.admission_no : cur.admission_no || '';
+      if (sfRows.length && (changed.length || ('kind' in input && sfRows[0].kind !== kind))) tx.update('Student fees', (r) => r.fee_id === feeId && r.record_status !== 'Removed', { term: f.term, amount: f.amount, paid_date: f.collected_date, ...(adm ? { admission_no: adm } : {}), ...('kind' in input ? { kind } : {}) });
+      if (sfRows.length && !adm) tx.update('Student fees', (r) => r.fee_id === feeId, { record_status: 'Removed' }); // the student was taken off this payment
+      if (!sfRows.length && adm && STUDENT_TERMS.includes(f.term)) tx.append('Student fees', [{ payment_id: `SF-${randomUUID().slice(0, 8)}`, admission_no: adm, term: f.term, kind, amount: f.amount, paid_date: f.collected_date, receipt_no: cur.receipt_no || '', fee_id: feeId, source: 'fees tab', record_status: 'Active', entered_by: user, entered_at: now }]);
       for (const k of changed) tx.append('Change log', [{ timestamp: now, user, action: 'Edited', tab: 'Fee collections', record_id: cur.bus_no, field: k, old_value: String(cur[k] ?? ''), new_value: String(f[k] ?? '') }]);
       return { ...publicFee({ ...cur, ...f }), changed: changed.length > 0 };
     });

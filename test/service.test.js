@@ -1707,3 +1707,17 @@ test('village fees: a fee for each village (and a special fee for X and XII), li
   assert.equal((await service.getVillageFees()).villages[0].term_fee, '');
   assert.ok(storage.tables['Change log'].some((c) => c.tab === 'Village fees' && /term ₹3000, special ₹4500/.test(c.new_value)));
 });
+
+test('fees tab: a payment can name the student, who then shows with the class, and the payment counts for that student', async () => {
+  const storage = memoryStorage({ Buses: [{ bus_no: '01', active: true, status: 'On route' }], Students: [{ student_id: 'S1', name: 'Ravi', admission_no: 'A1', class_sec: 'VII-A', bus_no: '01' }, { student_id: 'S2', name: 'Moved', admission_no: 'A2', class_sec: 'V-B', bus_no: '02' }] });
+  const service = createService(storage, { today: () => '2026-12-01', user: 'test' });
+  await assert.rejects(service.addFee('01', { collected_date: '2026-06-02', term: 'Term 1', amount: 100, admission_no: 'NOPE' }), /student was not found/);
+  await service.addFee('01', { collected_date: '2026-06-02', term: 'Term 1', amount: 5000, admission_no: 'A1', kind: 'Bus fee' });
+  const f = await service.getFees('01');
+  assert.deepEqual(f.students.map((s) => s.admission_no), ['A1']);
+  assert.deepEqual([f.records[0].student_name, f.records[0].class_sec, f.records[0].admission_no], ['Ravi', 'VII-A', 'A1']);
+  const sf = (await storage.read('Student fees')).filter((r) => r.record_status !== 'Removed');
+  assert.deepEqual([sf.length, sf[0].admission_no, sf[0].term, sf[0].amount], [1, 'A1', 'Term 1', 5000]);
+  await service.updateFee(f.records[0].fee_id, { collected_date: '2026-06-02', term: 'Term 2', amount: 5000, admission_no: 'A1', kind: 'Bus fee' });
+  assert.equal((await storage.read('Student fees')).find((r) => r.record_status !== 'Removed').term, 'Term 2');
+});

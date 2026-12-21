@@ -2242,6 +2242,9 @@ async function renderFeesTab(busNo, slot) {
       <form class="trip-form" id="fee-form" novalidate>
         <div class="error full" id="fe-error" hidden></div>
         <div class="field"><label for="fe-date">Date collected<span class="req">*</span></label><input id="fe-date" type="date" max="${esc(data.today)}" value="${esc(data.today)}" required></div>
+        <div class="field"><label for="fe-student">Student</label><select id="fe-student"><option value="">— not for one student —</option>${data.students.map((s) => `<option value="${esc(s.admission_no)}">${esc(s.name)} · ${esc(s.class_sec || '—')} · ${esc(s.admission_no)}</option>`).join('')}</select>
+          <span class="hint">Choose the student who paid, so the pending fee is worked out correctly. Needs a term: Term 1, 2 or 3.</span></div>
+        <div class="field"><label for="fe-kind">Fee</label><select id="fe-kind"><option>Bus fee</option><option>Special bus fee</option><option>Extra bus fee</option></select></div>
         <div class="field"><label for="fe-term">Term (optional)</label><select id="fe-term"><option value="">—</option>${data.terms.map((t) => `<option>${esc(t)}</option>`).join('')}</select>
           <span class="hint">Only a label. Pick "All terms" when several terms were paid together.</span></div>
         <div class="field"><label for="fe-amount">Amount collected (₹)<span class="req">*</span></label><input id="fe-amount" type="number" min="0" step="0.01" inputmode="decimal" required></div>
@@ -2251,11 +2254,11 @@ async function renderFeesTab(busNo, slot) {
     </div>
     <div class="panel report-panel">
       <div class="panel-h"><h2>Fees collected · ${esc(busName(busNo))}</h2><span class="hint">Newest first</span></div>
-      <div class="tbl-wrap"><table><thead><tr><th>Date collected</th><th>Term</th><th>Amount</th><th>Note</th><th class="mgr-only">Actions</th></tr></thead>
+      <div class="tbl-wrap"><table><thead><tr><th>Date collected</th><th>Student</th><th>Class</th><th>Term</th><th>Amount</th><th>Note</th><th class="mgr-only">Actions</th></tr></thead>
       <tbody>${data.records.map((r) => `<tr>
-        <td>${fullDate(r.collected_date)}</td><td>${esc(r.term || '—')}</td><td class="mono"><b>${inr(r.amount)}</b></td><td>${esc(r.note || '—')}</td>
+        <td>${fullDate(r.collected_date)}</td><td>${r.student_name ? `<b>${esc(r.student_name)}</b><div class="hint">${esc(r.admission_no)}${r.kind && r.kind !== 'Bus fee' ? ` · ${esc(r.kind)}` : ''}</div>` : esc(r.admission_no || '—')}</td><td>${esc(r.class_sec || '—')}</td><td>${esc(r.term || '—')}</td><td class="mono"><b>${inr(r.amount)}</b></td><td>${esc(r.note || '—')}</td>
         <td class="tt-acts mgr-only"><button type="button" class="icon-btn" data-feedit="${esc(r.fee_id)}" aria-label="Edit this entry" title="Edit">${ICON_EDIT}</button><button type="button" class="icon-btn danger" data-feedel="${esc(r.fee_id)}" aria-label="Delete this entry" title="Delete">${ICON_TRASH}</button></td>
-      </tr>`).join('') || '<tr><td colspan="5" class="hint">No fees recorded yet.</td></tr>'}</tbody></table></div>
+      </tr>`).join('') || '<tr><td colspan="7" class="hint">No fees recorded yet.</td></tr>'}</tbody></table></div>
     </div>`;
 
   let editing = null;
@@ -2272,7 +2275,7 @@ async function renderFeesTab(busNo, slot) {
   q('fe-cancel').addEventListener('click', reset);
   form.addEventListener('submit', async (ev) => {
     ev.preventDefault();
-    const body = { collected_date: q('fe-date').value, term: q('fe-term').value, amount: q('fe-amount').value, note: q('fe-note').value };
+    const body = { collected_date: q('fe-date').value, term: q('fe-term').value, amount: q('fe-amount').value, note: q('fe-note').value, admission_no: q('fe-student').value, kind: q('fe-kind').value };
     q('fe-save').disabled = true;
     try {
       if (editing) { const r = await putJSON(`/api/fees/${encodeURIComponent(editing.fee_id)}`, body); toast(r.changed ? 'Saved.' : 'Nothing was changed.'); }
@@ -2289,6 +2292,9 @@ async function renderFeesTab(busNo, slot) {
     editing = r;
     q('fe-date').value = r.collected_date;
     q('fe-term').value = r.term;
+    if (r.admission_no && !data.students.some((s) => s.admission_no === r.admission_no)) q('fe-student').insertAdjacentHTML('beforeend', `<option value="${esc(r.admission_no)}">${esc(r.student_name || r.admission_no)} · ${esc(r.class_sec || '—')} · ${esc(r.admission_no)}</option>`); // a student who has since moved to another bus
+    q('fe-student').value = r.admission_no || '';
+    q('fe-kind').value = r.kind || 'Bus fee';
     q('fe-amount').value = r.amount;
     q('fe-note').value = r.note;
     q('fe-title').textContent = `Edit the entry of ${fullDate(r.collected_date)}`;
