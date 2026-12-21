@@ -13,6 +13,7 @@ import { createPostgresStorage } from './src/storage/postgres.js';
 import { createService } from './src/service.js';
 import { createLive } from './src/live.js';
 import { createAttendance } from './src/attendance.js';
+import { createStaff, betaWorkbook, staffWorkbook } from './src/staff.js';
 import { planFuelImport, applyFuelImport } from './src/fuel-import.js';
 import { planFeeImport, applyFeeImport, feeTemplate } from './src/fee-import.js';
 import { statementTemplate, kmSheetTemplate } from './src/fuel-import.js';
@@ -258,6 +259,7 @@ app.use(async (req, res, next) => {
     // every request gets a service that can only see its own organisation's data
     req.service = createService(storage.forSchool(req.user.school_id), { readBill, user: req.user.identifier });
     req.attendance = createAttendance(storage.forSchool(req.user.school_id), { user: req.user.identifier }); // who was on a bus on a trip
+    req.staff = createStaff(storage.forSchool(req.user.school_id), { user: req.user.identifier }); // drivers and cleaners: buses, attendance, weekly beta
     req.live = createLive(storage.forSchool(req.user.school_id), { user: req.user.identifier }); // the driver's phone app: trips, stops reached, bus positions
     return next();
   } catch (err) {
@@ -406,7 +408,13 @@ const ownRun = async (req) => {
   return run;
 };
 app.get('/api/buses/:busNo/run', wrap((req) => { ownBus(req, req.params.busNo); return req.live.currentRun(req.params.busNo).then((r) => r || { run: null }); }));
-app.post('/api/buses/:busNo/runs', wrap((req) => { ownBus(req, req.params.busNo); return req.live.startRun(req.params.busNo, req.body || {}); }));
+app.post('/api/buses/:busNo/runs', wrap(async (req) => {
+  ownBus(req, req.params.busNo);
+  const run = await req.live.startRun(req.params.busNo, req.body || {});
+  // pressing START marks the driver present that day (the person linked to this login); a problem here never stops the trip
+  if (isDriver(req)) await req.staff.markFromStart({ user_id: req.user.user_id, bus_no: req.params.busNo, date: run?.run?.run_date || run?.run_date }).catch(() => null);
+  return run;
+}));
 app.post('/api/runs/:runId/end', wrap(async (req) => { await ownRun(req); return req.live.endRun(req.params.runId); }));
 app.post('/api/runs/:runId/events', wrap(async (req) => { await ownRun(req); return req.live.recordEvent(req.params.runId, req.body || {}); }));
 app.post('/api/runs/:runId/positions', wrap(async (req) => { await ownRun(req); return req.live.addPositions(req.params.runId, req.body?.points); }));
@@ -466,6 +474,28 @@ app.get('/api/repeats', wrap((req) => req.service.getRepeats()));
 app.get('/api/reports/daily', wrap((req) => req.service.getDailyReport(String(req.query.start_date || ''), String(req.query.end_date || req.query.start_date || ''), String(req.query.bus_no || ''), { status: String(req.query.status || ''), late: String(req.query.late || ''), extra: String(req.query.extra || '') })));
 app.get('/api/reports/students', wrap((req) => req.service.getStudentReport()));
 // The bus fee of each village (admin staff and management): set it, and check which fee each student is linked to
+// Drivers and cleaners (admin staff and management)
+app.get('/api/staff', wrap((req) => req.staff.getStaff()));
+app.post('/api/staff', wrap((req) => req.staff.saveStaff(req.body || {})));
+app.post('/api/staff/remove', wrap((req) => req.staff.removeStaff(String((req.body || {}).staff_id || ''))));
+app.post('/api/staff/allocations', wrap((req) => req.staff.allocate(req.body || {})));
+app.post('/api/staff/allocations/remove', wrap((req) => req.staff.removeAllocation(String((req.body || {}).allocation_id || ''))));
+app.get('/api/staff/attendance', wrap((req) => req.staff.getAttendance(String(req.query.week || ''))));
+app.post('/api/staff/attendance', wrap((req) => req.staff.setAttendance(req.body || {})));
+app.get('/api/staff/beta', wrap((req) => req.staff.getBeta(String(req.query.week || ''))));
+app.get('/api/staff/beta.xlsx', async (req, res, next) => {
+  try {
+    const report = await req.staff.getBeta(String(req.query.week || ''));
+    res.set({ 'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'Content-Disposition': `attachment; filename="Beta ${report.week_start} to ${report.week_end}.xlsx"` });
+    res.send(await betaWorkbook(report));
+  } catch (err) { next(err); }
+});
+app.get('/api/staff.xlsx', async (req, res, next) => {
+  try {
+    res.set({ 'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'Content-Disposition': 'attachment; filename="Drivers and cleaners.xlsx"' });
+    res.send(await staffWorkbook(await req.staff.getStaff()));
+  } catch (err) { next(err); }
+});
 app.get('/api/village-fees', wrap((req) => req.service.getVillageFees()));
 app.post('/api/village-fees', wrap((req) => req.service.setVillageFee(req.body || {})));
 app.get('/api/village-fees/check', wrap((req) => req.service.getStudentReport()));

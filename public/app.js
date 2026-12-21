@@ -89,8 +89,8 @@ const reportTabs = (active) => { const students = ['studentreport', 'feestatus',
 
 // ---------- router
 
-const views = { attendance: viewAttendance, drive: () => viewDrive({ api, postJSON, main, esc, toast, getLists, role: userRole, bus: userBus }), approvals: viewApprovals, settings: viewSettings, users: viewUsers, fleet: viewFleet, outpasses: viewOutpasses, outpassprint: viewOutpassPrint, timetable: viewTimetable, charts: viewCharts, studentreport: viewStudentReport, admissionreport: viewAdmissionReport, feestatus: viewFeeStatus, villagefees: viewVillageFees, villagestudents: (key) => viewFeeStatus(`${key || ''}!!`), movementreport: viewMovementReport, monthlyyearlyreport: viewMonthlyYearlyReport, fuelreport: viewFuelReport, expensedetail: viewExpenseDetail, incomereport: viewMonthlyYearlyReport, latereport: viewLateReport, bus: viewBus, repeats: viewRepeats, new: viewNew, correct: viewCorrect, buses: viewBuses, import: viewImport, editbus: viewEditBus, changelog: viewChangeLog, tyres: viewTyres, tyrereport: viewTyreReport, tyrebill: viewTyreBill };
-const NAV_FOR = { attendance: '#attendance', drive: '#drive', approvals: '#approvals', settings: '#settings', users: '#users', fleet: '#fleet', outpasses: '#outpasses', outpassprint: '#outpasses', timetable: '#timetable', charts: '#charts', studentreport: '#monthlyyearlyreport', admissionreport: '#monthlyyearlyreport', feestatus: '#monthlyyearlyreport', villagefees: '#villagefees', villagestudents: '#monthlyyearlyreport', movementreport: '#monthlyyearlyreport', monthlyyearlyreport: '#monthlyyearlyreport', fuelreport: '#monthlyyearlyreport', expensedetail: '#monthlyyearlyreport', incomereport: '#monthlyyearlyreport', latereport: '#monthlyyearlyreport', bus: '#fleet', repeats: '#monthlyyearlyreport', new: '#new', correct: '#new', buses: '#buses', import: '#import', editbus: '#fleet', changelog: '#changelog', tyres: '#tyres', tyrereport: '#monthlyyearlyreport', tyrebill: '#new' };
+const views = { attendance: viewAttendance, drive: () => viewDrive({ api, postJSON, main, esc, toast, getLists, role: userRole, bus: userBus }), approvals: viewApprovals, settings: viewSettings, users: viewUsers, fleet: viewFleet, outpasses: viewOutpasses, outpassprint: viewOutpassPrint, timetable: viewTimetable, charts: viewCharts, studentreport: viewStudentReport, admissionreport: viewAdmissionReport, feestatus: viewFeeStatus, villagefees: viewVillageFees, drivers: viewDrivers, villagestudents: (key) => viewFeeStatus(`${key || ''}!!`), movementreport: viewMovementReport, monthlyyearlyreport: viewMonthlyYearlyReport, fuelreport: viewFuelReport, expensedetail: viewExpenseDetail, incomereport: viewMonthlyYearlyReport, latereport: viewLateReport, bus: viewBus, repeats: viewRepeats, new: viewNew, correct: viewCorrect, buses: viewBuses, import: viewImport, editbus: viewEditBus, changelog: viewChangeLog, tyres: viewTyres, tyrereport: viewTyreReport, tyrebill: viewTyreBill };
+const NAV_FOR = { attendance: '#attendance', drive: '#drive', approvals: '#approvals', settings: '#settings', users: '#users', fleet: '#fleet', outpasses: '#outpasses', outpassprint: '#outpasses', timetable: '#timetable', charts: '#charts', studentreport: '#monthlyyearlyreport', admissionreport: '#monthlyyearlyreport', feestatus: '#monthlyyearlyreport', villagefees: '#villagefees', drivers: '#drivers', villagestudents: '#monthlyyearlyreport', movementreport: '#monthlyyearlyreport', monthlyyearlyreport: '#monthlyyearlyreport', fuelreport: '#monthlyyearlyreport', expensedetail: '#monthlyyearlyreport', incomereport: '#monthlyyearlyreport', latereport: '#monthlyyearlyreport', bus: '#fleet', repeats: '#monthlyyearlyreport', new: '#new', correct: '#new', buses: '#buses', import: '#import', editbus: '#fleet', changelog: '#changelog', tyres: '#tyres', tyrereport: '#monthlyyearlyreport', tyrebill: '#new' };
 
 // Who is logged in. Management sees and edits everything; staff add data; a driver sees only their own bus (see src/permissions.js).
 // Until the account is known, assume the least access.
@@ -98,7 +98,7 @@ let isManager = false;
 let userRole = 'driver';
 let userBus = '';
 const MANAGER_ONLY = new Set(['fleet', 'charts', 'studentreport', 'admissionreport', 'feestatus', 'villagestudents', 'movementreport', 'monthlyyearlyreport', 'fuelreport', 'expensedetail', 'incomereport', 'latereport', 'repeats', 'tyrereport', 'changelog', 'correct', 'editbus', 'approvals', 'settings']); // staff may open Users (see and add), drivers may not
-const DRIVER_BLOCKED = new Set(['outpasses', 'outpassprint', 'tyres', 'tyrebill', 'new', 'users', 'villagefees']);
+const DRIVER_BLOCKED = new Set(['outpasses', 'outpassprint', 'tyres', 'tyrebill', 'new', 'users', 'villagefees', 'drivers']);
 // security and staff in charge each have only their own page(s)
 const ROLE_PAGES = { security: ['outpasses', 'outpassprint'], staff_in_charge: ['timetable', 'attendance'] };
 const pageAllowed = (name) => Boolean(views[name]) && (ROLE_PAGES[userRole] ? ROLE_PAGES[userRole].includes(name) : isManager || (!MANAGER_ONLY.has(name) && !(userRole === 'driver' && DRIVER_BLOCKED.has(name)) && !(userRole === 'staff' && name === 'drive')));
@@ -1158,6 +1158,146 @@ async function viewStudentReport() {
     tr.addEventListener('click', () => open(tr));
     tr.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(tr); } });
   });
+}
+
+// Drivers and cleaners: the people (bus, salary, beta, joining and leaving), their attendance by week, and the beta to pay each week. arg: "tab!week"
+async function viewDrivers(arg = '') {
+  const [tab = 'people', weekArg = ''] = arg.split('!');
+  const tabs = `<nav class="rtabs rtabs-main" aria-label="Drivers and cleaners">${[['people', 'People'], ['attendance', 'Attendance'], ['beta', 'Weekly beta']].map(([k, l]) => `<a href="#drivers/${k}${weekArg ? `!${weekArg}` : ''}" ${tab === k ? 'aria-current="page"' : ''}>${l}</a>`).join('')}</nav>`;
+  const n = (x) => Number(x).toLocaleString('en-IN');
+  const shortDay = (d) => `${['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'][(new Date(`${d}T00:00:00Z`).getUTCDay() + 6) % 7]} ${d.slice(8)}`;
+  const weekNav = (w, tabName) => `<div class="panel tt-head"><div class="fgroup"><label>Week</label><div class="btns" style="margin:0"><a class="btn ghost" href="#drivers/${tabName}!${shiftDay(w.week_start, -7)}">← Earlier</a> <b style="padding:0 10px;align-self:center">${fullDate(w.week_start)} to ${fullDate(w.week_end)}</b> <a class="btn ghost" href="#drivers/${tabName}!${shiftDay(w.week_start, 7)}">Later →</a> <a class="btn ghost" href="#drivers/${tabName}">This week</a></div></div>`;
+  const shiftDay = (d, k) => new Date(Date.parse(`${d}T00:00:00Z`) + k * 86400000).toISOString().slice(0, 10);
+
+  if (tab === 'attendance' || tab === 'beta') {
+    const w = await api(`/api/staff/${tab === 'beta' ? 'beta' : 'attendance'}?week=${encodeURIComponent(weekArg)}`);
+    if (tab === 'beta') {
+      main.innerHTML = `${tabs}<div class="topbar"><div><h1>Weekly beta</h1><p class="sub">Days present × the beta per day, for every driver and cleaner · a half day counts 0.5 · change the marks under Attendance</p></div></div>
+        ${weekNav(w, 'beta')}<div class="fgroup"><label>&nbsp;</label><a class="btn" href="/api/staff/beta.xlsx?week=${encodeURIComponent(w.week_start)}" download>Download Excel</a></div></div>
+        ${w.total.no_beta ? `<p class="hint" style="color:var(--warn)">${w.total.no_beta} ${w.total.no_beta === 1 ? 'person has' : 'people have'} days present but no beta per day: set it under People.</p>` : ''}
+        <div class="panel report-panel"><div class="tbl-wrap"><table><thead><tr><th>Role</th><th>Name</th><th>Bus</th>${w.days.map((d) => `<th class="num">${shortDay(d)}</th>`).join('')}<th class="num">Days present</th><th class="num">Beta per day</th><th class="num">Amount to pay</th></tr></thead>
+        <tbody>${w.rows.map((r) => `<tr><td>${esc(r.role)}</td><td><b>${esc(r.name)}</b></td><td>${esc(r.buses.map((b) => busName(b)).join(', ') || '—')}</td>${r.marks.map((m) => `<td class="num mono">${{ Present: 'P', 'Half day': 'H', Absent: 'A' }[m] || '·'}</td>`).join('')}<td class="num mono">${n(r.days_present)}</td><td class="num mono">${r.beta === '' ? '—' : inr(r.beta)}</td><td class="num mono"><b>${r.amount === '' ? '—' : inr(r.amount)}</b></td></tr>`).join('') || '<tr><td colspan="11" class="hint">Nobody is working in this week.</td></tr>'}</tbody>
+        <tfoot><tr><th colspan="3">Total</th>${w.days.map(() => '<th></th>').join('')}<th class="num mono">${n(w.total.days_present)}</th><th></th><th class="num mono">${inr(w.total.amount)}</th></tr></tfoot></table></div></div>`;
+      return;
+    }
+    main.innerHTML = `${tabs}<div class="topbar"><div><h1>Attendance of drivers and cleaners</h1><p class="sub">A driver is marked present by itself when they press START in the Drive page (App). Everything can be changed by hand (Hand).</p></div></div>
+      ${weekNav(w, 'attendance')}</div>
+      <div class="panel report-panel"><div class="tbl-wrap"><table><thead><tr><th>Role</th><th>Name</th><th>Bus</th>${w.days.map((d) => `<th class="num">${shortDay(d)}</th>`).join('')}<th class="num">Days</th></tr></thead>
+      <tbody>${w.rows.map((r) => `<tr data-staff="${esc(r.staff_id)}"><td>${esc(r.role)}</td><td><b>${esc(r.name)}</b></td><td>${esc(r.buses.map((b) => busName(b)).join(', ') || '—')}</td>${w.days.map((d) => {
+        const c = r.cells[d];
+        const off = d > w.today || (r.joined_date && d < r.joined_date) || (r.left_date && d > r.left_date);
+        return `<td class="num">${off ? '<span class="hint">·</span>' : `<select class="sa-mark" data-date="${d}" aria-label="${esc(r.name)} ${d}"><option value=""></option>${['Present', 'Half day', 'Absent'].map((st) => `<option ${c?.status === st ? 'selected' : ''}>${st}</option>`).join('')}</select>${c ? `<div class="hint">${c.source === 'App start' ? 'App' : 'Hand'}</div>` : ''}`}</td>`;
+      }).join('')}<td class="num mono sa-days">${n(r.days_present)}</td></tr>`).join('') || '<tr><td colspan="11" class="hint">Nobody is working in this week. Add people under People.</td></tr>'}</tbody></table></div></div>`;
+    $$('.sa-mark').forEach((sel) => sel.addEventListener('change', async () => {
+      const tr = sel.closest('tr');
+      sel.disabled = true;
+      try { await postJSON('/api/staff/attendance', { staff_id: tr.dataset.staff, date: sel.dataset.date, status: sel.value }); await viewDrivers(`attendance!${w.week_start}`); } catch (err) { toast(err.message); sel.disabled = false; }
+    }));
+    return;
+  }
+
+  const [d, users] = await Promise.all([api('/api/staff'), api('/api/users').catch(() => ({ users: [] }))]);
+  const logins = (users.users || []).filter((u) => u.role === 'driver' && u.status === 'active');
+  const loginName = (id) => { const u = logins.find((x) => String(x.user_id) === String(id)); return u ? u.name || u.email || u.phone : ''; };
+  main.innerHTML = `${tabs}<div class="topbar"><div><h1>Drivers and cleaners</h1><p class="sub">Who drives or cleans which bus, their salary and beta, joining and leaving dates, and substitutes for a bus</p></div><button class="btn" type="button" id="dr-add">+ Add a driver or cleaner</button></div>
+    <div class="panel tt-head"><div class="fgroup"><label for="dr-find">Search</label><input id="dr-find" type="search" placeholder="Name" autocomplete="off"></div>
+      <div class="fgroup"><label for="dr-role">Role</label><select id="dr-role"><option value="">All</option><option>Driver</option><option>Cleaner</option></select></div>
+      <div class="fgroup"><label for="dr-status">Status</label><select id="dr-status"><option value="Working">Working</option><option value="Left">Left</option><option value="">All</option></select></div>
+      <div class="fgroup"><label for="dr-bus">Bus</label><select id="dr-bus"><option value="">All buses</option>${d.buses.map((b) => `<option value="${esc(b)}">${esc(busName(b))}</option>`).join('')}</select></div>
+      <div class="fgroup"><label>&nbsp;</label><a class="btn ghost" href="/api/staff.xlsx" download>Download Excel</a></div></div>
+    <div class="panel report-panel"><div class="tbl-wrap"><table><thead><tr><th>Name</th><th>Role</th><th>Bus now</th><th>Substitute now</th><th class="num">Salary</th><th class="num">Beta per day</th><th>Phone</th><th>Joined</th><th>Left</th><th>App login</th><th></th></tr></thead>
+    <tbody>${d.staff.map((s) => `<tr data-staff="${esc(s.staff_id)}" data-text="${esc(s.name.toLowerCase())}" data-role="${esc(s.role)}" data-status="${esc(s.status)}" data-buses="${esc(s.allocations.map((a) => a.bus_no).join(' '))}"><td><b>${esc(s.name)}</b>${s.licence_no ? `<div class="hint">Licence ${esc(s.licence_no)}${s.licence_valid_until ? ` · until ${fullDate(s.licence_valid_until)}` : ''}</div>` : ''}</td><td>${esc(s.role)}</td>
+      <td>${s.buses_now.filter((b) => b.kind === 'Regular').map((b) => esc(busName(b.bus_no))).join(', ') || '<span class="hint">—</span>'}</td><td>${s.buses_now.filter((b) => b.kind === 'Substitute').map((b) => esc(busName(b.bus_no))).join(', ') || '<span class="hint">—</span>'}</td>
+      <td class="num mono">${s.salary === '' ? '—' : inr(s.salary)}</td><td class="num mono">${s.beta === '' ? '—' : inr(s.beta)}</td><td>${esc(s.phone || '—')}</td><td>${s.joined_date ? fullDate(s.joined_date) : '—'}</td><td>${s.left_date ? fullDate(s.left_date) : '—'}</td><td>${esc(loginName(s.user_id) || (s.user_id ? 'linked' : '—'))}</td>
+      <td class="tt-acts"><button type="button" class="btn ghost dr-bus">Buses</button> <button type="button" class="icon-btn dr-edit" aria-label="Edit ${esc(s.name)}" title="Edit">${ICON_EDIT}</button></td></tr>`).join('') || '<tr><td colspan="11" class="hint">No driver or cleaner has been added yet.</td></tr>'}</tbody></table></div></div>`;
+  const filter = () => {
+    const q = $('#dr-find').value.trim().toLowerCase();
+    const role = $('#dr-role').value;
+    const status = $('#dr-status').value;
+    const bus = $('#dr-bus').value;
+    $$('tbody tr[data-staff]').forEach((tr) => { tr.hidden = (Boolean(q) && !tr.dataset.text.includes(q)) || (Boolean(role) && tr.dataset.role !== role) || (Boolean(status) && tr.dataset.status !== status) || (Boolean(bus) && !tr.dataset.buses.split(' ').includes(bus)); });
+  };
+  ['dr-find', 'dr-role', 'dr-status', 'dr-bus'].forEach((id) => $(`#${id}`).addEventListener(id === 'dr-find' ? 'input' : 'change', filter));
+  filter();
+  const byId = (id) => d.staff.find((x) => x.staff_id === id);
+  const again = () => viewDrivers('people');
+
+  const personDialog = (s) => {
+    const dlg = document.createElement('dialog');
+    dlg.className = 'dlg';
+    const v = (k) => esc(s?.[k] ?? '');
+    dlg.innerHTML = `<form id="dp-form" novalidate><h2>${s ? 'Edit' : 'Add'} a driver or cleaner</h2><div class="error" id="dp-error" hidden></div>
+      <div class="dlg-grid">
+        <div class="field full"><label for="dp-name">Name<span class="req">*</span></label><input id="dp-name" maxlength="80" value="${v('name')}" autocomplete="off"></div>
+        <div class="field"><label for="dp-role">Role<span class="req">*</span></label><select id="dp-role"><option ${s?.role === 'Driver' || !s ? 'selected' : ''}>Driver</option><option ${s?.role === 'Cleaner' ? 'selected' : ''}>Cleaner</option></select></div>
+        <div class="field"><label for="dp-phone">Phone</label><input id="dp-phone" value="${v('phone')}" inputmode="tel"></div>
+        <div class="field"><label for="dp-salary">Salary (₹ a month)</label><input id="dp-salary" type="number" min="0" step="1" value="${v('salary')}"></div>
+        <div class="field"><label for="dp-beta">Beta (₹ a day)</label><input id="dp-beta" type="number" min="0" step="1" value="${v('beta')}"></div>
+        <div class="field"><label for="dp-joined">Date of joining</label><input id="dp-joined" type="date" value="${v('joined_date')}"></div>
+        <div class="field"><label for="dp-left">Date of leaving</label><input id="dp-left" type="date" value="${v('left_date')}"></div>
+        <div class="field"><label for="dp-licence">Licence no (drivers)</label><input id="dp-licence" value="${v('licence_no')}"></div>
+        <div class="field"><label for="dp-licvalid">Licence valid until</label><input id="dp-licvalid" type="date" value="${v('licence_valid_until')}"></div>
+        <div class="field full"><label for="dp-login">App login (a driver's attendance is marked when this login presses START)</label><select id="dp-login"><option value="">None</option>${logins.map((u) => `<option value="${esc(u.user_id)}" ${String(s?.user_id) === String(u.user_id) ? 'selected' : ''}>${esc(u.name || u.email || u.phone)}${u.bus_no ? ` · bus ${esc(u.bus_no)}` : ''}</option>`).join('')}</select></div>
+        <div class="field full"><label for="dp-notes">Notes</label><input id="dp-notes" maxlength="200" value="${v('notes')}"></div>
+      </div>
+      <div class="btns"><button class="btn ghost" type="button" id="dp-close">Close</button>${s ? '<button class="btn ghost danger" type="button" id="dp-del">Delete</button>' : ''}<button class="btn" type="submit">Save</button></div></form>`;
+    document.body.append(dlg);
+    dlg.addEventListener('close', () => dlg.remove());
+    const q = (id) => $(`#${id}`, dlg);
+    q('dp-close').addEventListener('click', () => dlg.close());
+    q('dp-del')?.addEventListener('click', async () => {
+      if (!confirm(`Delete ${s.name} with their bus lines? Their attendance marks stay. To keep the history, put a date of leaving instead.`)) return;
+      try { await postJSON('/api/staff/remove', { staff_id: s.staff_id }); dlg.close(); await again(); } catch (err) { q('dp-error').textContent = err.message; q('dp-error').hidden = false; }
+    });
+    q('dp-form').addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      try {
+        await postJSON('/api/staff', { staff_id: s?.staff_id || '', name: q('dp-name').value, role: q('dp-role').value, phone: q('dp-phone').value, salary: q('dp-salary').value, beta: q('dp-beta').value, joined_date: q('dp-joined').value, left_date: q('dp-left').value, licence_no: q('dp-licence').value, licence_valid_until: q('dp-licvalid').value, user_id: q('dp-login').value, notes: q('dp-notes').value });
+        listsCache = null; listsAge = 0;
+        dlg.close();
+        toast('Saved.');
+        await again();
+      } catch (err) { q('dp-error').textContent = err.message; q('dp-error').hidden = false; }
+    });
+    dlg.showModal();
+  };
+
+  const busDialog = (s) => {
+    const dlg = document.createElement('dialog');
+    dlg.className = 'dlg';
+    const today = d.today;
+    dlg.innerHTML = `<h2>Buses of ${esc(s.name)}</h2><div class="error" id="db-error" hidden></div>
+      <div class="tbl-wrap"><table><thead><tr><th>Bus</th><th>Kind</th><th>From</th><th>To</th><th></th></tr></thead><tbody>${s.allocations.map((a) => `<tr><td>${esc(busName(a.bus_no))}</td><td>${esc(a.kind)}</td><td>${fullDate(a.from_date)}</td><td>${a.to_date ? fullDate(a.to_date) : '<span class="hint">open</span>'}</td><td><button type="button" class="icon-btn danger" data-rm="${esc(a.allocation_id)}" aria-label="Remove this line" title="Remove">${ICON_TRASH}</button></td></tr>`).join('') || '<tr><td colspan="5" class="hint">No bus yet.</td></tr>'}</tbody></table></div>
+      <form id="db-form" novalidate><h3 style="margin:14px 0 6px">Put on a bus</h3><div class="dlg-grid">
+        <div class="field"><label for="db-bus">Bus</label><select id="db-bus">${d.buses.map((b) => `<option value="${esc(b)}">${esc(busName(b))}</option>`).join('')}</select></div>
+        <div class="field"><label for="db-kind">Kind</label><select id="db-kind"><option value="Regular">Regular (the bus's own ${s.role.toLowerCase()})</option><option value="Substitute">Substitute (for some days)</option></select></div>
+        <div class="field"><label for="db-from">From</label><input id="db-from" type="date" value="${today}"></div>
+        <div class="field"><label for="db-to">To <span class="hint" id="db-to-hint">(substitutes only)</span></label><input id="db-to" type="date"></div></div>
+        <p class="hint">A regular ${esc(s.role.toLowerCase())} replaces the bus's earlier regular one from that day, and the bus's name for it follows. A substitute covers the days from and to.</p>
+        <div class="btns"><button class="btn ghost" type="button" id="db-close">Close</button><button class="btn" type="submit">Add</button></div></form>`;
+    document.body.append(dlg);
+    dlg.addEventListener('close', () => dlg.remove());
+    const q = (id) => $(`#${id}`, dlg);
+    q('db-close').addEventListener('click', () => { dlg.close(); again(); });
+    $$('[data-rm]', dlg).forEach((b) => b.addEventListener('click', async () => {
+      if (!confirm('Remove this line?')) return;
+      try { await postJSON('/api/staff/allocations/remove', { allocation_id: b.dataset.rm }); dlg.close(); await again(); } catch (err) { q('db-error').textContent = err.message; q('db-error').hidden = false; }
+    }));
+    q('db-form').addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      try {
+        await postJSON('/api/staff/allocations', { staff_id: s.staff_id, bus_no: q('db-bus').value, kind: q('db-kind').value, from_date: q('db-from').value, to_date: q('db-to').value });
+        listsCache = null; listsAge = 0;
+        dlg.close();
+        toast('Saved.');
+        await again();
+      } catch (err) { q('db-error').textContent = err.message; q('db-error').hidden = false; }
+    });
+    dlg.showModal();
+  };
+  $('#dr-add').addEventListener('click', () => personDialog(null));
+  $$('.dr-edit').forEach((b) => b.addEventListener('click', () => personDialog(byId(b.closest('tr').dataset.staff))));
+  $$('.dr-bus').forEach((b) => b.addEventListener('click', () => busDialog(byId(b.closest('tr').dataset.staff))));
 }
 
 // Village fees: the bus fee of each village for one term (and a special fee for classes X and XII), and a list to check which fee each student is linked to.

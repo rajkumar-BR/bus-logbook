@@ -1,0 +1,100 @@
+// Drivers and cleaners: allocation to buses (regular and substitute), attendance (by hand and from START) and the weekly beta.
+
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import ExcelJS from 'exceljs';
+import { createStaff, mondayOf, betaWorkbook, staffWorkbook } from '../src/staff.js';
+
+function memoryStorage(initial = {}) {
+  const tables = Object.fromEntries(['Buses', 'Staff', 'Staff allocations', 'Staff attendance', 'Change log'].map((tab) => [tab, initial[tab] || []]));
+  return {
+    tables,
+    async read(tab) { return tables[tab].map((row) => ({ ...row })); },
+    async transact(fn) {
+      return fn({
+        read(tab) { return tables[tab].map((row) => ({ ...row })); },
+        append(tab, rows) { tables[tab].push(...rows.map((row) => ({ ...row }))); },
+        update(tab, match, patch) { return tables[tab].filter(match).map((row) => { Object.assign(row, patch); return { after: { ...row } }; }); },
+      });
+    },
+  };
+}
+const setup = (day = '2026-12-16') => { // a Wednesday
+  const storage = memoryStorage({ Buses: [{ bus_no: '01', active: true, driver_name: 'Old driver' }, { bus_no: '02', active: true }] });
+  const staff = createStaff(storage, { user: 'office', now: () => new Date(`${day}T10:00:00Z`), today: () => day });
+  return { storage, staff };
+};
+
+test('weeks run Monday to Sunday', () => {
+  assert.deepEqual([mondayOf('2026-12-16'), mondayOf('2026-12-14'), mondayOf('2026-12-20')], ['2026-12-14', '2026-12-14', '2026-12-14']);
+});
+
+test('a driver is added, put on a bus, and the bus shows the name; a new regular driver replaces the old one from that day; a substitute covers some days', async () => {
+  const { storage, staff } = setup();
+  await assert.rejects(staff.saveStaff({ name: 'A', role: 'Driver' }), /name/);
+  await assert.rejects(staff.saveStaff({ name: 'Ravi', role: 'Pilot' }), /Driver or Cleaner/);
+  await assert.rejects(staff.saveStaff({ name: 'Ravi', role: 'Driver', joined_date: '2026-05-02', left_date: '2026-05-01' }), /before the joining/);
+  const ravi = await staff.saveStaff({ name: 'Ravi', role: 'Driver', salary: 15000, beta: 300, joined_date: '2026-06-01', phone: '9000000001' });
+  const mani = await staff.saveStaff({ name: 'Mani', role: 'Driver', beta: 350, joined_date: '2026-12-10' });
+  const kala = await staff.saveStaff({ name: 'Kala', role: 'Cleaner', beta: 150 });
+  await staff.allocate({ staff_id: ravi.staff_id, bus_no: '01', from_date: '2026-06-01' });
+  assert.equal(storage.tables.Buses[0].driver_name, 'Ravi'); // the bus follows its regular driver
+  await staff.allocate({ staff_id: kala.staff_id, bus_no: '01', from_date: '2026-06-01' });
+  assert.equal(storage.tables.Buses[0].cleaner_name, 'Kala');
+  await assert.rejects(staff.allocate({ staff_id: mani.staff_id, bus_no: '01', kind: 'Substitute', from_date: '2026-12-17' }), /last day/);
+  await staff.allocate({ staff_id: mani.staff_id, bus_no: '01', kind: 'Substitute', from_date: '2026-12-17', to_date: '2026-12-18' });
+  let list = await staff.getStaff();
+  const by = Object.fromEntries(list.staff.map((s) => [s.name, s]));
+  assert.deepEqual(by.Ravi.buses_now, [{ bus_no: '01', kind: 'Regular' }]);
+  assert.deepEqual(by.Mani.buses_now, []); // his substitute days have not started: today is the 16th
+  // a new regular driver for the bus: Ravi's allocation ends the day before
+  await staff.allocate({ staff_id: mani.staff_id, bus_no: '01', from_date: '2026-12-16' });
+  list = await staff.getStaff();
+  const ravi2 = list.staff.find((s) => s.name === 'Ravi');
+  assert.equal(ravi2.allocations[0].to_date, '2026-12-15');
+  assert.deepEqual(ravi2.buses_now, []);
+  assert.equal(storage.tables.Buses[0].driver_name, 'Mani');
+  await assert.rejects(staff.allocate({ staff_id: ravi.staff_id, bus_no: '01', from_date: '2026-06-01' }), /Remove that line first|already/); // earlier than the current line of the bus
+  // leaving ends what is open
+  await staff.saveStaff({ staff_id: kala.staff_id, name: 'Kala', role: 'Cleaner', beta: 150, left_date: '2026-12-15' });
+  const kalaNow = (await staff.getStaff()).staff.find((s) => s.name === 'Kala');
+  assert.deepEqual([kalaNow.status, kalaNow.buses_now, kalaNow.allocations[0].to_date], ['Left', [], '2026-12-15']);
+});
+
+test('attendance by hand and from START, and the weekly beta: days present x beta, a half day counts 0.5', async () => {
+  const { staff } = setup();
+  const ravi = await staff.saveStaff({ name: 'Ravi', role: 'Driver', beta: 300, joined_date: '2026-06-01', user_id: '42' });
+  const kala = await staff.saveStaff({ name: 'Kala', role: 'Cleaner', beta: 150, joined_date: '2026-06-01' });
+  await staff.saveStaff({ name: 'Nobody beta', role: 'Cleaner', joined_date: '2026-06-01' });
+  await assert.rejects(staff.saveStaff({ name: 'Other', role: 'Driver', user_id: '42' }), /already linked/);
+  await staff.allocate({ staff_id: ravi.staff_id, bus_no: '01', from_date: '2026-06-01' });
+  // Monday and Tuesday by hand, Wednesday (today) from START
+  await staff.setAttendance({ staff_id: ravi.staff_id, date: '2026-12-14', status: 'Present' });
+  await staff.setAttendance({ staff_id: ravi.staff_id, date: '2026-12-15', status: 'Absent' });
+  await staff.setAttendance({ staff_id: kala.staff_id, date: '2026-12-14', status: 'Half day' });
+  await staff.setAttendance({ staff_id: kala.staff_id, date: '2026-12-15', status: 'Present' });
+  await assert.rejects(staff.setAttendance({ staff_id: ravi.staff_id, date: '2026-12-30', status: 'Present' }), /future/);
+  await assert.rejects(staff.setAttendance({ staff_id: ravi.staff_id, date: '2026-12-14', status: 'Late' }), /Present, Half day or Absent/);
+  assert.equal(await staff.markFromStart({ user_id: '99', bus_no: '01' }), null); // a login nobody is linked to
+  assert.deepEqual(await staff.markFromStart({ user_id: '42', bus_no: '01', date: '2026-12-16' }), { staff_id: ravi.staff_id, status: 'Present', kept: false });
+  // a second START the same day changes nothing; a mark made by hand is not overwritten by START
+  assert.equal((await staff.markFromStart({ user_id: '42', bus_no: '01', date: '2026-12-16' })).kept, true);
+  assert.equal((await staff.markFromStart({ user_id: '42', bus_no: '01', date: '2026-12-15' })).status, 'Absent');
+  const week = await staff.getAttendance('2026-12-16');
+  assert.deepEqual([week.week_start, week.week_end, week.rows.map((r) => r.name)], ['2026-12-14', '2026-12-20', ['Kala', 'Nobody beta', 'Ravi']]);
+  assert.deepEqual([week.rows[2].cells['2026-12-16'].source, week.rows[2].cells['2026-12-14'].source], ['App start', 'Manual']);
+  const beta = await staff.getBeta('2026-12-14');
+  const row = (n) => beta.rows.find((r) => r.name === n);
+  assert.deepEqual([row('Ravi').days_present, row('Ravi').amount, row('Ravi').buses], [2, 600, ['01']]); // Monday and Wednesday
+  assert.deepEqual([row('Kala').days_present, row('Kala').amount], [1.5, 225]);
+  assert.deepEqual([beta.total.days_present, beta.total.amount], [3.5, 825]);
+  await staff.setAttendance({ staff_id: ravi.staff_id, date: '2026-12-16', status: '' }); // taken away
+  assert.equal((await staff.getBeta('2026-12-14')).rows.find((r) => r.name === 'Ravi').days_present, 1);
+  // the Excel files
+  const read = async (buf) => { const wb = new ExcelJS.Workbook(); await wb.xlsx.load(buf); return wb; };
+  const wb = await read(await betaWorkbook(await staff.getBeta('2026-12-14')));
+  const ws = wb.getWorksheet('Weekly beta');
+  const last = ws.getRow(ws.rowCount - 2); // the total line is above the blank line and the note
+  assert.equal(last.getCell(1).value, 'Total');
+  assert.equal((await read(await staffWorkbook(await staff.getStaff()))).getWorksheet('Drivers and cleaners').rowCount, 4);
+});

@@ -1,0 +1,243 @@
+// Drivers and cleaners: who they are (joining and leaving dates, salary, beta per day), which bus each one is on (a regular driver or cleaner, or a substitute for some days),
+// their attendance (marked by hand, or by itself when a driver presses START in the Drive page) and the weekly beta: days present x beta per day.
+
+import { randomUUID } from 'node:crypto';
+import ExcelJS from 'exceljs';
+import { UserError } from './ai.js';
+
+export const ROLES = ['Driver', 'Cleaner'];
+export const STATUSES = ['Present', 'Half day', 'Absent'];
+const DAY = 86400000;
+const isDate = (v) => /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(`${v}T00:00:00Z`));
+const addDays = (d, n) => new Date(Date.parse(`${d}T00:00:00Z`) + n * DAY).toISOString().slice(0, 10);
+// the Monday of the week a date is in
+export const mondayOf = (d) => { const day = new Date(`${d}T00:00:00Z`).getUTCDay(); return addDays(d, -((day + 6) % 7)); };
+const num = (v, label) => {
+  const raw = String(v ?? '').trim();
+  if (raw === '') return '';
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n < 0 || n > 10000000) throw new UserError(`${label} must be an amount in rupees.`);
+  return Math.round(n * 100) / 100;
+};
+const day = (v, label) => { const d = String(v ?? '').trim(); if (d && !isDate(d)) throw new UserError(`${label} must be a date.`); return d; };
+const live = (rows) => rows.filter((r) => r.record_status !== 'Removed');
+
+export function createStaff(storage, { user = '', now = () => new Date(), today = () => now().toLocaleDateString('en-CA') } = {}) {
+  const stamp = () => now().toISOString().replace(/\.\d{3}Z$/, 'Z');
+  const activeOn = (a, d) => a.from_date <= d && (!a.to_date || a.to_date >= d);
+
+  // The driver and cleaner name shown on a bus follow its regular allocation of today (a bus with none keeps the name it has).
+  function syncBusNames(tx) {
+    const t = today();
+    const people = new Map(live(tx.read('Staff')).map((s) => [s.staff_id, s]));
+    for (const a of live(tx.read('Staff allocations'))) {
+      const s = people.get(a.staff_id);
+      if (a.kind !== 'Regular' || !s || !activeOn(a, t) || (s.left_date && s.left_date <= t)) continue;
+      const field = s.role === 'Driver' ? 'driver_name' : 'cleaner_name';
+      const bus = tx.read('Buses').find((b) => b.bus_no === a.bus_no);
+      if (bus && bus[field] !== s.name) tx.update('Buses', (b) => b.bus_no === a.bus_no, { [field]: s.name });
+    }
+  }
+
+  async function getStaff() {
+    const [people, allocations, buses] = await Promise.all([storage.read('Staff'), storage.read('Staff allocations'), storage.read('Buses')]);
+    const t = today();
+    const staff = live(people).filter((s) => s.staff_id).map((s) => {
+      const mine = live(allocations).filter((a) => a.staff_id === s.staff_id).sort((a, z) => String(z.from_date).localeCompare(String(a.from_date)));
+      const left = Boolean(s.left_date) && s.left_date <= t;
+      return {
+        staff_id: s.staff_id, name: s.name, role: s.role, phone: s.phone || '', licence_no: s.licence_no || '', licence_valid_until: s.licence_valid_until || '',
+        salary: s.salary === '' || s.salary == null ? '' : Number(s.salary), beta: s.beta === '' || s.beta == null ? '' : Number(s.beta),
+        joined_date: s.joined_date || '', left_date: s.left_date || '', user_id: s.user_id || '', notes: s.notes || '', status: left ? 'Left' : 'Working',
+        buses_now: left ? [] : mine.filter((a) => activeOn(a, t)).map((a) => ({ bus_no: a.bus_no, kind: a.kind })),
+        allocations: mine.map((a) => ({ allocation_id: a.allocation_id, bus_no: a.bus_no, from_date: a.from_date, to_date: a.to_date || '', kind: a.kind })),
+        entered_by: s.entered_by || '', entered_at: s.entered_at || '',
+      };
+    }).sort((a, z) => (a.status === 'Left') - (z.status === 'Left') || a.role.localeCompare(z.role) || a.name.localeCompare(z.name));
+    return { staff, buses: buses.filter((b) => b.bus_no && b.active !== false).map((b) => b.bus_no).sort(), today: t };
+  }
+
+  // Adds a person, or (with staff_id) changes one. A leaving date ends their allocations on that day.
+  async function saveStaff(input = {}) {
+    const name = String(input.name ?? '').trim().replace(/\s+/g, ' ').slice(0, 80);
+    if (name.length < 2) throw new UserError('Enter the name.');
+    const role = String(input.role ?? '').trim();
+    if (!ROLES.includes(role)) throw new UserError('Choose Driver or Cleaner.');
+    const f = {
+      name, role, phone: String(input.phone ?? '').trim().slice(0, 30), licence_no: String(input.licence_no ?? '').trim().slice(0, 40), licence_valid_until: day(input.licence_valid_until, 'The licence date'),
+      salary: num(input.salary, 'The salary'), beta: num(input.beta, 'The beta'), joined_date: day(input.joined_date, 'The joining date'), left_date: day(input.left_date, 'The leaving date'),
+      user_id: String(input.user_id ?? '').trim().slice(0, 60), notes: String(input.notes ?? '').trim().slice(0, 200),
+    };
+    if (f.joined_date && f.left_date && f.left_date < f.joined_date) throw new UserError('The leaving date is before the joining date.');
+    const id = String(input.staff_id ?? '').trim();
+    const t = stamp();
+    return storage.transact((tx) => {
+      const rows = live(tx.read('Staff'));
+      const cur = id ? rows.find((r) => r.staff_id === id) : null;
+      if (id && !cur) throw new UserError('That person was not found.', 404);
+      if (f.user_id) { const taken = rows.find((r) => r.user_id === f.user_id && r.staff_id !== id); if (taken) throw new UserError(`That app login is already linked to ${taken.name}.`); }
+      const staff_id = cur ? cur.staff_id : `SF-${randomUUID().slice(0, 8)}`;
+      const row = { staff_id, ...f, record_status: 'Active', entered_by: user, entered_at: t };
+      if (cur) {
+        const changed = Object.keys(f).filter((k) => String(cur[k] ?? '') !== String(f[k] ?? ''));
+        if (changed.length) tx.update('Staff', (r) => r.staff_id === staff_id, row);
+        for (const k of changed) tx.append('Change log', [{ timestamp: t, user, action: 'Edited', tab: 'Staff', record_id: name, field: k, old_value: String(cur[k] ?? ''), new_value: String(f[k] ?? '') }]);
+      } else {
+        tx.append('Staff', [row]);
+        tx.append('Change log', [{ timestamp: t, user, action: 'Added', tab: 'Staff', record_id: name, field: '', old_value: '', new_value: `${role}${f.joined_date ? `, joined ${f.joined_date}` : ''}` }]);
+      }
+      if (f.left_date) { // they leave: what is still open ends that day
+        tx.update('Staff allocations', (a) => a.staff_id === staff_id && a.record_status !== 'Removed' && (!a.to_date || a.to_date > f.left_date), { to_date: f.left_date });
+      }
+      syncBusNames(tx);
+      return { staff_id, name, role };
+    });
+  }
+
+  async function removeStaff(staffId) {
+    const t = stamp();
+    return storage.transact((tx) => {
+      const cur = live(tx.read('Staff')).find((r) => r.staff_id === staffId);
+      if (!cur) throw new UserError('That person was not found.', 404);
+      tx.update('Staff', (r) => r.staff_id === staffId, { record_status: 'Removed' });
+      tx.update('Staff allocations', (a) => a.staff_id === staffId, { record_status: 'Removed' });
+      tx.append('Change log', [{ timestamp: t, user, action: 'Removed', tab: 'Staff', record_id: cur.name, field: '', old_value: cur.role, new_value: '' }]);
+      return { removed: 1 };
+    });
+  }
+
+  // Puts a person on a bus from a date. A regular allocation replaces the person's earlier regular one and the bus's earlier regular driver (or cleaner) from that day;
+  // a substitute covers a bus for the days given (from and to).
+  async function allocate(input = {}) {
+    const staff_id = String(input.staff_id ?? '').trim();
+    const bus_no = String(input.bus_no ?? '').trim();
+    const kind = input.kind === 'Substitute' ? 'Substitute' : 'Regular';
+    const from_date = day(input.from_date, 'The from date') || today();
+    const to_date = day(input.to_date, 'The to date');
+    if (kind === 'Substitute' && !to_date) throw new UserError('A substitute needs the last day too.');
+    if (to_date && to_date < from_date) throw new UserError('The last day is before the first day.');
+    const t = stamp();
+    return storage.transact((tx) => {
+      const person = live(tx.read('Staff')).find((s) => s.staff_id === staff_id);
+      if (!person) throw new UserError('Choose the person.', 404);
+      if (!tx.read('Buses').some((b) => b.bus_no === bus_no && b.active !== false)) throw new UserError('Choose an active bus.', 404);
+      if (person.left_date && from_date > person.left_date) throw new UserError(`${person.name} left on ${person.left_date}.`);
+      const all = live(tx.read('Staff allocations'));
+      const people = new Map(live(tx.read('Staff')).map((s) => [s.staff_id, s]));
+      if (kind === 'Regular') {
+        // the same person, and anyone of the same role regular on this bus, stop the day before
+        const clash = all.filter((a) => a.kind === 'Regular' && (!a.to_date || a.to_date >= from_date) && (a.staff_id === staff_id || (a.bus_no === bus_no && people.get(a.staff_id)?.role === person.role)));
+        for (const a of clash) {
+          if (a.from_date >= from_date) throw new UserError(`${people.get(a.staff_id)?.name || 'Someone'} is already on Bus ${a.bus_no} from ${a.from_date}. Remove that line first, or choose a later date.`);
+          tx.update('Staff allocations', (r) => r.allocation_id === a.allocation_id, { to_date: addDays(from_date, -1) });
+        }
+      }
+      const allocation_id = `SA-${randomUUID().slice(0, 8)}`;
+      tx.append('Staff allocations', [{ allocation_id, staff_id, bus_no, from_date, to_date: to_date || '', kind, record_status: 'Active', entered_by: user, entered_at: t }]);
+      tx.append('Change log', [{ timestamp: t, user, action: 'Added', tab: 'Staff allocations', record_id: person.name, field: kind, old_value: '', new_value: `Bus ${bus_no} from ${from_date}${to_date ? ` to ${to_date}` : ''}` }]);
+      syncBusNames(tx);
+      return { allocation_id };
+    });
+  }
+
+  async function removeAllocation(allocationId) {
+    const t = stamp();
+    return storage.transact((tx) => {
+      const a = live(tx.read('Staff allocations')).find((r) => r.allocation_id === allocationId);
+      if (!a) throw new UserError('That line was not found.', 404);
+      tx.update('Staff allocations', (r) => r.allocation_id === allocationId, { record_status: 'Removed' });
+      const person = tx.read('Staff').find((s) => s.staff_id === a.staff_id);
+      tx.append('Change log', [{ timestamp: t, user, action: 'Removed', tab: 'Staff allocations', record_id: person?.name || a.staff_id, field: a.kind, old_value: `Bus ${a.bus_no} from ${a.from_date}${a.to_date ? ` to ${a.to_date}` : ''}`, new_value: '' }]);
+      return { removed: 1 };
+    });
+  }
+
+  // Attendance by hand: status '' takes the mark away.
+  async function setAttendance(input = {}) {
+    const staff_id = String(input.staff_id ?? '').trim();
+    const date = String(input.date ?? '').trim();
+    const status = String(input.status ?? '').trim();
+    if (!isDate(date) || date > today()) throw new UserError('Choose a date that is not in the future.');
+    if (status && !STATUSES.includes(status)) throw new UserError('Choose Present, Half day or Absent.');
+    const t = stamp();
+    return storage.transact((tx) => {
+      const person = live(tx.read('Staff')).find((s) => s.staff_id === staff_id);
+      if (!person) throw new UserError('Choose the person.', 404);
+      const cur = live(tx.read('Staff attendance')).find((r) => r.staff_id === staff_id && String(r.att_date).slice(0, 10) === date);
+      if (!status) { if (cur) tx.update('Staff attendance', (r) => r.staff_id === staff_id && String(r.att_date).slice(0, 10) === date, { record_status: 'Removed' }); return { staff_id, date, status: '' }; }
+      const mark = { status, source: 'Manual', marked_by: user, marked_at: t, record_status: 'Active' };
+      if (cur) tx.update('Staff attendance', (r) => r.staff_id === staff_id && String(r.att_date).slice(0, 10) === date, mark);
+      else tx.append('Staff attendance', [{ staff_id, att_date: date, bus_no: '', ...mark }]);
+      return { staff_id, date, status };
+    });
+  }
+
+  // A driver pressed START in the Drive page: the person linked to that login is present that day (a mark made by hand is left as it is).
+  async function markFromStart({ user_id, bus_no, date } = {}) {
+    if (!user_id) return null;
+    const d = date || today();
+    const t = stamp();
+    return storage.transact((tx) => {
+      const person = live(tx.read('Staff')).find((s) => s.user_id && s.user_id === String(user_id) && (!s.left_date || s.left_date >= d));
+      if (!person) return null;
+      const cur = live(tx.read('Staff attendance')).find((r) => r.staff_id === person.staff_id && String(r.att_date).slice(0, 10) === d);
+      if (cur) return { staff_id: person.staff_id, status: cur.status, kept: true };
+      tx.append('Staff attendance', [{ staff_id: person.staff_id, att_date: d, status: 'Present', source: 'App start', bus_no: String(bus_no || ''), marked_by: user, marked_at: t, record_status: 'Active' }]);
+      return { staff_id: person.staff_id, status: 'Present', kept: false };
+    });
+  }
+
+  // The people working in a week (Monday to Sunday) with their marks for each day.
+  async function getAttendance(week = '') {
+    const start = mondayOf(isDate(week) ? week : today());
+    const end = addDays(start, 6);
+    const [people, marks, allocations] = await Promise.all([storage.read('Staff'), storage.read('Staff attendance'), storage.read('Staff allocations')]);
+    const days = Array.from({ length: 7 }, (_, i) => addDays(start, i));
+    const rows = live(people).filter((s) => s.staff_id && (!s.joined_date || s.joined_date <= end) && (!s.left_date || s.left_date >= start)).map((s) => {
+      const mine = live(marks).filter((m) => m.staff_id === s.staff_id);
+      const cells = Object.fromEntries(days.map((d) => { const m = mine.find((x) => String(x.att_date).slice(0, 10) === d); return [d, m ? { status: m.status, source: m.source || 'Manual' } : null]; }));
+      const buses = [...new Set(live(allocations).filter((a) => a.staff_id === s.staff_id && a.from_date <= end && (!a.to_date || a.to_date >= start)).map((a) => a.bus_no))].sort();
+      const dayCount = days.reduce((n, d) => n + (cells[d]?.status === 'Present' ? 1 : cells[d]?.status === 'Half day' ? 0.5 : 0), 0);
+      return { staff_id: s.staff_id, name: s.name, role: s.role, buses, cells, days_present: dayCount, joined_date: s.joined_date || '', left_date: s.left_date || '', beta: s.beta === '' || s.beta == null ? '' : Number(s.beta) };
+    }).sort((a, z) => a.role.localeCompare(z.role) || a.name.localeCompare(z.name));
+    return { week_start: start, week_end: end, days, today: today(), rows };
+  }
+
+  // The beta to pay for a week: days present x the beta per day, for every driver and cleaner.
+  async function getBeta(week = '') {
+    const a = await getAttendance(week);
+    const rows = a.rows.map((r) => ({ staff_id: r.staff_id, name: r.name, role: r.role, buses: r.buses, days_present: r.days_present, beta: r.beta, amount: r.beta === '' ? '' : Math.round(r.days_present * r.beta * 100) / 100, marks: a.days.map((d) => r.cells[d]?.status || '') }));
+    const total = { days_present: rows.reduce((n, r) => n + r.days_present, 0), amount: Math.round(rows.reduce((n, r) => n + (Number(r.amount) || 0), 0) * 100) / 100, no_beta: rows.filter((r) => r.beta === '' && r.days_present > 0).length };
+    return { week_start: a.week_start, week_end: a.week_end, days: a.days, rows, total };
+  }
+
+  return { getStaff, saveStaff, removeStaff, allocate, removeAllocation, setAttendance, markFromStart, getAttendance, getBeta };
+}
+
+const mark = { Present: 'P', 'Half day': 'H', Absent: 'A', '': '' };
+export async function betaWorkbook(report) {
+  const wb = new ExcelJS.Workbook();
+  const ws = wb.addWorksheet('Weekly beta');
+  ws.addRow([`Beta to pay · ${report.week_start} to ${report.week_end}`]).font = { bold: true, size: 13 };
+  ws.addRow([]);
+  const dayNames = report.days.map((d) => `${['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'][report.days.indexOf(d)]} ${d.slice(8)}`);
+  ws.addRow(['Role', 'Name', 'Bus', ...dayNames, 'Days present', 'Beta per day', 'Amount to pay']).font = { bold: true };
+  for (const r of report.rows) ws.addRow([r.role, r.name, r.buses.join(', '), ...r.marks.map((m) => mark[m] ?? ''), r.days_present, r.beta, r.amount]);
+  ws.addRow(['Total', '', '', ...report.days.map(() => ''), report.total.days_present, '', report.total.amount]).font = { bold: true };
+  ws.addRow([]);
+  ws.addRow(['P = present, H = half day (counts 0.5), A = absent. Amount = days present x beta per day.']);
+  ws.columns.forEach((c, i) => { c.width = i === 1 ? 26 : i < 3 ? 12 : 11; });
+  return Buffer.from(await wb.xlsx.writeBuffer());
+}
+export async function staffWorkbook(data) {
+  const wb = new ExcelJS.Workbook();
+  const ws = wb.addWorksheet('Drivers and cleaners');
+  ws.addRow(['Name', 'Role', 'Status', 'Bus now', 'Substitute now', 'Phone', 'Licence no', 'Licence valid until', 'Salary', 'Beta per day', 'Joined', 'Left', 'Entered by']).font = { bold: true };
+  for (const s of data.staff) ws.addRow([s.name, s.role, s.status, s.buses_now.filter((b) => b.kind === 'Regular').map((b) => b.bus_no).join(', '), s.buses_now.filter((b) => b.kind === 'Substitute').map((b) => b.bus_no).join(', '), s.phone, s.licence_no, s.licence_valid_until, s.salary, s.beta, s.joined_date, s.left_date, s.entered_by]);
+  ws.columns.forEach((c, i) => { c.width = [26, 10, 10, 10, 14, 14, 16, 18, 10, 12, 12, 12, 16][i]; });
+  const hs = wb.addWorksheet('Bus allocations');
+  hs.addRow(['Name', 'Role', 'Bus', 'Kind', 'From', 'To']).font = { bold: true };
+  for (const s of data.staff) for (const a of s.allocations) hs.addRow([s.name, s.role, a.bus_no, a.kind, a.from_date, a.to_date]);
+  hs.columns.forEach((c, i) => { c.width = [26, 10, 8, 12, 12, 12][i]; });
+  return Buffer.from(await wb.xlsx.writeBuffer());
+}

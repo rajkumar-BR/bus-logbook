@@ -122,6 +122,20 @@ export const TABS = {
     ['school_id', 'text'], ['village_key', 'text'], ['village', 'text'], ['term_fee', 'number'], ['special_fee', 'number'],
     ['record_status', 'text'], ['entered_by', 'text'], ['entered_at', 'datetime'],
   ],
+  // Drivers and cleaners: who they are, which bus they are on (regular, or a substitute for some days) and their attendance. user_id = their login in the driver app.
+  Staff: [
+    ['school_id', 'text'], ['staff_id', 'text'], ['name', 'text'], ['role', 'text'], ['phone', 'text'], ['licence_no', 'text'], ['licence_valid_until', 'date'],
+    ['salary', 'number'], ['beta', 'number'], ['joined_date', 'date'], ['left_date', 'date'], ['user_id', 'text'], ['notes', 'text'],
+    ['record_status', 'text'], ['entered_by', 'text'], ['entered_at', 'datetime'],
+  ],
+  'Staff allocations': [
+    ['school_id', 'text'], ['allocation_id', 'text'], ['staff_id', 'text'], ['bus_no', 'text'], ['from_date', 'date'], ['to_date', 'date'], ['kind', 'text'],
+    ['record_status', 'text'], ['entered_by', 'text'], ['entered_at', 'datetime'],
+  ],
+  'Staff attendance': [
+    ['school_id', 'text'], ['staff_id', 'text'], ['att_date', 'date'], ['status', 'text'], ['source', 'text'], ['bus_no', 'text'],
+    ['record_status', 'text'], ['marked_by', 'text'], ['marked_at', 'datetime'],
+  ],
   Outpasses: [
     ['school_id', 'text'], ['outpass_id', 'text'], ['pass_no', 'text'], ['out_date', 'date'], ['out_time', 'text'], ['bus_no', 'text'], ['other_vehicle', 'text'],
     ['return_date', 'date'], ['return_time', 'text'], ['reason', 'text'], ['status', 'text'], ['returned_at', 'text'],
