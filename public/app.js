@@ -1180,12 +1180,51 @@ async function viewDrivers(arg = '') {
   if (tab === 'attendance' || tab === 'beta') {
     const w = await api(`/api/staff/${tab === 'beta' ? 'beta' : 'attendance'}?week=${encodeURIComponent(weekArg)}`);
     if (tab === 'beta') {
-      main.innerHTML = `${tabs}<div class="topbar"><div><h1>Weekly beta</h1><p class="sub">Days present × the beta per day, for every driver and cleaner · a half day counts 0.5 · change the marks under Attendance</p></div></div>
-        ${weekNav(w, 'beta')}<div class="fgroup"><label>&nbsp;</label><a class="btn" href="/api/staff/beta.xlsx?week=${encodeURIComponent(w.week_start)}" download>Download Excel</a></div></div>
+      const cols = 3 + w.days.length + 8;
+      main.innerHTML = `${tabs}<div class="topbar"><div><h1>Weekly beta</h1><p class="sub">Days present × the beta per day, plus any extra pay, for every driver and cleaner · a half day counts 0.5 · change the marks under Attendance · what is marked paid is booked to the bus as an expense (Driver beta or Cleaner beta)</p></div></div>
+        ${weekNav(w, 'beta')}<div class="fgroup"><label>&nbsp;</label><button class="btn" type="button" id="wb-paid-all" title="Marks everyone who has not been marked paid as paid what they are due for this week">Mark all paid</button> <a class="btn ghost" href="/api/staff/beta.xlsx?week=${encodeURIComponent(w.week_start)}" download>Download Excel</a></div></div>
         ${w.total.no_beta ? `<p class="hint" style="color:var(--warn)">${w.total.no_beta} ${w.total.no_beta === 1 ? 'person has' : 'people have'} days present but no beta per day: set it under People.</p>` : ''}
-        <div class="panel report-panel"><div class="tbl-wrap"><table><thead><tr><th>Role</th><th>Name</th><th>Bus</th>${w.days.map((d) => `<th class="num">${shortDay(d)}</th>`).join('')}<th class="num">Days present</th><th class="num">Beta per day</th><th class="num">Amount to pay</th><th class="num" title="The beta recorded as paid for this week">Paid (recorded)</th></tr></thead>
-        <tbody>${w.rows.map((r) => `<tr><td>${esc(r.role)}</td><td><b>${esc(r.name)}</b></td><td>${esc(r.buses.map((b) => busName(b)).join(', ') || '—')}</td>${r.marks.map((m) => `<td class="num mono">${{ Present: 'P', 'Half day': 'H', Absent: 'A' }[m] || '·'}</td>`).join('')}<td class="num mono">${n(r.days_present)}</td><td class="num mono">${r.beta === '' ? '—' : inr(r.beta)}</td><td class="num mono"><b>${r.amount === '' ? '—' : inr(r.amount)}</b></td><td class="num mono">${r.paid ? inr(r.paid) : '—'}</td></tr>`).join('') || '<tr><td colspan="12" class="hint">Nobody is working in this week.</td></tr>'}</tbody>
-        <tfoot><tr><th colspan="3">Total</th>${w.days.map(() => '<th></th>').join('')}<th class="num mono">${n(w.total.days_present)}</th><th></th><th class="num mono">${inr(w.total.amount)}</th><th class="num mono">${w.total.paid ? inr(w.total.paid) : '—'}</th></tr></tfoot></table></div></div>`;
+        <div class="panel report-panel"><div class="tbl-wrap"><table><thead><tr><th>Role</th><th>Name</th><th>Bus</th>${w.days.map((d) => `<th class="num">${shortDay(d)}</th>`).join('')}<th class="num">Days present</th><th class="num">Beta per day</th><th class="num">Days × beta</th><th class="num" title="Extra pay for this week, for example work on a holiday">Extra pay</th><th class="num">Total to pay</th><th class="num">Paid</th><th class="num">Balance</th></tr></thead>
+        <tbody>${w.rows.map((r) => `<tr data-staff="${esc(r.staff_id)}"><td>${esc(r.role)}</td><td><b>${esc(r.name)}</b></td><td>${esc(r.buses.map((b) => busName(b)).join(', ') || '—')}</td>${r.marks.map((m) => `<td class="num mono">${{ Present: 'P', 'Half day': 'H', Absent: 'A' }[m] || '·'}</td>`).join('')}<td class="num mono">${n(r.days_present)}</td><td class="num mono">${r.beta === '' ? '—' : inr(r.beta)}</td><td class="num mono">${r.amount === '' ? '—' : inr(r.amount)}</td>
+          <td class="num mono"><button type="button" class="text-link wb-extra" title="${esc(r.extra_comment || 'Add or change the extra pay of this week')}">${r.extra ? inr(r.extra) : '+ add'}</button>${r.extra_comment ? `<div class="hint">${esc(r.extra_comment)}</div>` : ''}</td>
+          <td class="num mono"><b>${r.total === '' ? '—' : inr(r.total)}</b></td>
+          <td class="num mono">${r.paid === '' ? (r.total > 0 ? '<button type="button" class="btn ghost wb-pay">Mark paid</button>' : '—') : `${r.paid_source === 'sheet' ? `${inr(r.paid)}<div class="hint">from the sheet</div>` : `<button type="button" class="text-link wb-pay">${inr(r.paid)}</button><div class="hint">${r.paid_date ? fullDate(r.paid_date) : ''}</div>`}`}</td>
+          <td class="num mono">${r.balance === '' ? '—' : r.balance === 0 ? '<span class="hint">0</span>' : `<b>${inr(r.balance)}</b>`}</td></tr>`).join('') || `<tr><td colspan="${cols}" class="hint">Nobody is working in this week.</td></tr>`}</tbody>
+        <tfoot><tr><th colspan="3">Total</th>${w.days.map(() => '<th></th>').join('')}<th class="num mono">${n(w.total.days_present)}</th><th></th><th class="num mono">${inr(w.total.amount)}</th><th class="num mono">${inr(w.total.extra)}</th><th class="num mono">${inr(w.total.total)}</th><th class="num mono">${inr(w.total.paid)}</th><th class="num mono">${inr(w.total.balance)}</th></tr></tfoot></table></div></div>`;
+      const row = (el) => w.rows.find((x) => x.staff_id === el.closest('tr').dataset.staff);
+      const reload = () => viewDrivers(`beta!${w.week_start}`);
+      const dialog = (title, bodyHtml, onSave, onRemove) => {
+        const dlg = document.createElement('dialog');
+        dlg.className = 'dlg';
+        dlg.innerHTML = `<form novalidate><h2>${esc(title)}</h2><div class="error" id="wd-error" hidden></div><div class="dlg-grid">${bodyHtml}</div><div class="btns"><button class="btn ghost" type="button" id="wd-close">Close</button>${onRemove ? '<button class="btn ghost danger" type="button" id="wd-remove">Take it away</button>' : ''}<button class="btn" type="submit">Save</button></div></form>`;
+        document.body.append(dlg);
+        dlg.addEventListener('close', () => dlg.remove());
+        const fail = (err) => { $('#wd-error', dlg).textContent = err.message; $('#wd-error', dlg).hidden = false; };
+        $('#wd-close', dlg).addEventListener('click', () => dlg.close());
+        $('#wd-remove', dlg)?.addEventListener('click', async () => { try { await onRemove(); dlg.close(); await reload(); } catch (err) { fail(err); } });
+        $('form', dlg).addEventListener('submit', async (ev) => { ev.preventDefault(); try { await onSave(dlg); dlg.close(); await reload(); } catch (err) { fail(err); } });
+        dlg.showModal();
+      };
+      $$('.wb-extra').forEach((btn) => btn.addEventListener('click', () => {
+        const r = row(btn);
+        dialog(`Extra pay of ${r.name}`, `<p class="hint full">For the week of ${fullDate(w.week_start)}, for example work on a holiday. It is added to the total to pay.</p>
+          <div class="field"><label for="wx-amount">Extra amount (₹)</label><input id="wx-amount" type="number" min="0" step="1" value="${esc(r.extra)}"></div>
+          <div class="field full"><label for="wx-comment">Comment</label><input id="wx-comment" maxlength="200" value="${esc(r.extra_comment)}" placeholder="What the extra work was"></div>`,
+        (dlg) => postJSON('/api/staff/extra-pay', { staff_id: r.staff_id, week: w.week_start, amount: $('#wx-amount', dlg).value, comment: $('#wx-comment', dlg).value }),
+        r.extra ? () => postJSON('/api/staff/extra-pay', { staff_id: r.staff_id, week: w.week_start, amount: '' }) : null);
+      }));
+      $$('.wb-pay').forEach((btn) => btn.addEventListener('click', () => {
+        const r = row(btn);
+        dialog(`Paid to ${r.name}`, `<p class="hint full">For the week of ${fullDate(w.week_start)}: total to pay ${r.total === '' ? '—' : inr(r.total)}. The amount paid is booked to the bus as a ${r.role === 'Cleaner' ? 'Cleaner' : 'Driver'} beta expense.</p>
+          <div class="field"><label for="wp-amount">Amount paid (₹)</label><input id="wp-amount" type="number" min="0" step="1" value="${esc(r.paid === '' ? r.total : r.paid)}"></div>
+          <div class="field"><label for="wp-date">Date paid</label><input id="wp-date" type="date" max="${esc(w.today)}" value="${esc(r.paid_date || w.today)}"></div>`,
+        (dlg) => postJSON('/api/staff/paid', { staff_id: r.staff_id, week: w.week_start, amount: $('#wp-amount', dlg).value, paid_date: $('#wp-date', dlg).value }),
+        r.paid !== '' ? () => postJSON('/api/staff/paid', { staff_id: r.staff_id, week: w.week_start, amount: '' }) : null);
+      }));
+      $('#wb-paid-all').addEventListener('click', async () => {
+        if (!confirm(`Mark everyone who is not paid yet as paid what they are due for this week? It is booked to the buses as expenses.`)) return;
+        try { const r = await postJSON('/api/staff/paid/all', { week: w.week_start }); toast(`${r.paid} marked paid.${r.skipped.length ? ` ${r.skipped.length} could not be: ${r.skipped.slice(0, 2).join('; ')}` : ''}`); await reload(); } catch (err) { toast(err.message); }
+      });
       return;
     }
     main.innerHTML = `${tabs}<div class="topbar"><div><h1>Attendance of drivers and cleaners</h1><p class="sub">A driver is marked present by itself when they press START in the Drive page (App update). Everything can be changed by hand (Manual update).</p></div></div>

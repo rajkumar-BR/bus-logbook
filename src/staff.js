@@ -248,9 +248,115 @@ export function createStaff(storage, { user = '', now = () => new Date(), today 
   // The beta to pay for a week: days present x the beta per day, for every driver and cleaner.
   async function getBeta(week = '') {
     const a = await getAttendance(week);
-    const rows = a.rows.map((r) => ({ staff_id: r.staff_id, name: r.name, role: r.role, buses: r.buses, days_present: r.days_present, beta: r.beta, paid: r.paid, amount: r.beta === '' ? '' : Math.round(r.days_present * r.beta * 100) / 100, marks: a.days.map((d) => r.cells[d]?.status || '') }));
-    const total = { days_present: rows.reduce((n, r) => n + r.days_present, 0), amount: Math.round(rows.reduce((n, r) => n + (Number(r.amount) || 0), 0) * 100) / 100, no_beta: rows.filter((r) => r.beta === '' && r.days_present > 0).length, paid: Math.round(rows.reduce((n, r) => n + r.paid, 0) * 100) / 100 };
+    const [extras, payments] = await Promise.all([storage.read('Staff extra pay'), storage.read('Staff payments')]);
+    const r2 = (n) => Math.round(n * 100) / 100;
+    const rows = a.rows.map((r) => {
+      const amount = r.beta === '' ? '' : r2(r.days_present * r.beta);
+      const extra = live(extras).find((x) => x.staff_id === r.staff_id && String(x.week_start).slice(0, 10) === a.week_start);
+      const pays = live(payments).filter((p) => p.staff_id === r.staff_id && String(p.week_start).slice(0, 10) === a.week_start);
+      const paid = r2(pays.reduce((n, p) => n + (Number(p.amount) || 0), 0));
+      const app = pays.find((p) => p.source === 'app');
+      const extraAmount = extra ? Number(extra.amount) || 0 : 0;
+      const total = amount === '' && !extraAmount ? '' : r2((Number(amount) || 0) + extraAmount);
+      return {
+        staff_id: r.staff_id, name: r.name, role: r.role, buses: r.buses, days_present: r.days_present, beta: r.beta, amount,
+        extra: extraAmount || '', extra_comment: extra?.comment || '', total, paid: pays.length ? paid : '', paid_date: app?.paid_date ? String(app.paid_date).slice(0, 10) : '',
+        paid_source: pays.length ? (app ? 'app' : 'sheet') : '', balance: total === '' ? '' : r2(total - paid), marks: a.days.map((d) => r.cells[d]?.status || ''),
+      };
+    });
+    const sum = (k) => r2(rows.reduce((n, r) => n + (Number(r[k]) || 0), 0));
+    const total = { days_present: rows.reduce((n, r) => n + r.days_present, 0), amount: sum('amount'), extra: sum('extra'), total: sum('total'), paid: sum('paid'), balance: sum('balance'), no_beta: rows.filter((r) => r.beta === '' && r.days_present > 0).length };
     return { week_start: a.week_start, week_end: a.week_end, days: a.days, rows, total };
+  }
+
+  // Extra pay for a week (work on a holiday and the like): an amount and a comment for a person; blank amount takes it away.
+  async function setExtraPay(input = {}) {
+    const staff_id = String(input.staff_id ?? '').trim();
+    const week = isDate(String(input.week ?? '')) ? mondayOf(String(input.week)) : '';
+    if (!week) throw new UserError('Choose the week.');
+    const raw = String(input.amount ?? '').trim();
+    const amount = raw === '' ? 0 : Number(raw);
+    if (!Number.isFinite(amount) || amount < 0 || amount > 10000000) throw new UserError('The extra pay must be an amount in rupees.');
+    const comment = String(input.comment ?? '').trim().replace(/\s+/g, ' ').slice(0, 200);
+    const t = stamp();
+    return storage.transact((tx) => {
+      const person = live(tx.read('Staff')).find((s) => s.staff_id === staff_id);
+      if (!person) throw new UserError('Choose the person.', 404);
+      const same = (r) => r.staff_id === staff_id && String(r.week_start).slice(0, 10) === week && r.record_status !== 'Removed';
+      const cur = tx.read('Staff extra pay').find(same);
+      if (!amount) { if (cur) tx.update('Staff extra pay', same, { record_status: 'Removed' }); }
+      else if (cur) tx.update('Staff extra pay', same, { amount: Math.round(amount * 100) / 100, comment, entered_by: user, entered_at: t });
+      else tx.append('Staff extra pay', [{ staff_id, week_start: week, amount: Math.round(amount * 100) / 100, comment, record_status: 'Active', entered_by: user, entered_at: t }]);
+      if (cur || amount) tx.append('Change log', [{ timestamp: t, user, action: amount ? (cur ? 'Edited' : 'Added') : 'Removed', tab: 'Staff extra pay', record_id: person.name, field: week, old_value: cur ? `₹${cur.amount} ${cur.comment || ''}`.trim() : '', new_value: amount ? `₹${amount} ${comment}`.trim() : '' }]);
+      return { staff_id, week, amount: amount || '', comment };
+    });
+  }
+
+  // The bus a person's pay of a week is booked to: their regular bus in the week, else a bus they covered.
+  const busOfWeek = (allocations, staff_id, start, end) => {
+    const mine = live(allocations).filter((a) => a.staff_id === staff_id && a.from_date <= end && (!a.to_date || a.to_date >= start));
+    return (mine.find((a) => a.kind === 'Regular') || mine[0])?.bus_no || '';
+  };
+
+  // Records what was paid to a person for a week (blank amount takes the payment back) and books it as a bus expense: "Driver beta" (drivers, casual leave drivers)
+  // or "Cleaner beta". A payment loaded from the sheet is already in the expenses, so it is not changed here.
+  async function setPaid(input = {}) {
+    const staff_id = String(input.staff_id ?? '').trim();
+    const week = isDate(String(input.week ?? '')) ? mondayOf(String(input.week)) : '';
+    if (!week) throw new UserError('Choose the week.');
+    const raw = String(input.amount ?? '').trim();
+    const amount = raw === '' ? 0 : Number(raw);
+    if (!Number.isFinite(amount) || amount < 0 || amount > 10000000) throw new UserError('Enter the amount paid in rupees.');
+    const paidDate = String(input.paid_date ?? '').trim() || today();
+    if (!isDate(paidDate) || paidDate > today()) throw new UserError('The date paid cannot be in the future.');
+    const end = addDays(week, 6);
+    const t = stamp();
+    return storage.transact((tx) => {
+      const person = live(tx.read('Staff')).find((s) => s.staff_id === staff_id);
+      if (!person) throw new UserError('Choose the person.', 404);
+      const mine = live(tx.read('Staff payments')).filter((p) => p.staff_id === staff_id && String(p.week_start).slice(0, 10) === week);
+      if (mine.some((p) => p.source !== 'app')) throw new UserError('This week was loaded from the payment sheet and is already in the bus expenses. It cannot be changed here.');
+      const cur = mine[0];
+      const category = person.role === 'Cleaner' ? 'Cleaner beta' : 'Driver beta';
+      const bus_no = busOfWeek(tx.read('Staff allocations'), staff_id, week, end);
+      const expenseDate = end > today() ? today() : end;
+      const note = `Weekly beta · week of ${week} · ${person.name} ${Math.round(amount * 100) / 100}`;
+      if (!amount) {
+        if (cur) {
+          tx.update('Staff payments', (p) => p.payment_id === cur.payment_id, { record_status: 'Removed' });
+          if (cur.expense_id) tx.update('Expense items', (x) => x.expense_id === cur.expense_id, { record_status: 'Removed' });
+          tx.append('Change log', [{ timestamp: t, user, action: 'Removed', tab: 'Staff payments', record_id: person.name, field: week, old_value: `₹${cur.amount} paid`, new_value: '' }]);
+        }
+        return { staff_id, week, paid: '' };
+      }
+      if (!bus_no) throw new UserError(`Put ${person.name} on a bus first: the pay is booked to the bus as an expense.`);
+      const rounded = Math.round(amount * 100) / 100;
+      if (cur) {
+        tx.update('Staff payments', (p) => p.payment_id === cur.payment_id, { amount: rounded, paid_date: paidDate, entered_by: user, entered_at: t });
+        if (cur.expense_id) tx.update('Expense items', (x) => x.expense_id === cur.expense_id, { bus_no, expense_date: expenseDate, category, amount: rounded, note, record_status: 'Active' });
+        tx.append('Change log', [{ timestamp: t, user, action: 'Edited', tab: 'Staff payments', record_id: person.name, field: week, old_value: `₹${cur.amount}`, new_value: `₹${rounded}` }]);
+      } else {
+        const expense_id = `X-${expenseDate}-${bus_no}-B${randomUUID().slice(0, 6)}`;
+        tx.append('Expense items', [{ expense_id, bus_no, expense_date: expenseDate, category, amount: rounded, note, record_status: 'Active', entered_by: user, entered_at: t }]);
+        tx.append('Staff payments', [{ payment_id: `SP-${randomUUID().slice(0, 8)}`, staff_id, kind: 'Beta', week_start: week, week_end: end, amount: rounded, source: 'app', paid_date: paidDate, expense_id, record_status: 'Active', entered_by: user, entered_at: t }]);
+        tx.append('Change log', [{ timestamp: t, user, action: 'Added', tab: 'Staff payments', record_id: person.name, field: week, old_value: '', new_value: `₹${rounded} paid, booked to bus ${bus_no} as ${category}` }]);
+      }
+      return { staff_id, week, paid: rounded, bus_no, category };
+    });
+  }
+
+  // Marks everyone as paid what they are due for the week (days x beta, and the extra pay). Anyone already paid, or with nothing due, is left as they are.
+  async function markAllPaid(input = {}) {
+    const week = isDate(String(input.week ?? '')) ? mondayOf(String(input.week)) : '';
+    if (!week) throw new UserError('Choose the week.');
+    const beta = await getBeta(week);
+    let paid = 0;
+    const skipped = [];
+    for (const r of beta.rows) {
+      if (r.paid !== '' || !(Number(r.total) > 0)) continue;
+      try { await setPaid({ staff_id: r.staff_id, week, amount: r.total, paid_date: input.paid_date }); paid++; } catch (e) { skipped.push(`${r.name}: ${e.message}`); }
+    }
+    return { paid, skipped };
   }
 
   // The beta already paid for weeks: [{ staff_id, week_start, amount, source }]. A week already recorded for a person is skipped.
@@ -271,7 +377,7 @@ export function createStaff(storage, { user = '', now = () => new Date(), today 
     });
   }
 
-  return { clearAttendance, markAllPresent, loadPayments, getStaff, saveStaff, removeStaff, allocate, removeAllocation, setAttendance, markFromStart, getAttendance, getBeta };
+  return { setExtraPay, setPaid, markAllPaid, clearAttendance, markAllPresent, loadPayments, getStaff, saveStaff, removeStaff, allocate, removeAllocation, setAttendance, markFromStart, getAttendance, getBeta };
 }
 
 const mark = { Present: 'P', 'Half day': 'H', Absent: 'A', '': '' };
@@ -281,12 +387,12 @@ export async function betaWorkbook(report) {
   ws.addRow([`Beta to pay · ${report.week_start} to ${report.week_end}`]).font = { bold: true, size: 13 };
   ws.addRow([]);
   const dayNames = report.days.map((d) => `${['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'][report.days.indexOf(d)]} ${d.slice(8)}`);
-  ws.addRow(['Role', 'Name', 'Bus', ...dayNames, 'Days present', 'Beta per day', 'Amount to pay', 'Paid (recorded)']).font = { bold: true };
-  for (const r of report.rows) ws.addRow([r.role, r.name, r.buses.join(', '), ...r.marks.map((m) => mark[m] ?? ''), r.days_present, r.beta, r.amount, r.paid || '']);
-  ws.addRow(['Total', '', '', ...report.days.map(() => ''), report.total.days_present, '', report.total.amount, report.total.paid || '']).font = { bold: true };
+  ws.addRow(['Role', 'Name', 'Bus', ...dayNames, 'Days present', 'Beta per day', 'Days x beta', 'Extra pay', 'Extra pay comment', 'Total to pay', 'Paid', 'Paid on', 'Balance']).font = { bold: true };
+  for (const r of report.rows) ws.addRow([r.role, r.name, r.buses.join(', '), ...r.marks.map((m) => mark[m] ?? ''), r.days_present, r.beta, r.amount, r.extra, r.extra_comment, r.total, r.paid, r.paid_date, r.balance]);
+  ws.addRow(['Total', '', '', ...report.days.map(() => ''), report.total.days_present, '', report.total.amount, report.total.extra, '', report.total.total, report.total.paid, '', report.total.balance]).font = { bold: true };
   ws.addRow([]);
-  ws.addRow(['P = present, H = half day (counts 0.5), A = absent. Amount = days present x beta per day.']);
-  ws.columns.forEach((c, i) => { c.width = i === 1 ? 26 : i < 3 ? 12 : 11; });
+  ws.addRow(['P = present, H = half day (counts 0.5), A = absent. Days x beta + extra pay = total to pay. Balance = total to pay - paid.']);
+  ws.columns.forEach((c, i) => { c.width = i === 1 ? 26 : i < 3 ? 12 : i === 3 + report.days.length + 4 ? 34 : 12; });
   return Buffer.from(await wb.xlsx.writeBuffer());
 }
 export async function staffWorkbook(data) {

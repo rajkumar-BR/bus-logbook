@@ -487,6 +487,10 @@ app.get('/api/staff/attendance', wrap((req) => req.staff.getAttendance(String(re
 app.post('/api/staff/attendance', wrap((req) => req.staff.setAttendance(req.body || {})));
 app.post('/api/staff/attendance/all', wrap((req) => req.staff.markAllPresent(req.body || {})));
 app.post('/api/staff/attendance/clear', wrap((req) => req.staff.clearAttendance(req.body || {})));
+app.post('/api/staff/extra-pay', wrap((req) => req.staff.setExtraPay(req.body || {})));
+// the weekly beta paid is booked as a bus expense (Driver beta / Cleaner beta)
+app.post('/api/staff/paid', wrap((req) => req.staff.setPaid(req.body || {})));
+app.post('/api/staff/paid/all', wrap((req) => req.staff.markAllPaid(req.body || {})));
 app.get('/api/staff/beta', wrap((req) => req.staff.getBeta(String(req.query.week || ''))));
 app.get('/api/staff/beta.xlsx', async (req, res, next) => {
   try {

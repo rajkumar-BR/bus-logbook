@@ -6,7 +6,7 @@ import ExcelJS from 'exceljs';
 import { createStaff, mondayOf, betaWorkbook, staffWorkbook } from '../src/staff.js';
 
 function memoryStorage(initial = {}) {
-  const tables = Object.fromEntries(['Buses', 'Staff', 'Staff allocations', 'Staff attendance', 'Staff payments', 'Change log'].map((tab) => [tab, initial[tab] || []]));
+  const tables = Object.fromEntries(['Buses', 'Staff', 'Staff allocations', 'Staff attendance', 'Staff payments', 'Staff extra pay', 'Expense items', 'Change log'].map((tab) => [tab, initial[tab] || []]));
   return {
     tables,
     async read(tab) { return tables[tab].map((row) => ({ ...row })); },
@@ -159,4 +159,50 @@ test('clear all: every mark of the days is taken away (by hand or from START) an
   await assert.rejects(staff.clearAttendance({ dates: [] }), /days to clear/);
   assert.deepEqual(await staff.markAllPresent({ dates: ['2026-12-14'] }), { marked: 2, days: 1 }); // the day can be marked again
   void ravi;
+});
+
+test('extra pay for a week, what was paid, and the expense booked to the bus', async () => {
+  const { storage, staff } = setup();
+  const ravi = await staff.saveStaff({ name: 'Ravi', role: 'Driver', beta: 150, joined_date: '2026-06-01' });
+  const kala = await staff.saveStaff({ name: 'Kala', role: 'Cleaner', beta: 100, joined_date: '2026-06-01' });
+  const bare = await staff.saveStaff({ name: 'No bus', role: 'Driver', beta: 150, joined_date: '2026-06-01' });
+  await staff.allocate({ staff_id: ravi.staff_id, bus_no: '01', from_date: '2026-06-01' });
+  await staff.allocate({ staff_id: kala.staff_id, bus_no: '02', from_date: '2026-06-01' });
+  await staff.markAllPresent({ dates: ['2026-12-14', '2026-12-15'] }); // two days each
+  await assert.rejects(staff.setExtraPay({ staff_id: ravi.staff_id, week: '', amount: 100 }), /Choose the week/);
+  await assert.rejects(staff.setExtraPay({ staff_id: ravi.staff_id, week: '2026-12-16', amount: -5 }), /amount in rupees/);
+  await staff.setExtraPay({ staff_id: ravi.staff_id, week: '2026-12-16', amount: 300, comment: 'Holiday trip to the workshop' }); // any day of the week
+  let beta = await staff.getBeta('2026-12-14');
+  const row = (n) => beta.rows.find((r) => r.name === n);
+  assert.deepEqual([row('Ravi').amount, row('Ravi').extra, row('Ravi').extra_comment, row('Ravi').total], [300, 300, 'Holiday trip to the workshop', 600]); // 2 x 150 + 300
+  assert.deepEqual([row('Kala').amount, row('Kala').extra, row('Kala').total, row('Kala').paid, row('Kala').balance], [200, '', 200, '', 200]);
+  assert.deepEqual([beta.total.amount, beta.total.extra, beta.total.total, beta.total.paid, beta.total.balance], [800, 300, 1100, 0, 1100]); // the driver with no bus has two days too (300)
+  await staff.setExtraPay({ staff_id: ravi.staff_id, week: '2026-12-14', amount: 350, comment: 'Changed' }); // edited
+  assert.equal((await staff.getBeta('2026-12-14')).rows.find((r) => r.name === 'Ravi').total, 650);
+  // paid: Ravi by hand, then everyone
+  const paid = await staff.setPaid({ staff_id: ravi.staff_id, week: '2026-12-14', amount: 650 });
+  assert.deepEqual([paid.bus_no, paid.category, paid.paid], ['01', 'Driver beta', 650]);
+  const items = () => storage.tables['Expense items'].filter((x) => x.record_status === 'Active');
+  assert.deepEqual(items().map((x) => [x.bus_no, x.category, x.amount, x.expense_date]), [['01', 'Driver beta', 650, '2026-12-16']]); // the week is not over: dated today
+  const all = await staff.markAllPaid({ week: '2026-12-14' });
+  assert.deepEqual([all.paid, all.skipped.length], [1, 1]); // Kala; Ravi was already paid; the driver with no bus cannot be booked to a bus
+  assert.deepEqual(items().map((x) => [x.bus_no, x.category, x.amount]), [['01', 'Driver beta', 650], ['02', 'Cleaner beta', 200]]);
+  beta = await staff.getBeta('2026-12-14');
+  assert.deepEqual([row('Ravi').paid, row('Ravi').balance, row('Ravi').paid_source].map(String), ['650', '0', 'app']);
+  assert.deepEqual([beta.total.paid, beta.total.balance], [850, 300]); // only the driver with no bus is still unpaid (300)
+  // a different amount paid: the expense follows; clearing takes it back
+  await staff.setPaid({ staff_id: kala.staff_id, week: '2026-12-14', amount: 150 });
+  assert.equal(items().find((x) => x.category === 'Cleaner beta').amount, 150);
+  assert.equal((await staff.getBeta('2026-12-14')).rows.find((r) => r.name === 'Kala').balance, 50);
+  await staff.setPaid({ staff_id: kala.staff_id, week: '2026-12-14', amount: '' });
+  assert.deepEqual(items().map((x) => x.category), ['Driver beta']);
+  assert.equal((await staff.getBeta('2026-12-14')).rows.find((r) => r.name === 'Kala').paid, '');
+  await assert.rejects(staff.setPaid({ staff_id: bare.staff_id, week: '2026-12-14', amount: 100 }), /on a bus first/);
+  await assert.rejects(staff.setPaid({ staff_id: ravi.staff_id, week: '2026-12-14', amount: 100, paid_date: '2027-01-01' }), /future/);
+  // a week loaded from the payment sheet is already in the expenses: not changed here
+  await staff.loadPayments([{ staff_id: ravi.staff_id, week_start: '2026-12-07', amount: 900 }]);
+  await assert.rejects(staff.setPaid({ staff_id: ravi.staff_id, week: '2026-12-07', amount: 500 }), /loaded from the payment sheet/);
+  assert.equal((await staff.getBeta('2026-12-07')).rows.find((r) => r.name === 'Ravi').paid_source, 'sheet');
+  await staff.setExtraPay({ staff_id: ravi.staff_id, week: '2026-12-14', amount: '' }); // taken away
+  assert.equal((await staff.getBeta('2026-12-14')).rows.find((r) => r.name === 'Ravi').extra, '');
 });
