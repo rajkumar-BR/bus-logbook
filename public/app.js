@@ -1447,14 +1447,19 @@ async function viewDrivers(arg = '') {
 // Open to admin staff and management. arg: "check" shows the list of students.
 async function viewVillageFees(arg = '') {
   const checking = arg === 'check';
+  const yearArg = /^\d{4}-\d{2}$/.test(arg) ? arg : '';
   const tabs = `<nav class="rtabs rtabs-main" aria-label="Village fees"><a href="#villagefees" ${checking ? '' : 'aria-current="page"'}>Fee amounts</a><a href="#villagefees/check" ${checking ? 'aria-current="page"' : ''}>Check by student</a></nav>`;
   const n = (x) => Number(x).toLocaleString('en-IN');
   if (!checking) {
-    const d = await api('/api/village-fees');
-    main.innerHTML = `${tabs}<div class="topbar"><div><h1>Village fees</h1><p class="sub">The bus fee of each village for each of the three terms. Classes X and XII can have a special fee (the same for every term): a village without one uses its term fees. A village with no fee set is left out of the amounts pending. KG, hostel and outbus students pay nothing.</p></div></div>
-      <div class="panel tt-head"><div class="fgroup"><label for="vf-find">Search</label><input id="vf-find" type="search" placeholder="Village" autocomplete="off"></div>
+    const d = await api(`/api/village-fees${yearArg ? `?year=${encodeURIComponent(yearArg)}` : ''}`);
+    const past = d.year !== d.current_year;
+    const nothingSet = d.villages.every((v) => v.term1_fee === '');
+    const source = d.years.find((y) => y !== d.year && y < d.year);
+    main.innerHTML = `${tabs}<div class="topbar"><div><h1>Village fees ${esc(d.year)}</h1><p class="sub">${past ? `The fees of the academic year ${esc(d.year)} (the current year is ${esc(d.current_year)}). Students who still owe this year's fee show it as pending from earlier years in the Students report. ` : ''}The bus fee of each village for each of the three terms. Classes X and XII can have a special fee (the same for every term): a village without one uses its term fees. A village with no fee set is left out of the amounts pending. KG, hostel and outbus students pay nothing.</p></div></div>
+      <div class="panel tt-head"><div class="fgroup"><label for="vf-year">Academic year</label><select id="vf-year">${d.years.map((y) => `<option ${y === d.year ? 'selected' : ''}>${esc(y)}</option>`).join('')}</select></div>
+        <div class="fgroup"><label for="vf-find">Search</label><input id="vf-find" type="search" placeholder="Village" autocomplete="off"></div>
         <div class="fgroup"><label for="vf-show">Show</label><select id="vf-show"><option value="">All villages</option><option value="missing">Fee not set</option><option value="set">Fee set</option></select></div>
-        <div class="fgroup"><label>&nbsp;</label><a class="btn" id="vf-dl" href="/api/village-fees.xlsx" download>Download Excel</a></div></div>
+        <div class="fgroup"><label>&nbsp;</label><a class="btn" id="vf-dl" href="/api/village-fees.xlsx?year=${encodeURIComponent(d.year)}" download>Download Excel</a>${nothingSet && source ? ` <button class="btn ghost" type="button" id="vf-copy" title="Fills this year with the fees of ${esc(source)}; you can then change them">Copy the fees of ${esc(source)}</button>` : ''}</div></div>
       <div class="panel report-panel"><div class="tbl-wrap"><table><thead><tr><th>Village</th><th class="num">Students paying</th><th class="num">in X and XII</th><th class="num">Term 1 fee (₹)</th><th class="num">Term 2 fee (₹)</th><th class="num">Term 3 fee (₹)</th><th class="num">Special fee, X and XII (₹)</th><th>Last entered by</th><th></th></tr></thead>
       <tbody>${d.villages.map((v) => `<tr data-text="${esc(v.village.toLowerCase())}" data-set="${v.term_fee === '' ? 'missing' : 'set'}" data-key="${esc(v.key)}"><td><b>${esc(v.village)}</b></td><td class="num mono">${n(v.students)}</td><td class="num mono">${n(v.special_students)}</td>
         <td class="num"><input class="vf-t1" type="number" min="0" step="1" inputmode="numeric" value="${esc(v.term1_fee)}" aria-label="Term 1 fee for ${esc(v.village)}" style="width:90px"></td>
@@ -1462,16 +1467,18 @@ async function viewVillageFees(arg = '') {
         <td class="num"><input class="vf-t3" type="number" min="0" step="1" inputmode="numeric" value="${esc(v.term3_fee)}" aria-label="Term 3 fee for ${esc(v.village)}" style="width:90px"></td>
         <td class="num"><input class="vf-special" type="number" min="0" step="1" inputmode="numeric" value="${esc(v.special_fee)}" aria-label="Special fee for ${esc(v.village)}" style="width:110px" ${v.special_students ? '' : 'title="No student of X or XII pays from this village"'}></td>
         <td class="hint">${v.entered_by ? `${esc(v.entered_by)}<br>${esc(String(v.entered_at).slice(0, 10))}` : '—'}</td><td><button class="btn ghost vf-save" type="button">Save</button></td></tr>`).join('') || '<tr><td colspan="9" class="hint">No students yet.</td></tr>'}</tbody></table></div></div>`;
-    const filter = () => { const q = $('#vf-find').value.trim().toLowerCase(); const show = $('#vf-show').value; $('#vf-dl').href = `/api/village-fees.xlsx?show=${encodeURIComponent(show)}&q=${encodeURIComponent(q)}`; $$('tbody tr[data-key]').forEach((tr) => { tr.hidden = (Boolean(q) && !tr.dataset.text.includes(q)) || (Boolean(show) && tr.dataset.set !== show); }); };
+    const filter = () => { const q = $('#vf-find').value.trim().toLowerCase(); const show = $('#vf-show').value; $('#vf-dl').href = `/api/village-fees.xlsx?year=${encodeURIComponent(d.year)}&show=${encodeURIComponent(show)}&q=${encodeURIComponent(q)}`; $$('tbody tr[data-key]').forEach((tr) => { tr.hidden = (Boolean(q) && !tr.dataset.text.includes(q)) || (Boolean(show) && tr.dataset.set !== show); }); };
+    $('#vf-year').addEventListener('change', () => viewVillageFees($('#vf-year').value === d.current_year ? '' : $('#vf-year').value));
+    $('#vf-copy')?.addEventListener('click', async () => { try { const r = await postJSON('/api/village-fees/copy', { from: source, to: d.year }); toast(`Copied the fees of ${r.copied} villages from ${source}.`); await viewVillageFees(yearArg); } catch (err) { toast(err.message); } });
     $('#vf-find').addEventListener('input', filter);
     $('#vf-show').addEventListener('change', filter);
     $$('.vf-save').forEach((b) => b.addEventListener('click', async () => {
       const tr = b.closest('tr');
       b.disabled = true;
       try {
-        const r = await postJSON('/api/village-fees', { village_key: tr.dataset.key, term1_fee: $('.vf-t1', tr).value, term2_fee: $('.vf-t2', tr).value, term3_fee: $('.vf-t3', tr).value, special_fee: $('.vf-special', tr).value });
+        const r = await postJSON('/api/village-fees', { village_key: tr.dataset.key, year: d.year, term1_fee: $('.vf-t1', tr).value, term2_fee: $('.vf-t2', tr).value, term3_fee: $('.vf-t3', tr).value, special_fee: $('.vf-special', tr).value });
         toast(r.term_fee === '' ? `Fee of ${r.village} cleared.` : `Saved the fee of ${r.village}.`);
-        await viewVillageFees('');
+        await viewVillageFees(yearArg);
       } catch (err) { toast(err.message); b.disabled = false; }
     }));
     return;
@@ -1601,8 +1608,8 @@ async function viewFeeStatus(arg = '') {
       <div class="fgroup"><label for="fs-find">Search</label><input id="fs-find" type="search" placeholder="Name or admission no" autocomplete="off"></div>
       <div class="fgroup"><label>&nbsp;</label><a class="btn" id="fs-dl" href="/api/reports/students.xlsx?list=1" download>Download Excel</a></div></div>
     <div class="panel cf-panel" id="fs-cf"></div>
-    <div class="panel report-panel"><div class="tbl-wrap"><table><thead><tr><th>Student</th><th>Class</th><th>Bus</th><th>Village</th><th>Stop</th><th class="num">Due so far</th><th class="num">Paid</th><th class="num">Pending</th><th>Bus fee</th><th>Comments</th></tr></thead>
-      <tbody>${r.students.map((x, i) => `<tr data-i="${i}" data-pending="${x.fee_pending ?? 0}" data-due="${x.fee_due ?? 0}" data-paid="${x.fee_paid ?? 0}" data-village="${esc(x.village_key)}" data-fee="${esc(x.fee)}" data-class="${esc(classOf(x))}" data-text="${esc(`${x.name} ${x.admission_no}`.toLowerCase())}"><td>${esc(x.name)} <span class="hint">${esc(x.admission_no)}</span></td><td>${esc(x.class_sec || '—')}</td><td>${x.bus_no ? esc(busName(x.bus_no)) : '—'}</td><td>${esc(x.village || '—')}</td><td>${esc(x.stop || '—')}</td><td class="num mono">${x.fee_due == null ? '—' : inr(x.fee_due)}</td><td class="num mono">${x.fee_paid == null ? '—' : inr(x.fee_paid)}</td><td class="num mono">${x.fee_pending == null ? '—' : inr(x.fee_pending)}</td><td><span class="pill ${feePill[x.fee] || ''}"><i></i>${esc(x.fee)}</span></td><td class="hint">${esc(x.comment)}</td></tr>`).join('') || '<tr><td colspan="10" class="hint">No students.</td></tr>'}</tbody></table></div></div>`;
+    <div class="panel report-panel"><div class="tbl-wrap"><table><thead><tr><th>Student</th><th>Class</th><th>Bus</th><th>Village</th><th>Stop</th><th class="num">Due so far</th><th class="num">Paid</th><th class="num">Pending this year</th><th class="num" title="Still unpaid from the earlier academic years, by the fee of those years">From earlier years</th><th class="num">Total pending</th><th>Bus fee</th><th>Comments</th></tr></thead>
+      <tbody>${r.students.map((x, i) => `<tr data-i="${i}" data-pending="${x.fee_total_pending ?? 0}" data-due="${x.fee_due ?? 0}" data-paid="${x.fee_paid ?? 0}" data-village="${esc(x.village_key)}" data-fee="${esc(x.fee)}" data-class="${esc(classOf(x))}" data-text="${esc(`${x.name} ${x.admission_no}`.toLowerCase())}"><td>${esc(x.name)} <span class="hint">${esc(x.admission_no)}</span></td><td>${esc(x.class_sec || '—')}</td><td>${x.bus_no ? esc(busName(x.bus_no)) : '—'}</td><td>${esc(x.village || '—')}</td><td>${esc(x.stop || '—')}</td><td class="num mono">${x.fee_due == null ? '—' : inr(x.fee_due)}</td><td class="num mono">${x.fee_paid == null ? '—' : inr(x.fee_paid)}</td><td class="num mono">${x.fee_pending == null ? '—' : inr(x.fee_pending)}</td><td class="num mono">${x.fee_prev_pending ? `<b>${inr(x.fee_prev_pending)}</b>` : '—'}</td><td class="num mono">${x.fee_total_pending == null ? '—' : inr(x.fee_total_pending)}</td><td><span class="pill ${feePill[x.fee] || ''}"><i></i>${esc(x.fee)}</span></td><td class="hint">${esc(x.comment)}</td></tr>`).join('') || '<tr><td colspan="12" class="hint">No students.</td></tr>'}</tbody></table></div></div>`;
   const filter = () => {
     const village = $('#fs-village').value;
     const fee = $('#fs-fee').value;
@@ -1634,7 +1641,9 @@ async function viewFeeStatus(arg = '') {
       { key: 'stop', label: 'Stop', type: 'text', get: (x) => x.stop },
       { key: 'fee_due', label: 'Due so far', type: 'number', get: (x) => x.fee_due },
       { key: 'fee_paid', label: 'Paid', type: 'number', get: (x) => x.fee_paid },
-      { key: 'fee_pending', label: 'Pending amount', type: 'number', get: (x) => x.fee_pending },
+      { key: 'fee_pending', label: 'Pending this year', type: 'number', get: (x) => x.fee_pending },
+      { key: 'fee_prev_pending', label: 'Pending from earlier years', type: 'number', get: (x) => x.fee_prev_pending },
+      { key: 'fee_total_pending', label: 'Total pending', type: 'number', get: (x) => x.fee_total_pending },
       { key: 'fee', label: 'Bus fee status', type: 'select', get: (x) => x.fee, options: ['Pending', 'Paid', 'No fee', 'No bus'].map((v) => ({ value: v, label: v })) },
       { key: 'rate_source', label: 'Fee from', type: 'select', get: (x) => x.rate_source || 'No fee', options: ['Village fee', 'Special fee', 'Not set', 'No fee'].map((v) => ({ value: v, label: v })) },
       { key: 'comment', label: 'Comments', type: 'text', get: (x) => x.comment },
@@ -2352,6 +2361,7 @@ async function renderFeesTab(busNo, slot) {
         <div class="field"><label for="fe-student">Student</label><select id="fe-student"><option value="">— not for one student —</option>${data.students.map((s) => `<option value="${esc(s.admission_no)}">${esc(s.name)} · ${esc(s.class_sec || '—')} · ${esc(s.admission_no)}</option>`).join('')}</select>
           <span class="hint">Choose the student who paid, so the pending fee is worked out correctly. Needs a term: Term 1, 2 or 3.</span></div>
         <div class="field"><label for="fe-kind">Fee</label><select id="fe-kind"><option>Bus fee</option><option>Special bus fee</option><option>Extra bus fee</option></select></div>
+        <div class="field"><label for="fe-year" title="The academic year this payment is for: choose the earlier year to settle fees pending from it">For academic year</label><select id="fe-year">${data.fee_years.map((y) => `<option ${y === data.current_fee_year ? 'selected' : ''}>${esc(y)}</option>`).join('')}</select></div>
         <div class="field"><label for="fe-term">Term (optional)</label><select id="fe-term"><option value="">—</option>${data.terms.map((t) => `<option>${esc(t)}</option>`).join('')}</select>
           <span class="hint">Only a label. Pick "All terms" when several terms were paid together.</span></div>
         <div class="field"><label for="fe-amount">Amount collected (₹)<span class="req">*</span></label><input id="fe-amount" type="number" min="0" step="0.01" inputmode="decimal" required></div>
@@ -2363,7 +2373,7 @@ async function renderFeesTab(busNo, slot) {
       <div class="panel-h"><h2>Fees collected · ${esc(busName(busNo))}</h2><span class="hint">Newest first</span></div>
       <div class="tbl-wrap"><table><thead><tr><th>Date collected</th><th>Student</th><th>Class</th><th>Term</th><th>Amount</th><th>Note</th><th class="mgr-only">Actions</th></tr></thead>
       <tbody>${data.records.map((r) => `<tr>
-        <td>${fullDate(r.collected_date)}</td><td>${r.student_name ? `<b>${esc(r.student_name)}</b><div class="hint">${esc(r.admission_no)}${r.kind && r.kind !== 'Bus fee' ? ` · ${esc(r.kind)}` : ''}</div>` : esc(r.admission_no || '—')}</td><td>${esc(r.class_sec || '—')}</td><td>${esc(r.term || '—')}</td><td class="mono"><b>${inr(r.amount)}</b></td><td>${esc(r.note || '—')}</td>
+        <td>${fullDate(r.collected_date)}</td><td>${r.student_name ? `<b>${esc(r.student_name)}</b><div class="hint">${esc(r.admission_no)}${r.kind && r.kind !== 'Bus fee' ? ` · ${esc(r.kind)}` : ''}${r.fee_year && r.fee_year !== data.current_fee_year ? ` · for ${esc(r.fee_year)}` : ''}</div>` : esc(r.admission_no || '—')}</td><td>${esc(r.class_sec || '—')}</td><td>${esc(r.term || '—')}</td><td class="mono"><b>${inr(r.amount)}</b></td><td>${esc(r.note || '—')}</td>
         <td class="tt-acts mgr-only"><button type="button" class="icon-btn" data-feedit="${esc(r.fee_id)}" aria-label="Edit this entry" title="Edit">${ICON_EDIT}</button><button type="button" class="icon-btn danger" data-feedel="${esc(r.fee_id)}" aria-label="Delete this entry" title="Delete">${ICON_TRASH}</button></td>
       </tr>`).join('') || '<tr><td colspan="7" class="hint">No fees recorded yet.</td></tr>'}</tbody></table></div>
     </div>`;
@@ -2382,7 +2392,7 @@ async function renderFeesTab(busNo, slot) {
   q('fe-cancel').addEventListener('click', reset);
   form.addEventListener('submit', async (ev) => {
     ev.preventDefault();
-    const body = { collected_date: q('fe-date').value, term: q('fe-term').value, amount: q('fe-amount').value, note: q('fe-note').value, admission_no: q('fe-student').value, kind: q('fe-kind').value };
+    const body = { collected_date: q('fe-date').value, term: q('fe-term').value, amount: q('fe-amount').value, note: q('fe-note').value, admission_no: q('fe-student').value, kind: q('fe-kind').value, fee_year: q('fe-year').value };
     q('fe-save').disabled = true;
     try {
       if (editing) { const r = await putJSON(`/api/fees/${encodeURIComponent(editing.fee_id)}`, body); toast(r.changed ? 'Saved.' : 'Nothing was changed.'); }
@@ -2402,6 +2412,8 @@ async function renderFeesTab(busNo, slot) {
     if (r.admission_no && !data.students.some((s) => s.admission_no === r.admission_no)) q('fe-student').insertAdjacentHTML('beforeend', `<option value="${esc(r.admission_no)}">${esc(r.student_name || r.admission_no)} · ${esc(r.class_sec || '—')} · ${esc(r.admission_no)}</option>`); // a student who has since moved to another bus
     q('fe-student').value = r.admission_no || '';
     q('fe-kind').value = r.kind || 'Bus fee';
+    if (r.fee_year && ![...q('fe-year').options].some((o) => o.value === r.fee_year)) q('fe-year').insertAdjacentHTML('beforeend', `<option>${esc(r.fee_year)}</option>`);
+    q('fe-year').value = r.fee_year || data.current_fee_year;
     q('fe-amount').value = r.amount;
     q('fe-note').value = r.note;
     q('fe-title').textContent = `Edit the entry of ${fullDate(r.collected_date)}`;

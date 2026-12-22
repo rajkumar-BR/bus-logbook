@@ -518,11 +518,12 @@ app.get('/api/staff.xlsx', async (req, res, next) => {
     res.send(await staffWorkbook(await req.staff.getStaff()));
   } catch (err) { next(err); }
 });
-app.get('/api/village-fees', wrap((req) => req.service.getVillageFees()));
+app.get('/api/village-fees', wrap((req) => req.service.getVillageFees({ year: String(req.query.year || '') })));
+app.post('/api/village-fees/copy', wrap((req) => req.service.copyVillageFees(req.body || {})));
 app.get('/api/village-fees.xlsx', async (req, res, next) => {
   try {
     res.set({ 'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'Content-Disposition': 'attachment; filename="Village fees.xlsx"' });
-    res.send(await villageFeesWorkbook(await req.service.getVillageFees(), { show: String(req.query.show || ''), q: String(req.query.q || '') }));
+    res.send(await villageFeesWorkbook(await req.service.getVillageFees({ year: String(req.query.year || '') }), { show: String(req.query.show || ''), q: String(req.query.q || '') }));
   } catch (err) { next(err); }
 });
 app.post('/api/village-fees', wrap((req) => req.service.setVillageFee(req.body || {})));

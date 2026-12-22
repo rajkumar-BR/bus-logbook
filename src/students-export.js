@@ -19,11 +19,11 @@ export async function studentReportWorkbook(report, { village = '', fee = '', cl
     const note = [fee && `bus fee: ${fee}`, source && `fee from: ${source}`, cls && `class ${cls}`, q && `search "${q}"`].filter(Boolean).join(', ');
     ws.addRow([`${v?.village || 'All villages'}: students and bus fee${note ? ` (${note})` : ''} · terms due so far: ${report.fee_terms_due}`]).font = { bold: true, size: 13 };
     ws.addRow([]);
-    ws.addRow(['Student', 'Admission no', 'Class', 'Bus', 'Village', 'Stop', 'Term 1 fee', 'Term 2 fee', 'Term 3 fee', 'Fee from', 'Due so far', 'Paid', 'Amount pending', 'Bus fee', 'Comments']).font = { bold: true };
+    ws.addRow(['Student', 'Admission no', 'Class', 'Bus', 'Village', 'Stop', 'Term 1 fee', 'Term 2 fee', 'Term 3 fee', 'Fee from', 'Due so far', 'Paid', 'Pending this year', 'From earlier years', 'Total pending', 'Bus fee', 'Comments']).font = { bold: true };
     const students = filterVillageStudents(report, { village, fee, class: cls, q, source, filters });
-    for (const x of students) ws.addRow([x.name, x.admission_no, x.class_sec, x.bus_no ? busName(x.bus_no) : '', x.village, x.stop, x.fee_terms?.[0] ?? '', x.fee_terms?.[1] ?? '', x.fee_terms?.[2] ?? '', x.rate_source || 'No fee', x.fee_due ?? '', x.fee_paid ?? '', x.fee_pending ?? '', x.fee, x.comment]);
+    for (const x of students) ws.addRow([x.name, x.admission_no, x.class_sec, x.bus_no ? busName(x.bus_no) : '', x.village, x.stop, x.fee_terms?.[0] ?? '', x.fee_terms?.[1] ?? '', x.fee_terms?.[2] ?? '', x.rate_source || 'No fee', x.fee_due ?? '', x.fee_paid ?? '', x.fee_pending ?? '', x.fee_prev_pending || '', x.fee_total_pending ?? '', x.fee, x.comment]);
     const total = (k) => students.reduce((a, x) => a + (Number(x[k]) || 0), 0);
-    ws.addRow(['Total', '', '', '', '', '', '', '', '', '', total('fee_due'), total('fee_paid'), total('fee_pending'), '', '']).font = { bold: true };
+    ws.addRow(['Total', '', '', '', '', '', '', '', '', '', total('fee_due'), total('fee_paid'), total('fee_pending'), total('fee_prev_pending'), total('fee_total_pending'), '', '']).font = { bold: true };
     ws.columns.forEach((c, i) => { c.width = [28, 14, 10, 10, 20, 20, 13, 13, 12, 12, 15, 10, 60][i]; });
     return Buffer.from(await wb.xlsx.writeBuffer());
   }
@@ -65,7 +65,7 @@ export async function villageFeesWorkbook(data, { show = '', q = '' } = {}) {
   const wb = new ExcelJS.Workbook();
   const ws = wb.addWorksheet('Village fees');
   const rows = data.villages.filter((v) => (!show || (show === 'missing') === (v.term1_fee === '')) && (!q || v.village.toLowerCase().includes(q.toLowerCase())));
-  ws.addRow([`Village fees: the bus fee of each village for each term${show === 'missing' ? ' (fee not set)' : show === 'set' ? ' (fee set)' : ''}${q ? ` · "${q}"` : ''} · terms due so far: ${data.fee_terms_due}`]).font = { bold: true, size: 13 };
+  ws.addRow([`Village fees ${data.year || ''}: the bus fee of each village for each term${show === 'missing' ? ' (fee not set)' : show === 'set' ? ' (fee set)' : ''}${q ? ` · "${q}"` : ''} · terms due so far: ${data.fee_terms_due}`]).font = { bold: true, size: 13 };
   ws.addRow([]);
   ws.addRow(['Village', 'Students paying', 'in X and XII', 'Term 1 fee', 'Term 2 fee', 'Term 3 fee', 'Total of the 3 terms', 'Special fee, X and XII (every term)', 'Fee set', 'Last entered by', 'Entered on']).font = { bold: true };
   for (const v of rows) {

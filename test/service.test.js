@@ -1738,6 +1738,36 @@ test('village fees Excel: every village with the three term fees, the total and 
   assert.deepEqual([missing.rowCount, missing.getRow(4).getCell(1).value], [5, 'Puthur']);
 });
 
+test('village fees are kept for each academic year; what a student owes from an earlier year shows in the report by that year\'s fee', async () => {
+  const storage = memoryStorage({ Buses: [{ bus_no: '01', active: true, status: 'On route' }] });
+  let date = '2026-12-01';
+  const service = createService(storage, { today: () => date, user: 'office' });
+  await service.addStudents([{ name: 'Anu', admission_no: 'Y1', class_sec: 'V - A', village: 'Kurur', bus_no: '01' }, { name: 'Babu', admission_no: 'Y2', class_sec: 'V - A', village: 'Kurur', bus_no: '01' }]);
+  await service.setVillageFee({ village_key: 'kurur', term1_fee: 3600, term2_fee: 4000, term3_fee: 4000 }); // 2026-27
+  await service.loadStudentFees([{ admission_no: 'Y1', term: 'Term 1', amount: 3600, paid_date: '2026-06-10' }, { admission_no: 'Y1', term: 'Term 2', amount: 4000, paid_date: '2026-09-10' }, { admission_no: 'Y1', term: 'Term 3', amount: 4000, paid_date: '2026-12-10' }, { admission_no: 'Y2', term: 'Term 1', amount: 3600, paid_date: '2026-06-10' }]);
+  assert.equal((await service.getVillageFees()).year, '2026-27');
+  await service.saveStrength({ year: '2026-27' }); // the list of the year that ends
+  date = '2027-07-01'; // 2027-28 has started
+  let fees = await service.getVillageFees();
+  assert.deepEqual([fees.year, fees.years, fees.villages[0].term1_fee], ['2027-28', ['2027-28', '2026-27'], '']); // nothing set yet for the new year
+  assert.equal((await service.getVillageFees({ year: '2026-27' })).villages[0].term2_fee, 4000); // the earlier year keeps its fees
+  assert.deepEqual(await service.copyVillageFees({ from: '2026-27', to: '2027-28' }), { copied: 1, from: '2026-27', to: '2027-28' });
+  await service.setVillageFee({ village_key: 'kurur', term1_fee: 4000, term2_fee: 4400, term3_fee: 4400 });
+  assert.equal((await service.getVillageFees({ year: '2026-27' })).villages[0].term1_fee, 3600); // changing this year does not touch the last one
+  assert.equal((await service.getVillageFees()).villages[0].term3_fee, 4400);
+  await service.loadStudentFees([{ admission_no: 'Y1', term: 'Term 1', amount: 4000, paid_date: '2027-06-05' }]);
+  const r = await service.getStudentReport({ detail: true });
+  const by = Object.fromEntries(r.detail.map((x) => [x.admission_no, x]));
+  assert.deepEqual([by.Y1.fee_paid, by.Y1.fee_prev_pending, by.Y1.fee_pending], [4000, 0, 4400]); // Anu paid all of 2026-27; this year only Term 1 of 2027-28 is paid
+  assert.deepEqual([by.Y2.fee_prev_pending, by.Y2.fee_pending, by.Y2.fee_total_pending], [8000, 8400, 16400]); // Babu owes Terms 2 and 3 of 2026-27 (₹4,000 each)
+  assert.match(by.Y2.fee_prev_detail, /2026-27: ₹8,000/);
+  assert.equal(by.Y2.fee_status, 'Pending');
+  const rep = await service.getStudentReport();
+  assert.equal(rep.totals.amount_pending, 4400 + 16400);
+  await service.loadStudentFees([{ admission_no: 'Y2', term: 'Term 2', amount: 8000, paid_date: '2027-07-02', academic_year: '2026-27' }]); // paying the old year's fee
+  assert.equal((await service.getStudentReport({ detail: true })).detail.find((x) => x.admission_no === 'Y2').fee_prev_pending, 0);
+});
+
 test('fees tab: a payment can name the student, who then shows with the class, and the payment counts for that student', async () => {
   const storage = memoryStorage({ Buses: [{ bus_no: '01', active: true, status: 'On route' }], Students: [{ student_id: 'S1', name: 'Ravi', admission_no: 'A1', class_sec: 'VII-A', bus_no: '01' }, { student_id: 'S2', name: 'Moved', admission_no: 'A2', class_sec: 'V-B', bus_no: '02' }] });
   const service = createService(storage, { today: () => '2026-12-01', user: 'test' });

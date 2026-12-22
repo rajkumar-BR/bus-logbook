@@ -34,7 +34,7 @@ const STAFF_POST = [
   new RegExp(`^/api/buses/${BUS}/(fuel|fees|categories|late-trip)$`),
   /^\/api\/outpasses\/[^/]+\/return$/,
   /^\/api\/bus-changes(\/[^/]+\/fee-noted)?$/, // record a bus change, or mark its extra-fee reminder as seen
-  /^\/api\/village-fees$/, // set the bus fee of a village
+  /^\/api\/village-fees(\/copy)?$/, // set the bus fee of a village
   /^\/api\/saved-filters(\/remove)?$/,
   /^\/api\/staff(\/remove|\/allocations|\/allocations\/remove|\/attendance|\/attendance\/all|\/attendance\/clear|\/extra-pay|\/paid|\/paid\/all)?$/, // add or change a driver or cleaner, their buses and their attendance
 ];

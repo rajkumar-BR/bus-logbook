@@ -105,7 +105,7 @@ export const TABS = {
   // kind: Bus fee (Term 1/2/3), Special bus fee (classes X and XII) or Extra bus fee. Only the first two settle a term.
   'Student fees': [
     ['school_id', 'text'], ['payment_id', 'text'], ['admission_no', 'text'], ['term', 'text'], ['kind', 'text'], ['amount', 'number'], ['paid_date', 'date'],
-    ['receipt_no', 'text'], ['fee_id', 'text'], ['source', 'text'],
+    ['receipt_no', 'text'], ['fee_id', 'text'], ['source', 'text'], ['academic_year', 'text'],
     ['record_status', 'text'], ['entered_by', 'text'], ['entered_at', 'datetime'],
   ],
   // The number of students in each class of each village, saved for an academic year (the Admission report compares years).
@@ -118,9 +118,9 @@ export const TABS = {
     ['school_id', 'text'], ['academic_year', 'text'], ['admission_no', 'text'], ['name', 'text'], ['class_sec', 'text'], ['class', 'text'], ['village', 'text'], ['village_key', 'text'], ['bus_no', 'text'],
     ['record_status', 'text'], ['saved_by', 'text'], ['saved_at', 'datetime'],
   ],
-  // The bus fee of a village for each term (term1_fee, term2_fee, term3_fee; term_fee is the older single fee, kept equal to term 1): for every class, special_fee (blank = none) for classes X and XII. Students are linked to it by their village.
+  // The bus fee of a village for each term of an academic year (academic_year blank = 2026-27, the year the fees were first entered) (term1_fee, term2_fee, term3_fee; term_fee is the older single fee, kept equal to term 1): for every class, special_fee (blank = none) for classes X and XII. Students are linked to it by their village.
   'Village fees': [
-    ['school_id', 'text'], ['village_key', 'text'], ['village', 'text'], ['term_fee', 'number'], ['special_fee', 'number'], ['term1_fee', 'number'], ['term2_fee', 'number'], ['term3_fee', 'number'],
+    ['school_id', 'text'], ['village_key', 'text'], ['village', 'text'], ['term_fee', 'number'], ['special_fee', 'number'], ['term1_fee', 'number'], ['term2_fee', 'number'], ['term3_fee', 'number'], ['academic_year', 'text'],
     ['record_status', 'text'], ['entered_by', 'text'], ['entered_at', 'datetime'],
   ],
   // Drivers and cleaners: who they are, which bus they are on (regular, or a substitute for some days) and their attendance. user_id = their login in the driver app.
