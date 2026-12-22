@@ -2302,12 +2302,14 @@ export function createService(storage, { readBill = null, today = localToday, us
   }
 
   // The bus fee of each village for one term (and the special fee of classes X and XII). A student is linked to it by their village.
-  const villageRates = (rows) => new Map(rows.filter((r) => r.record_status !== 'Removed' && r.village_key).map((r) => [r.village_key, { term_fee: Number(r.term_fee) || 0, special_fee: Number(r.special_fee) || 0 }]));
+  // the fee of each of the 3 terms (a village saved before the terms had their own fee has the same fee for all three)
+  const rateTerms = (r) => [1, 2, 3].map((i) => Number(r[`term${i}_fee`]) || Number(r.term_fee) || 0);
+  const villageRates = (rows) => new Map(rows.filter((r) => r.record_status !== 'Removed' && r.village_key).map((r) => [r.village_key, { terms: rateTerms(r), special_fee: Number(r.special_fee) || 0 }]));
   const termFeeFor = (s, rates) => {
     const r = rates.get(villageKey(s.village));
-    if (!r || !r.term_fee) return null;
+    if (!r || !r.terms.some(Boolean)) return null;
     const c = rungOf(s.class_sec);
-    return (c === 'X' || c === 'XII') && r.special_fee > 0 ? { amount: r.special_fee, source: 'Special fee' } : { amount: r.term_fee, source: 'Village fee' };
+    return (c === 'X' || c === 'XII') && r.special_fee > 0 ? { terms: [r.special_fee, r.special_fee, r.special_fee], source: 'Special fee' } : { terms: r.terms, source: 'Village fee' };
   };
   async function getVillageFees() {
     const [studentRows, rateRows, settingRows] = await (storage.readMany ? storage.readMany(['Students', 'Village fees', 'Settings']) : Promise.all([storage.read('Students'), storage.read('Village fees'), storage.read('Settings')]));
@@ -2325,7 +2327,7 @@ export function createService(storage, { readBill = null, today = localToday, us
     }
     const villages = [...groups].filter(([k]) => k).map(([k, g]) => {
       const r = byKey.get(k);
-      return { key: k, village: [...g.names].sort((a, z) => z[1] - a[1] || a[0].localeCompare(z[0]))[0]?.[0] || '', students: g.students, special_students: g.special, term_fee: r ? Number(r.term_fee) || '' : '', special_fee: r && Number(r.special_fee) ? Number(r.special_fee) : '', entered_by: r?.entered_by || '', entered_at: r?.entered_at || '' };
+      return { key: k, village: [...g.names].sort((a, z) => z[1] - a[1] || a[0].localeCompare(z[0]))[0]?.[0] || '', students: g.students, special_students: g.special, term_fee: r && rateTerms(r)[0] ? rateTerms(r)[0] : '', term1_fee: r ? rateTerms(r)[0] || '' : '', term2_fee: r ? rateTerms(r)[1] || '' : '', term3_fee: r ? rateTerms(r)[2] || '' : '', special_fee: r && Number(r.special_fee) ? Number(r.special_fee) : '', entered_by: r?.entered_by || '', entered_at: r?.entered_at || '' };
     }).sort((a, z) => a.village.localeCompare(z.village));
     return { villages, fee_terms_due: Math.min(3, Math.max(1, Number(settingsOf(settingRows).fee_terms_due) || 1)) };
   }
@@ -2333,7 +2335,9 @@ export function createService(storage, { readBill = null, today = localToday, us
   async function setVillageFee(input = {}) {
     const key = String(input.village_key || '').trim();
     const money = (v, label) => { const raw = String(v ?? '').trim(); if (raw === '') return ''; const n = Number(raw); if (!Number.isFinite(n) || n <= 0 || n > 1000000) throw new UserError(`${label} must be an amount in rupees.`); return Math.round(n * 100) / 100; };
-    const term = money(input.term_fee, 'The term fee');
+    const terms = [1, 2, 3].map((i) => money(input[`term${i}_fee`] ?? input.term_fee, `The term ${i} fee`)); // term_fee alone: the same fee for every term
+    const term = terms[0];
+    if (terms.some((x) => x === '') && terms.some((x) => x !== '')) throw new UserError('Enter the fee of all three terms (or leave all three blank to clear the village).');
     const special = money(input.special_fee, 'The special fee');
     if (special !== '' && term === '') throw new UserError('Enter the term fee of the village too: the special fee is for classes X and XII only.');
     const now = localNow();
@@ -2342,16 +2346,16 @@ export function createService(storage, { readBill = null, today = localToday, us
       if (!key || !students.length) throw new UserError('That village was not found.', 404);
       const village = titleCase(text(students[0].village, 60));
       const cur = tx.read('Village fees').find((r) => r.village_key === key && r.record_status !== 'Removed');
-      const was = cur ? `term ₹${cur.term_fee}${Number(cur.special_fee) ? `, special ₹${cur.special_fee}` : ''}` : '';
+      const was = cur ? `${rateTerms(cur).join(' / ')}${Number(cur.special_fee) ? `, special ₹${cur.special_fee}` : ''}` : '';
       if (term === '') {
         if (cur) { tx.update('Village fees', (r) => r.village_key === key, { record_status: 'Removed' }); tx.append('Change log', [{ timestamp: now, user, action: 'Removed', tab: 'Village fees', record_id: village, field: 'fee', old_value: was, new_value: '' }]); }
-        return { village, term_fee: '', special_fee: '' };
+        return { village, term_fee: '', term1_fee: '', term2_fee: '', term3_fee: '', special_fee: '' };
       }
-      const next = { village, term_fee: term, special_fee: special === '' ? '' : special, record_status: 'Active', entered_by: user, entered_at: now };
+      const next = { village, term_fee: term, term1_fee: terms[0], term2_fee: terms[1], term3_fee: terms[2], special_fee: special === '' ? '' : special, record_status: 'Active', entered_by: user, entered_at: now };
       if (cur) tx.update('Village fees', (r) => r.village_key === key, next); else tx.append('Village fees', [{ village_key: key, ...next }]);
-      const text2 = `term ₹${term}${special !== '' ? `, special ₹${special}` : ''}`;
+      const text2 = `${terms.join(' / ')}${special !== '' ? `, special ₹${special}` : ''}`;
       if (was !== text2) tx.append('Change log', [{ timestamp: now, user, action: cur ? 'Edited' : 'Added', tab: 'Village fees', record_id: village, field: 'fee', old_value: was, new_value: text2 }]);
-      return { village, term_fee: term, special_fee: special };
+      return { village, term_fee: term, term1_fee: terms[0], term2_fee: terms[1], term3_fee: terms[2], special_fee: special };
     });
   }
 
@@ -2431,7 +2435,7 @@ export function createService(storage, { readBill = null, today = localToday, us
     }
     const money = (n) => `₹${Number(n).toLocaleString('en-IN')}`;
     const feeOf = (s) => {
-      const none = { fee_rate: null, rate_source: '', fee_due: null, fee_paid: null, fee_pending: null };
+      const none = { fee_rate: null, fee_terms: null, rate_source: '', fee_due: null, fee_paid: null, fee_pending: null };
       if (!s.bus_no) return { fee: 'No bus', comment: 'Not on a bus yet', ...none };
       if (s.bus_no === OUTBUS) return { fee: 'No fee', comment: 'Outbus: no bus fee', ...none };
       if (s.bus_no === HOSTEL) return { fee: 'No fee', comment: 'Hostel: no bus fee', ...none };
@@ -2440,16 +2444,16 @@ export function createService(storage, { readBill = null, today = localToday, us
       const rate = termFeeFor(s, rates); // the village's fee for this student, when it has been set
       const paidTotal = STUDENT_TERMS.reduce((a, t) => a + (paid[t]?.fee || 0), 0);
       if (rate) {
-        const dueAmount = rate.amount * termsDue;
+        const dueAmount = rate.terms.slice(0, termsDue).reduce((a, x) => a + x, 0);
         const owing = Math.max(0, Math.round((dueAmount - paidTotal) * 100) / 100);
         const late = due.filter((t) => !paid[t]?.fee);
         const detail = `due ${money(dueAmount)}, paid ${money(paidTotal)}`;
         const extras = STUDENT_TERMS.filter((t) => paid[t]?.extra).map((t) => `${t} ${money(paid[t].extra)}`).join(', ');
-        return { fee: owing > 0 ? 'Pending' : 'Paid', comment: owing > 0 ? `${money(owing)} pending (${detail})${late.length ? ` · ${late.join(', ')} not paid` : ''}` : `Paid (${detail})`, fee_rate: rate.amount, rate_source: rate.source, fee_due: dueAmount, fee_paid: paidTotal, fee_pending: owing, extra_fee_paid: extras };
+        return { fee: owing > 0 ? 'Pending' : 'Paid', comment: owing > 0 ? `${money(owing)} pending (${detail})${late.length ? ` · ${late.join(', ')} not paid` : ''}` : `Paid (${detail})`, fee_rate: rate.terms[0], fee_terms: rate.terms, rate_source: rate.source, fee_due: dueAmount, fee_paid: paidTotal, fee_pending: owing, extra_fee_paid: extras };
       }
       const pending = due.filter((t) => !paid[t]?.fee);
       const paidText = STUDENT_TERMS.filter((t) => paid[t]).map((t) => `${t} ${money(paid[t].fee + paid[t].extra)}${paid[t].extra ? (paid[t].fee ? ` (with ${money(paid[t].extra)} extra bus fee)` : ' (extra bus fee only)') : ''}`).join(', ');
-      const unset = { fee_rate: null, rate_source: 'Not set', fee_due: null, fee_paid: paidTotal, fee_pending: null };
+      const unset = { fee_rate: null, fee_terms: null, rate_source: 'Not set', fee_due: null, fee_paid: paidTotal, fee_pending: null };
       if (!pending.length) return { fee: 'Paid', comment: `${paidText ? `Paid: ${paidText}` : ''} · the village fee is not set`.replace(/^ · /, ''), ...unset };
       return { fee: 'Pending', comment: `${pending.join(', ')} pending${paidText ? ` · paid: ${paidText}` : ' · nothing paid yet'} · the village fee is not set`, ...unset };
     };
@@ -2536,7 +2540,7 @@ export function createService(storage, { readBill = null, today = localToday, us
           status: left ? 'Left' : 'Studying', transport: s.bus_no === HOSTEL ? 'Hostel' : s.bus_no === OUTBUS ? 'Outbus' : s.bus_no ? 'School bus' : 'Not placed yet',
           bus_no: onBus ? s.bus_no : '', trip_no: at ? at.trip : onBus ? onlyTrip(s.bus_no) : '', boarding_stop: onBus ? s.stop || '' : '', boarding_time: at ? at.time : '',
           evening_bus_no: eveBus || '', evening_stop: eveBus ? (late ? s.evening_stop : s.stop) || '' : '', late_evening: late, late_trip_no: late && eveBus ? lateTrip(eveBus) : '',
-          village: titleCase(s.village || ''), term_fee: fee.fee_rate, term1: termPaid('Term 1'), term2: termPaid('Term 2'), term3: termPaid('Term 3'),
+          village: titleCase(s.village || ''), term_fee: fee.fee_rate, term1_fee: fee.fee_terms?.[0] ?? null, term2_fee: fee.fee_terms?.[1] ?? null, term3_fee: fee.fee_terms?.[2] ?? null, term1: termPaid('Term 1'), term2: termPaid('Term 2'), term3: termPaid('Term 3'),
           special_paid: special.get(k) || '', extra_paid: STUDENT_TERMS.reduce((a, t) => a + (paid[t]?.extra || 0), 0) || '',
           fee_due: fee.fee_due, fee_paid: STUDENT_TERMS.reduce((a, t) => a + (paid[t]?.fee || 0), 0), fee_pending: left ? null : fee.fee_pending, fee_status: left ? 'Left' : fee.fee, fee_comment: left ? 'Left the school' : fee.comment,
           last_payment_date: lp?.date || '', last_receipt_no: lp?.receipt || '', left_date: left ? String(s.left_date).slice(0, 10) : '', left_year: left ? s.left_year || '' : '', left_reason: left ? s.left_reason || '' : '',

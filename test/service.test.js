@@ -1705,7 +1705,23 @@ test('village fees: a fee for each village (and a special fee for X and XII), li
   assert.deepEqual([r.totals.amount_pending, r.totals.fee_not_set], [6000, 1]);
   await service.setVillageFee({ village_key: 'kurur', term_fee: '', special_fee: '' }); // clearing a village's fee
   assert.equal((await service.getVillageFees()).villages[0].term_fee, '');
-  assert.ok(storage.tables['Change log'].some((c) => c.tab === 'Village fees' && /term ₹3000, special ₹4500/.test(c.new_value)));
+  assert.ok(storage.tables['Change log'].some((c) => c.tab === 'Village fees' && /3000 \/ 3000 \/ 3000, special ₹4500/.test(c.new_value)));
+});
+
+test('village fees: each term has its own fee, and the amount due adds the terms due so far', async () => {
+  const storage = memoryStorage({ Buses: [{ bus_no: '01', active: true, status: 'On route' }] });
+  const service = createService(storage, { today: () => '2026-12-01', user: 'office' });
+  await service.addStudents([{ name: 'Anu', admission_no: 'T1', class_sec: 'V - A', village: 'Kurur', bus_no: '01' }]);
+  await assert.rejects(service.setVillageFee({ village_key: 'kurur', term1_fee: 3600, term2_fee: 4000 }), /all three terms/);
+  const saved = await service.setVillageFee({ village_key: 'kurur', term1_fee: 3600, term2_fee: 4000, term3_fee: 4000 });
+  assert.deepEqual([saved.term1_fee, saved.term2_fee, saved.term3_fee], [3600, 4000, 4000]);
+  const v = (await service.getVillageFees()).villages[0];
+  assert.deepEqual([v.term1_fee, v.term2_fee, v.term3_fee], [3600, 4000, 4000]);
+  await service.loadStudentFees([{ admission_no: 'T1', term: 'Term 1', kind: 'Bus fee', amount: 3600, paid_date: '2026-06-01' }]);
+  const s = (await service.getStudentReport({ detail: true })).detail[0];
+  assert.deepEqual([s.term1_fee, s.term2_fee, s.term3_fee], [3600, 4000, 4000]);
+  assert.equal(s.fee_due, 3600 + 4000 * ((await service.getStudentReport()).fee_terms_due - 1));
+  assert.equal(s.fee_pending, s.fee_due - 3600);
 });
 
 test('fees tab: a payment can name the student, who then shows with the class, and the payment counts for that student', async () => {

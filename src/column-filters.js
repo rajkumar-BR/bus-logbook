@@ -26,7 +26,7 @@ export const DETAIL_COLUMNS = [
   D('status', 'Status', 'select'), D('transport', 'Transport', 'select', 'text', 14), D('bus_no', 'Bus', 'select', 'bus', 12), D('trip_no', 'Trip no', 'number', 'text', 8),
   D('boarding_stop', 'Bus stop', 'text', 'text', 22), D('boarding_time', 'Boarding time', 'text', 'text', 12), D('evening_bus_no', 'Evening bus', 'select', 'bus', 12), D('evening_stop', 'Evening stop', 'text', 'text', 20),
   D('late_trip_no', 'Late evening trip', 'number', 'text', 10), D('village', 'Village', 'select', 'text', 20),
-  D('term_fee', 'Fee per term', 'number', 'money'), D('term1', 'Term 1 paid', 'number', 'money'), D('term2', 'Term 2 paid', 'number', 'money'), D('term3', 'Term 3 paid', 'number', 'money'),
+  D('term1_fee', 'Term 1 fee', 'number', 'money'), D('term2_fee', 'Term 2 fee', 'number', 'money'), D('term3_fee', 'Term 3 fee', 'number', 'money'), D('term1', 'Term 1 paid', 'number', 'money'), D('term2', 'Term 2 paid', 'number', 'money'), D('term3', 'Term 3 paid', 'number', 'money'),
   D('special_paid', 'Special bus fee paid', 'number', 'money'), D('extra_paid', 'Extra bus fee paid', 'number', 'money'),
   D('fee_due', 'Fee due so far', 'number', 'money'), D('fee_paid', 'Fee paid', 'number', 'money'), D('fee_pending', 'Fee pending', 'number', 'money'), D('fee_status', 'Fee status', 'select'),
   D('last_payment_date', 'Last payment', 'text', 'date', 13), D('last_receipt_no', 'Last receipt no', 'text', 'text', 14),

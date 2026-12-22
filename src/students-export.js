@@ -19,11 +19,11 @@ export async function studentReportWorkbook(report, { village = '', fee = '', cl
     const note = [fee && `bus fee: ${fee}`, source && `fee from: ${source}`, cls && `class ${cls}`, q && `search "${q}"`].filter(Boolean).join(', ');
     ws.addRow([`${v?.village || 'All villages'}: students and bus fee${note ? ` (${note})` : ''} · terms due so far: ${report.fee_terms_due}`]).font = { bold: true, size: 13 };
     ws.addRow([]);
-    ws.addRow(['Student', 'Admission no', 'Class', 'Bus', 'Village', 'Stop', 'Fee per term', 'Fee from', 'Due so far', 'Paid', 'Amount pending', 'Bus fee', 'Comments']).font = { bold: true };
+    ws.addRow(['Student', 'Admission no', 'Class', 'Bus', 'Village', 'Stop', 'Term 1 fee', 'Term 2 fee', 'Term 3 fee', 'Fee from', 'Due so far', 'Paid', 'Amount pending', 'Bus fee', 'Comments']).font = { bold: true };
     const students = filterVillageStudents(report, { village, fee, class: cls, q, source, filters });
-    for (const x of students) ws.addRow([x.name, x.admission_no, x.class_sec, x.bus_no ? busName(x.bus_no) : '', x.village, x.stop, x.fee_rate ?? '', x.rate_source || 'No fee', x.fee_due ?? '', x.fee_paid ?? '', x.fee_pending ?? '', x.fee, x.comment]);
+    for (const x of students) ws.addRow([x.name, x.admission_no, x.class_sec, x.bus_no ? busName(x.bus_no) : '', x.village, x.stop, x.fee_terms?.[0] ?? '', x.fee_terms?.[1] ?? '', x.fee_terms?.[2] ?? '', x.rate_source || 'No fee', x.fee_due ?? '', x.fee_paid ?? '', x.fee_pending ?? '', x.fee, x.comment]);
     const total = (k) => students.reduce((a, x) => a + (Number(x[k]) || 0), 0);
-    ws.addRow(['Total', '', '', '', '', '', '', '', total('fee_due'), total('fee_paid'), total('fee_pending'), '', '']).font = { bold: true };
+    ws.addRow(['Total', '', '', '', '', '', '', '', '', '', total('fee_due'), total('fee_paid'), total('fee_pending'), '', '']).font = { bold: true };
     ws.columns.forEach((c, i) => { c.width = [28, 14, 10, 10, 20, 20, 13, 13, 12, 12, 15, 10, 60][i]; });
     return Buffer.from(await wb.xlsx.writeBuffer());
   }
@@ -54,7 +54,7 @@ export async function detailWorkbook(rows, { busName = (b) => `Bus ${b}`, note =
   const cellOf = (c, x) => { const v = x[c.key]; return v === '' || v == null ? '' : c.kind === 'bus' ? busName(v) : v; };
   for (const x of rows) ws.addRow(DETAIL_COLUMNS.map((c) => cellOf(c, x)));
   const total = (k) => rows.reduce((a, x) => a + (Number(x[k]) || 0), 0);
-  ws.addRow(DETAIL_COLUMNS.map((c) => (c.key === 'name' ? 'Total' : c.kind === 'money' && c.key !== 'term_fee' ? total(c.key) : ''))).font = { bold: true };
+  ws.addRow(DETAIL_COLUMNS.map((c) => (c.key === 'name' ? 'Total' : c.kind === 'money' && !/^term\d_fee$/.test(c.key) ? total(c.key) : ''))).font = { bold: true };
   ws.columns.forEach((c, i) => { c.width = DETAIL_COLUMNS[i].width; });
   ws.views = [{ state: 'frozen', xSplit: 2, ySplit: 3 }];
   return Buffer.from(await wb.xlsx.writeBuffer());

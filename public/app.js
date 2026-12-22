@@ -1104,7 +1104,7 @@ async function viewStudentDetail(arg = '') {
     const count = (f) => shown.filter(f).length;
     $('#sd-strip').innerHTML = `<div><div class="n">${n(shown.length)}</div><div class="d">Students shown</div></div><div><div class="n">${n(count((x) => x.status === 'Studying'))}</div><div class="d">Studying</div></div><div><div class="n">${n(count((x) => x.status === 'Left'))}</div><div class="d">Left</div></div>
       <div><div class="n">${n(count((x) => x.transport === 'School bus'))} · ${n(count((x) => x.transport === 'Hostel'))} · ${n(count((x) => x.transport === 'Outbus'))}</div><div class="d">School bus · Hostel · Outbus</div></div><div><div class="n">${inr(sum('fee_paid'))}</div><div class="d">Fee paid</div></div><div><div class="n" style="color:var(--crit)">${inr(sum('fee_pending'))}</div><div class="d">Fee pending</div></div>`;
-    $('#sd-total').innerHTML = cols.map((c, i) => `<th${numCol(c) ? ' class="num mono"' : ''}>${i === 1 ? 'Total' : c.kind === 'money' && c.key !== 'term_fee' ? inr(sum(c.key)) : ''}</th>`).join('');
+    $('#sd-total').innerHTML = cols.map((c, i) => `<th${numCol(c) ? ' class="num mono"' : ''}>${i === 1 ? 'Total' : c.kind === 'money' && !/^term\d_fee$/.test(c.key) ? inr(sum(c.key)) : ''}</th>`).join('');
     $('#sd-dl').href = `/api/reports/students/detail.xlsx?status=${encodeURIComponent(v('sd-status'))}&transport=${encodeURIComponent(v('sd-transport'))}&class=${encodeURIComponent(v('sd-class'))}&bus=${encodeURIComponent(v('sd-bus'))}&village=${encodeURIComponent(v('sd-village'))}&fee=${encodeURIComponent(v('sd-fee'))}&q=${encodeURIComponent(q)}&filters=${encodeURIComponent(cf ? cf.json() : '[]')}`; // the file has what is shown
   };
   ['sd-status', 'sd-transport', 'sd-class', 'sd-bus', 'sd-village', 'sd-fee'].forEach((id) => $(`#${id}`).addEventListener('change', filter));
@@ -1451,14 +1451,16 @@ async function viewVillageFees(arg = '') {
   const n = (x) => Number(x).toLocaleString('en-IN');
   if (!checking) {
     const d = await api('/api/village-fees');
-    main.innerHTML = `${tabs}<div class="topbar"><div><h1>Village fees</h1><p class="sub">The bus fee of each village for one term. Classes X and XII can have a special fee: a village without one uses its term fee. A village with no fee set is left out of the amounts pending. KG, hostel and outbus students pay nothing.</p></div></div>
+    main.innerHTML = `${tabs}<div class="topbar"><div><h1>Village fees</h1><p class="sub">The bus fee of each village for each of the three terms. Classes X and XII can have a special fee (the same for every term): a village without one uses its term fees. A village with no fee set is left out of the amounts pending. KG, hostel and outbus students pay nothing.</p></div></div>
       <div class="panel tt-head"><div class="fgroup"><label for="vf-find">Search</label><input id="vf-find" type="search" placeholder="Village" autocomplete="off"></div>
         <div class="fgroup"><label for="vf-show">Show</label><select id="vf-show"><option value="">All villages</option><option value="missing">Fee not set</option><option value="set">Fee set</option></select></div></div>
-      <div class="panel report-panel"><div class="tbl-wrap"><table><thead><tr><th>Village</th><th class="num">Students paying</th><th class="num">in X and XII</th><th class="num">Fee per term (₹)</th><th class="num">Special fee, X and XII (₹)</th><th>Last entered by</th><th></th></tr></thead>
+      <div class="panel report-panel"><div class="tbl-wrap"><table><thead><tr><th>Village</th><th class="num">Students paying</th><th class="num">in X and XII</th><th class="num">Term 1 fee (₹)</th><th class="num">Term 2 fee (₹)</th><th class="num">Term 3 fee (₹)</th><th class="num">Special fee, X and XII (₹)</th><th>Last entered by</th><th></th></tr></thead>
       <tbody>${d.villages.map((v) => `<tr data-text="${esc(v.village.toLowerCase())}" data-set="${v.term_fee === '' ? 'missing' : 'set'}" data-key="${esc(v.key)}"><td><b>${esc(v.village)}</b></td><td class="num mono">${n(v.students)}</td><td class="num mono">${n(v.special_students)}</td>
-        <td class="num"><input class="vf-term" type="number" min="0" step="1" inputmode="numeric" value="${esc(v.term_fee)}" aria-label="Fee per term for ${esc(v.village)}" style="width:110px"></td>
+        <td class="num"><input class="vf-t1" type="number" min="0" step="1" inputmode="numeric" value="${esc(v.term1_fee)}" aria-label="Term 1 fee for ${esc(v.village)}" style="width:90px"></td>
+        <td class="num"><input class="vf-t2" type="number" min="0" step="1" inputmode="numeric" value="${esc(v.term2_fee)}" aria-label="Term 2 fee for ${esc(v.village)}" style="width:90px"></td>
+        <td class="num"><input class="vf-t3" type="number" min="0" step="1" inputmode="numeric" value="${esc(v.term3_fee)}" aria-label="Term 3 fee for ${esc(v.village)}" style="width:90px"></td>
         <td class="num"><input class="vf-special" type="number" min="0" step="1" inputmode="numeric" value="${esc(v.special_fee)}" aria-label="Special fee for ${esc(v.village)}" style="width:110px" ${v.special_students ? '' : 'title="No student of X or XII pays from this village"'}></td>
-        <td class="hint">${v.entered_by ? `${esc(v.entered_by)}<br>${esc(String(v.entered_at).slice(0, 10))}` : '—'}</td><td><button class="btn ghost vf-save" type="button">Save</button></td></tr>`).join('') || '<tr><td colspan="7" class="hint">No students yet.</td></tr>'}</tbody></table></div></div>`;
+        <td class="hint">${v.entered_by ? `${esc(v.entered_by)}<br>${esc(String(v.entered_at).slice(0, 10))}` : '—'}</td><td><button class="btn ghost vf-save" type="button">Save</button></td></tr>`).join('') || '<tr><td colspan="9" class="hint">No students yet.</td></tr>'}</tbody></table></div></div>`;
     const filter = () => { const q = $('#vf-find').value.trim().toLowerCase(); const show = $('#vf-show').value; $$('tbody tr[data-key]').forEach((tr) => { tr.hidden = (Boolean(q) && !tr.dataset.text.includes(q)) || (Boolean(show) && tr.dataset.set !== show); }); };
     $('#vf-find').addEventListener('input', filter);
     $('#vf-show').addEventListener('change', filter);
@@ -1466,7 +1468,7 @@ async function viewVillageFees(arg = '') {
       const tr = b.closest('tr');
       b.disabled = true;
       try {
-        const r = await postJSON('/api/village-fees', { village_key: tr.dataset.key, term_fee: $('.vf-term', tr).value, special_fee: $('.vf-special', tr).value });
+        const r = await postJSON('/api/village-fees', { village_key: tr.dataset.key, term1_fee: $('.vf-t1', tr).value, term2_fee: $('.vf-t2', tr).value, term3_fee: $('.vf-t3', tr).value, special_fee: $('.vf-special', tr).value });
         toast(r.term_fee === '' ? `Fee of ${r.village} cleared.` : `Saved the fee of ${r.village}.`);
         await viewVillageFees('');
       } catch (err) { toast(err.message); b.disabled = false; }
