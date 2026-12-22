@@ -1721,3 +1721,42 @@ test('fees tab: a payment can name the student, who then shows with the class, a
   await service.updateFee(f.records[0].fee_id, { collected_date: '2026-06-02', term: 'Term 2', amount: 5000, admission_no: 'A1', kind: 'Bus fee' });
   assert.equal((await storage.read('Student fees')).find((r) => r.record_status !== 'Removed').term, 'Term 2');
 });
+
+test('students who left: marked from a file by admission number, out of every list, and in the detailed report with the year they left and what they paid', async () => {
+  const storage = memoryStorage({ Buses: [{ bus_no: '01', active: true, status: 'On route' }] });
+  const service = createService(storage, { today: () => '2026-12-01', user: 'test' });
+  await service.loadTimetable('01', [{ stops: [{ stop: 'Kurur', pickup_time: '07:10', drop_time: '15:50' }] }]);
+  await service.addStudents([
+    { name: 'Anu', admission_no: 'L1', class_sec: 'V - A', village: 'Kurur', bus_no: '01', stop: 'Kurur' },
+    { name: 'Babu', admission_no: 'L2', class_sec: 'VII - B', village: 'Kurur', bus_no: '01', stop: 'Kurur' },
+    { name: 'Esha', admission_no: 'L3', class_sec: 'X - A', village: 'Puthur', bus_no: 'Hostel' },
+  ]);
+  await service.loadStudentFees([{ admission_no: 'L2', term: 'Term 1', kind: 'Bus fee', amount: 3000, paid_date: '2026-06-01' }]);
+  const { leftTemplate, planLeftImport, applyLeftImport, dateOf } = await import('../src/left-import.js');
+  assert.deepEqual(['15/08/2026', '2026-08-15', 'x'].map(dateOf), ['2026-08-15', '2026-08-15', '']);
+  const ExcelJS = (await import('exceljs')).default;
+  const wb = new ExcelJS.Workbook();
+  const ws = wb.addWorksheet('Sheet1');
+  ws.addRow(['Sl', 'Student Name', 'Admn No', 'Class - Sec', 'Left Date', 'Reason']);
+  ws.addRow([1, 'BABU K', 'L2', 'VII - B', '15/08/2026', 'Transfer']);
+  ws.addRow([2, 'Nobody', 'ZZ9', 'V - A', '', '']);
+  ws.addRow([3, 'Esha', 'L3', 'X - A', '', '']);
+  const source = Buffer.from(await wb.xlsx.writeBuffer());
+  assert.ok((await leftTemplate()).length > 100);
+  const plan = await planLeftImport({ service, source, today: '2026-12-01' });
+  assert.deepEqual([plan.summary.leaving, plan.summary.problems, plan.students[0].left_date, plan.students[1].left_date], [2, 1, '2026-08-15', '2026-12-01']);
+  assert.match(plan.students[0].note, /the app has the name Babu/);
+  assert.deepEqual(await applyLeftImport({ service, plan }), { marked: 2, skipped: [] });
+  assert.deepEqual((await service.getStudents()).students.map((s) => s.admission_no), ['L1']); // out of the lists
+  assert.equal((await service.getStudentReport()).totals.total, 1);
+  assert.deepEqual((await service.getLeftStudents()).map((s) => [s.admission_no, s.left_date, s.left_year, s.reason]), [['L3', '2026-12-01', '2026-27', ''], ['L2', '2026-08-15', '2026-27', 'Transfer']]);
+  const again = await planLeftImport({ service, source, today: '2026-12-01' });
+  assert.deepEqual([again.summary.leaving, again.skipped.length], [0, 2]); // loading it again changes nothing
+  const d = (await service.getStudentReport({ detail: true })).detail;
+  assert.deepEqual(d.map((x) => [x.admission_no, x.status]), [['L1', 'Studying'], ['L2', 'Left'], ['L3', 'Left']]);
+  const anu = d[0];
+  assert.deepEqual([anu.transport, anu.bus_no, anu.trip_no, anu.boarding_stop, anu.boarding_time, anu.village, anu.class, anu.level], ['School bus', '01', 1, 'Kurur', '07:10', 'Kurur', 'V', 'Primary (I-V)']);
+  const babu = d.find((x) => x.admission_no === 'L2');
+  assert.deepEqual([babu.fee_paid, babu.term1, babu.fee_pending, babu.fee_status, babu.left_date, babu.left_year, babu.left_reason], [3000, 3000, null, 'Left', '2026-08-15', '2026-27', 'Transfer']);
+  assert.equal(d.find((x) => x.admission_no === 'L3').transport, 'Hostel');
+});

@@ -22,14 +22,15 @@ const STAFF_GET = [
   /^\/api\/(lists|account|buses|trip-plans|tyres|outpasses|users|students|attendance|bus-changes)$/, // staff see the list of users, the students, their attendance and the bus changes
   new RegExp(`^/api/buses/${BUS}$`),
   new RegExp(`^/api/buses/${BUS}/(timetable|fuel|fees|gps-day)$`),
-  /^\/api\/import\/(template|fees\/template|fuel\/statement-template|fuel\/km-template|students\/template)$/, // the import templates
-  /^\/api\/staff(\.xlsx|\/attendance|\/beta|\/beta\.xlsx)?$/, // drivers and cleaners: the list, attendance and the weekly beta
-  /^\/api\/reports\/students(\.xlsx)?$/, // the By village and Fee status reports
+  /^\/api\/import\/(template|fees\/template|fuel\/statement-template|fuel\/km-template|students\/template|salary\/template|left\/template)$/, // the import templates
+  /^\/api\/staff(\.xlsx|\/attendance|\/beta|\/beta\.xlsx|\/salary)?$/, // drivers and cleaners: the list, attendance, the weekly beta and the monthly salary
+  /^\/api\/reports\/students(\.xlsx|\/detail|\/detail\.xlsx)?$/, // the By village, Fee status and Detailed student reports
+  /^\/api\/students\/left$/, // the students who left
   /^\/api\/saved-filters$/, // the filters a person saved on a report
   /^\/api\/village-fees(\/check(\.xlsx)?)?$/, // the bus fee of each village, and the fee each student is linked to
 ];
 const STAFF_POST = [
-  /^\/api\/(entries|check-repeat|bills\/read|reports\/daily|reports\/expense|tyres|tyres\/retread-return|tyres\/move|outpasses|buses|users|students|students\/assign|import|import\/fuel|import\/fees|import\/students)$/, // staff import files, and add users (the server limits which roles) and students
+  /^\/api\/(entries|check-repeat|bills\/read|reports\/daily|reports\/expense|tyres|tyres\/retread-return|tyres\/move|outpasses|buses|users|students|students\/assign|import|import\/fuel|import\/fees|import\/students|import\/salary|import\/left)$/, // staff import files, and add users (the server limits which roles) and students
   new RegExp(`^/api/buses/${BUS}/(fuel|fees|categories|late-trip)$`),
   /^\/api\/outpasses\/[^/]+\/return$/,
   /^\/api\/bus-changes(\/[^/]+\/fee-noted)?$/, // record a bus change, or mark its extra-fee reminder as seen

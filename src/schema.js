@@ -82,6 +82,7 @@ export const TABS = {
   Students: [
     ['school_id', 'text'], ['student_id', 'text'], ['name', 'text'], ['admission_no', 'text'], ['class_sec', 'text'],
     ['village', 'text'], ['bus_no', 'text'], ['stop', 'text'],
+    ['left_date', 'date'], ['left_year', 'text'], ['left_reason', 'text'], // a student who left (loaded from the left-students file): kept as a removed record, with when and why
     ['evening_bus_no', 'text'], ['evening_stop', 'text'], // the late evening trip (classes chosen in Settings): blank = the same bus and stop as the morning
     ['record_status', 'text'], ['entered_by', 'text'], ['entered_at', 'datetime'],
   ],
@@ -133,6 +134,11 @@ export const TABS = {
     ['record_status', 'text'], ['entered_by', 'text'], ['entered_at', 'datetime'],
   ],
   // What a driver or cleaner was paid for a week (the beta of the weeks already paid); not an expense by itself.
+  // The monthly salary of each driver and cleaner (loaded from the salary file); the bus's month is also booked as an expense (Driver / Cleaner weekly salary).
+  'Staff salary': [
+    ['school_id', 'text'], ['salary_id', 'text'], ['staff_id', 'text'], ['month', 'text'], ['amount', 'number'], ['bus_no', 'text'], ['source', 'text'],
+    ['record_status', 'text'], ['entered_by', 'text'], ['entered_at', 'datetime'],
+  ],
   'Staff payments': [
     ['school_id', 'text'], ['payment_id', 'text'], ['staff_id', 'text'], ['kind', 'text'], ['week_start', 'date'], ['week_end', 'date'], ['amount', 'number'], ['source', 'text'],
     ['paid_date', 'date'], ['expense_id', 'text'],

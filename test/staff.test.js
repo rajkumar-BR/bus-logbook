@@ -4,9 +4,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import ExcelJS from 'exceljs';
 import { createStaff, mondayOf, betaWorkbook, staffWorkbook } from '../src/staff.js';
+import { planSalaryImport, applySalaryImport, salaryTemplate } from '../src/salary-import.js';
 
 function memoryStorage(initial = {}) {
-  const tables = Object.fromEntries(['Buses', 'Staff', 'Staff allocations', 'Staff attendance', 'Staff payments', 'Staff extra pay', 'Expense items', 'Change log'].map((tab) => [tab, initial[tab] || []]));
+  const tables = Object.fromEntries(['Buses', 'Staff', 'Staff allocations', 'Staff attendance', 'Staff payments', 'Staff extra pay', 'Staff salary', 'Expense items', 'Change log'].map((tab) => [tab, initial[tab] || []]));
   return {
     tables,
     async read(tab) { return tables[tab].map((row) => ({ ...row })); },
@@ -205,4 +206,54 @@ test('extra pay for a week, what was paid, and the expense booked to the bus', a
   assert.equal((await staff.getBeta('2026-12-07')).rows.find((r) => r.name === 'Ravi').paid_source, 'sheet');
   await staff.setExtraPay({ staff_id: ravi.staff_id, week: '2026-12-14', amount: '' }); // taken away
   assert.equal((await staff.getBeta('2026-12-14')).rows.find((r) => r.name === 'Ravi').extra, '');
+});
+
+async function salaryFile(rows, title = ' SALARY DETAILS  2026-27') {
+  const wb = new ExcelJS.Workbook();
+  const ws = wb.addWorksheet('Sheet1');
+  ws.addRow([title]);
+  ws.addRow(['BUS NO.', 'BUSPLATE NO.', null, 'NAME', 'April', 'May', 'June']);
+  rows.forEach((r) => ws.addRow(r));
+  return Buffer.from(await wb.xlsx.writeBuffer());
+}
+
+test('salary import: people are found by name, each month is kept for the person and booked as a bus expense, and loading it again changes nothing', async () => {
+  const { storage, staff } = setup('2026-12-16');
+  const ravi = await staff.saveStaff({ name: 'Ravi Kumar', role: 'Driver' });
+  await staff.allocate({ staff_id: ravi.staff_id, bus_no: '01', kind: 'Regular', from_date: '2026-04-06' });
+  const file = await salaryFile([[1, 'TN1', 'DRIVER', 'RAVI', 9000, 8800, ''], [1, 'TN1', 'CLEANER', 'KALA', 6000, '', 5000], [2, 'TN2', 'DRIVER', 'SELVAM', '', 7000, '']]);
+  const plan = await planSalaryImport({ staffSvc: staff, school: storage, source: file, today: '2026-12-16' });
+  assert.equal(plan.year, 2026);
+  assert.deepEqual([plan.summary.people, plan.summary.matched, plan.summary.new, plan.summary.months, plan.summary.total, plan.summary.drivers, plan.summary.cleaners], [3, 1, 2, 5, 35800, 24800, 11000]);
+  assert.equal(plan.people[0].staff_name, 'Ravi Kumar'); // RAVI starts the same as Ravi Kumar, on the same bus
+  const done = await applySalaryImport({ staffSvc: staff, plan });
+  assert.deepEqual([done.people_added, done.added, done.expenses_added], [2, 5, 5]);
+  const exp = storage.tables['Expense items'].map((e) => `${e.bus_no} ${e.category} ${e.expense_date} ${e.amount}`).sort();
+  assert.deepEqual(exp, ['01 Cleaner weekly salary 2026-04-30 6000', '01 Cleaner weekly salary 2026-06-30 5000', '01 Driver weekly salary 2026-04-30 9000', '01 Driver weekly salary 2026-05-31 8800', '02 Driver weekly salary 2026-05-31 7000']);
+  const sal = await staff.getSalary();
+  assert.deepEqual([sal.year, sal.rows.length, sal.total, sal.rows[0].name, sal.rows[0].months['2026-05']], [2026, 3, 35800, 'Ravi Kumar', 8800]);
+  const again = await applySalaryImport({ staffSvc: staff, plan: await planSalaryImport({ staffSvc: staff, school: storage, source: file, today: '2026-12-16' }) });
+  assert.deepEqual([again.people_added, again.added, again.changed, again.same, again.expenses_added, again.expenses_same], [0, 0, 0, 5, 0, 5]);
+  const changed = await salaryFile([[1, 'TN1', 'DRIVER', 'RAVI', 9500, 8800, '']]);
+  const third = await applySalaryImport({ staffSvc: staff, plan: await planSalaryImport({ staffSvc: staff, school: storage, source: changed, today: '2026-12-16' }) });
+  assert.deepEqual([third.changed, third.same, third.expenses_changed], [1, 1, 1]);
+  assert.equal(storage.tables['Expense items'].filter((e) => e.bus_no === '01' && e.category === 'Driver weekly salary' && e.expense_date === '2026-04-30').length, 1); // changed, not added twice
+  // salary expenses already there (loaded one by one earlier) are not counted twice: the same total is left, a different total is only reported
+  const e = setup('2026-12-16');
+  await e.storage.transact((tx) => tx.append('Expense items', [
+    { expense_id: 'X1', bus_no: '01', expense_date: '2026-04-30', category: 'Driver weekly salary', amount: 5000, note: 'Salary April 2026 · RAVI', record_status: 'Active' },
+    { expense_id: 'X2', bus_no: '01', expense_date: '2026-04-30', category: 'Driver weekly salary', amount: 4000, note: 'Salary April 2026 · RAVI 2', record_status: 'Active' },
+    { expense_id: 'X3', bus_no: '01', expense_date: '2026-05-31', category: 'Driver weekly salary', amount: 1000, note: 'typed in', record_status: 'Active' },
+  ]));
+  const earlier = await applySalaryImport({ staffSvc: e.staff, plan: await planSalaryImport({ staffSvc: e.staff, school: e.storage, source: await salaryFile([[1, 'TN1', 'DRIVER', 'RAVI', 9000, 8800, '']]), today: '2026-12-16' }) });
+  assert.deepEqual([earlier.expenses_same, earlier.expenses_added, earlier.expenses_conflicts.length, earlier.expenses_conflicts[0].in_app], [1, 0, 1, 1000]);
+  assert.equal(e.storage.tables['Expense items'].length, 3);
+  void salaryTemplate;
+});
+
+test('salary import: months in the future are left out and a row with no amount is reported', async () => {
+  const { storage, staff } = setup('2026-05-10');
+  const file = await salaryFile([[1, 'TN1', 'DRIVER', 'RAVI', 9000, 8800, 8000], [2, 'TN2', 'DRIVER', 'SELVAM', '', '', '']]);
+  const plan = await planSalaryImport({ staffSvc: staff, school: storage, source: file, today: '2026-05-10' });
+  assert.deepEqual([plan.summary.months, plan.summary.skipped_future, plan.problems.length, plan.problems[0]?.why], [2, 1, 1, 'no salary amount']); // June has not begun
 });

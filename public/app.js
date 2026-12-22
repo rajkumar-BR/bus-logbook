@@ -85,14 +85,14 @@ const billTabs = (active) => `<nav class="rtabs" aria-label="Bills">${[['new', '
 
 // Daily report, Tyre report and Repeat repairs live under one "Reports" item in the menu; these tabs move between them.
 // Two reports sections: the bus reports (all the earlier reports) and the students report. The bus reports have their own tabs underneath.
-const reportTabs = (active) => { const students = ['studentreport', 'feestatus', 'admissionreport', 'movementreport'].includes(active); return `${isManager ? `<nav class="rtabs rtabs-main" aria-label="Report sections"><a href="#monthlyyearlyreport" ${!students ? 'aria-current="page"' : ''}>Bus reports</a><a href="#studentreport" ${students ? 'aria-current="page"' : ''}>Students report</a></nav>` : ''}${students ? `<nav class="rtabs" aria-label="Students reports"><a href="#studentreport" ${active === 'studentreport' ? 'aria-current="page"' : ''}>By village</a><a href="#feestatus" ${active === 'feestatus' ? 'aria-current="page"' : ''}>Fee status</a>${isManager ? `<a href="#admissionreport" ${active === 'admissionreport' ? 'aria-current="page"' : ''}>Admission report</a><a href="#movementreport" ${active === 'movementreport' ? 'aria-current="page"' : ''}>Movement report</a>` : ''}</nav>` : `<nav class="rtabs" aria-label="Bus reports">${[['monthlyyearlyreport', 'Income / Expense report'], ['fuelreport', 'Fuel & mileage report'], ['latereport', 'Late & extra km report'], ['tyrereport', 'Tyre report'], ['repeats', 'Repeat repairs']].map(([k, l]) => `<a href="#${k}" ${k === active ? 'aria-current="page"' : ''}>${l}</a>`).join('')}</nav>`}` };
+const reportTabs = (active) => { const students = ['studentreport', 'feestatus', 'studentdetail', 'admissionreport', 'movementreport'].includes(active); return `${isManager ? `<nav class="rtabs rtabs-main" aria-label="Report sections"><a href="#monthlyyearlyreport" ${!students ? 'aria-current="page"' : ''}>Bus reports</a><a href="#studentreport" ${students ? 'aria-current="page"' : ''}>Students report</a></nav>` : ''}${students ? `<nav class="rtabs" aria-label="Students reports"><a href="#studentreport" ${active === 'studentreport' ? 'aria-current="page"' : ''}>By village</a><a href="#feestatus" ${active === 'feestatus' ? 'aria-current="page"' : ''}>Fee status</a><a href="#studentdetail" ${active === 'studentdetail' ? 'aria-current="page"' : ''}>Detailed report</a>${isManager ? `<a href="#admissionreport" ${active === 'admissionreport' ? 'aria-current="page"' : ''}>Admission report</a><a href="#movementreport" ${active === 'movementreport' ? 'aria-current="page"' : ''}>Movement report</a>` : ''}</nav>` : `<nav class="rtabs" aria-label="Bus reports">${[['monthlyyearlyreport', 'Income / Expense report'], ['fuelreport', 'Fuel & mileage report'], ['latereport', 'Late & extra km report'], ['tyrereport', 'Tyre report'], ['repeats', 'Repeat repairs']].map(([k, l]) => `<a href="#${k}" ${k === active ? 'aria-current="page"' : ''}>${l}</a>`).join('')}</nav>`}` };
 
 // ---------- router
 
-const views = { attendance: viewAttendance, drive: () => viewDrive({ api, postJSON, main, esc, toast, getLists, role: userRole, bus: userBus }), approvals: viewApprovals, settings: viewSettings, users: viewUsers, fleet: viewFleet, outpasses: viewOutpasses, outpassprint: viewOutpassPrint, timetable: viewTimetable, charts: viewCharts, studentreport: viewStudentReport, admissionreport: viewAdmissionReport, feestatus: viewFeeStatus, villagefees: viewVillageFees, drivers: viewDrivers, villagestudents: (key) => viewFeeStatus(`${key || ''}!!`), movementreport: viewMovementReport, monthlyyearlyreport: viewMonthlyYearlyReport, fuelreport: viewFuelReport, expensedetail: viewExpenseDetail, incomereport: viewMonthlyYearlyReport, latereport: viewLateReport, bus: viewBus, repeats: viewRepeats, new: viewNew, correct: viewCorrect, buses: viewBuses, import: viewImport, editbus: viewEditBus, changelog: viewChangeLog, tyres: viewTyres, tyrereport: viewTyreReport, tyrebill: viewTyreBill };
+const views = { attendance: viewAttendance, drive: () => viewDrive({ api, postJSON, main, esc, toast, getLists, role: userRole, bus: userBus }), approvals: viewApprovals, settings: viewSettings, users: viewUsers, fleet: viewFleet, outpasses: viewOutpasses, outpassprint: viewOutpassPrint, timetable: viewTimetable, charts: viewCharts, studentreport: viewStudentReport, admissionreport: viewAdmissionReport, feestatus: viewFeeStatus, studentdetail: viewStudentDetail, villagefees: viewVillageFees, drivers: viewDrivers, villagestudents: (key) => viewFeeStatus(`${key || ''}!!`), movementreport: viewMovementReport, monthlyyearlyreport: viewMonthlyYearlyReport, fuelreport: viewFuelReport, expensedetail: viewExpenseDetail, incomereport: viewMonthlyYearlyReport, latereport: viewLateReport, bus: viewBus, repeats: viewRepeats, new: viewNew, correct: viewCorrect, buses: viewBuses, import: viewImport, editbus: viewEditBus, changelog: viewChangeLog, tyres: viewTyres, tyrereport: viewTyreReport, tyrebill: viewTyreBill };
 // No form of this app posts to the server by itself: if a form is submitted and nothing handled it (for example Enter in a filter), do nothing instead of showing "Cannot POST /".
 document.addEventListener('submit', (ev) => { if (!ev.defaultPrevented && !ev.target.getAttribute('action')) ev.preventDefault(); });
-const NAV_FOR = { attendance: '#attendance', drive: '#drive', approvals: '#approvals', settings: '#settings', users: '#users', fleet: '#fleet', outpasses: '#outpasses', outpassprint: '#outpasses', timetable: '#timetable', charts: '#charts', studentreport: '#monthlyyearlyreport', admissionreport: '#monthlyyearlyreport', feestatus: '#monthlyyearlyreport', villagefees: '#villagefees', drivers: '#drivers', villagestudents: '#monthlyyearlyreport', movementreport: '#monthlyyearlyreport', monthlyyearlyreport: '#monthlyyearlyreport', fuelreport: '#monthlyyearlyreport', expensedetail: '#monthlyyearlyreport', incomereport: '#monthlyyearlyreport', latereport: '#monthlyyearlyreport', bus: '#fleet', repeats: '#monthlyyearlyreport', new: '#new', correct: '#new', buses: '#buses', import: '#import', editbus: '#fleet', changelog: '#changelog', tyres: '#tyres', tyrereport: '#monthlyyearlyreport', tyrebill: '#new' };
+const NAV_FOR = { attendance: '#attendance', drive: '#drive', approvals: '#approvals', settings: '#settings', users: '#users', fleet: '#fleet', outpasses: '#outpasses', outpassprint: '#outpasses', timetable: '#timetable', charts: '#charts', studentreport: '#monthlyyearlyreport', admissionreport: '#monthlyyearlyreport', feestatus: '#monthlyyearlyreport', studentdetail: '#monthlyyearlyreport', villagefees: '#villagefees', drivers: '#drivers', villagestudents: '#monthlyyearlyreport', movementreport: '#monthlyyearlyreport', monthlyyearlyreport: '#monthlyyearlyreport', fuelreport: '#monthlyyearlyreport', expensedetail: '#monthlyyearlyreport', incomereport: '#monthlyyearlyreport', latereport: '#monthlyyearlyreport', bus: '#fleet', repeats: '#monthlyyearlyreport', new: '#new', correct: '#new', buses: '#buses', import: '#import', editbus: '#fleet', changelog: '#changelog', tyres: '#tyres', tyrereport: '#monthlyyearlyreport', tyrebill: '#new' };
 
 // Who is logged in. Management sees and edits everything; staff add data; a driver sees only their own bus (see src/permissions.js).
 // Until the account is known, assume the least access.
@@ -110,7 +110,7 @@ async function router() {
   const home = isManager ? 'fleet' : ROLE_PAGES[userRole] ? ROLE_PAGES[userRole][0] : userRole === 'driver' ? 'drive' : 'buses'; // a driver starts on the trip screen
   const view = pageAllowed(name) ? name : home;
   if (view !== name && name) history.replaceState(null, '', `#${home}`); // a page this login may not open sends it to its own home
-  const navTarget = view === 'bus' && !isManager ? '#buses' : !isManager && ['studentreport', 'feestatus', 'villagestudents'].includes(view) ? '#studentreport' : NAV_FOR[view];
+  const navTarget = view === 'bus' && !isManager ? '#buses' : !isManager && ['studentreport', 'feestatus', 'villagestudents', 'studentdetail'].includes(view) ? '#studentreport' : NAV_FOR[view];
   $$('.nav button').forEach((b) => b.toggleAttribute('aria-current', b.dataset.go === navTarget));
   $$('.nav button[aria-current]').forEach((b) => b.setAttribute('aria-current', 'page'));
   const thisNav = ++navId;
@@ -1047,6 +1047,76 @@ async function viewExpenseDetail(arg = '') {
     </div>`;
 }
 
+// ---------- Detailed student report: every student with all the details (class, transport, bus and trip, village, stop, fee paid and pending, when and why a student left…)
+
+async function viewStudentDetail(arg = '') {
+  const [statusArg = ''] = arg.split('!');
+  const r = await api('/api/reports/students/detail');
+  const all = r.students;
+  const cols = r.columns;
+  const n = (x) => Number(x).toLocaleString('en-IN');
+  const uniq = (f) => [...new Set(all.map(f).filter((v) => v !== '' && v != null))];
+  const ladder = ['LKG', 'UKG', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII'];
+  const classes = uniq((x) => x.class).sort((a, z) => (ladder.indexOf(a) < 0 ? 99 : ladder.indexOf(a)) - (ladder.indexOf(z) < 0 ? 99 : ladder.indexOf(z)));
+  const buses = uniq((x) => x.bus_no).sort();
+  const villages = uniq((x) => x.village).sort();
+  const sel = (id, label, options, cur = '') => `<div class="fgroup"><label for="${id}">${label}</label><select id="${id}">${options.map(([v, l]) => `<option value="${esc(v)}" ${v === cur ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></div>`;
+  const show = (c, x) => {
+    const v = x[c.key];
+    if (v === '' || v == null) return '—';
+    if (c.kind === 'money') return inr(v);
+    if (c.kind === 'date') return fullDate(v);
+    if (c.kind === 'bus') return esc(busName(v));
+    if (c.key === 'status') return `<span class="pill ${v === 'Left' ? 'warn' : 'ok'}">${esc(v)}</span>`;
+    if (c.key === 'fee_status') return `<span class="pill ${{ Paid: 'ok', Pending: 'warn' }[v] || ''}">${esc(v)}</span>`;
+    return esc(v);
+  };
+  const numCol = (c) => c.kind === 'money' || c.type === 'number';
+  main.innerHTML = `
+    ${reportTabs('studentdetail')}<div class="topbar"><div><h1>Detailed student report</h1><p class="sub">Every student with all the details: class, transport (school bus, hostel, outbus), bus and trip, village, bus stop, fee paid and pending, and the students who left (when and why) · terms due so far: ${r.fee_terms_due} (set under Settings) · a student who left shows what was paid, with no pending amount</p></div></div>
+    <div class="strip" id="sd-strip"></div>
+    <div class="panel tt-head">
+      ${sel('sd-status', 'Status', [['', 'All'], ['Studying', 'Studying'], ['Left', 'Left']], statusArg)}
+      ${sel('sd-transport', 'Transport', [['', 'All'], ['School bus', 'School bus'], ['Hostel', 'Hostel'], ['Outbus', 'Outbus'], ['Not placed yet', 'Not placed yet']])}
+      ${sel('sd-class', 'Class', [['', 'All classes'], ...classes.map((c) => [c, c])])}
+      ${sel('sd-bus', 'Bus', [['', 'All buses'], ...buses.map((b) => [b, busName(b)])])}
+      ${sel('sd-village', 'Village', [['', 'All villages'], ...villages.map((v) => [v, v])])}
+      ${sel('sd-fee', 'Bus fee', [['', 'All'], ['Pending', 'Pending'], ['Paid', 'Paid'], ['No fee', 'No fee (KG, hostel, outbus)'], ['No bus', 'Not on a bus yet'], ['Left', 'Left']])}
+      <div class="fgroup"><label for="sd-find">Search</label><input id="sd-find" type="search" placeholder="Name, admission no, village or stop" autocomplete="off"></div>
+      <div class="fgroup"><label>&nbsp;</label><a class="btn" id="sd-dl" href="/api/reports/students/detail.xlsx" download>Download Excel</a></div></div>
+    <div class="panel cf-panel" id="sd-cf"></div>
+    <div class="panel report-panel"><div class="tbl-wrap"><table><thead><tr>${cols.map((c) => `<th${numCol(c) ? ' class="num"' : ''}>${esc(c.label)}</th>`).join('')}</tr></thead>
+      <tbody>${all.map((x, i) => `<tr data-i="${i}">${cols.map((c) => `<td${numCol(c) ? ' class="num mono"' : ''}>${c.key === 'name' ? `<b>${esc(x.name)}</b>` : show(c, x)}</td>`).join('')}</tr>`).join('')}</tbody>
+      <tfoot><tr id="sd-total"></tr></tfoot></table></div></div>`;
+  let cf = null;
+  const filter = () => {
+    const v = (id) => $(`#${id}`).value;
+    const q = v('sd-find').trim().toLowerCase();
+    const shown = [];
+    $$('tbody tr[data-i]').forEach((tr) => {
+      const x = all[Number(tr.dataset.i)];
+      tr.hidden = (v('sd-status') && x.status !== v('sd-status')) || (v('sd-transport') && x.transport !== v('sd-transport')) || (v('sd-class') && x.class !== v('sd-class'))
+        || (v('sd-bus') && x.bus_no !== v('sd-bus') && x.evening_bus_no !== v('sd-bus')) || (v('sd-village') && x.village !== v('sd-village')) || (v('sd-fee') && x.fee_status !== v('sd-fee'))
+        || (Boolean(q) && !`${x.name} ${x.admission_no} ${x.village} ${x.boarding_stop}`.toLowerCase().includes(q)) || (cf && !cf.test(x));
+      if (!tr.hidden) shown.push(x);
+    });
+    const sum = (k) => shown.reduce((a, x) => a + (Number(x[k]) || 0), 0);
+    const count = (f) => shown.filter(f).length;
+    $('#sd-strip').innerHTML = `<div><div class="n">${n(shown.length)}</div><div class="d">Students shown</div></div><div><div class="n">${n(count((x) => x.status === 'Studying'))}</div><div class="d">Studying</div></div><div><div class="n">${n(count((x) => x.status === 'Left'))}</div><div class="d">Left</div></div>
+      <div><div class="n">${n(count((x) => x.transport === 'School bus'))} · ${n(count((x) => x.transport === 'Hostel'))} · ${n(count((x) => x.transport === 'Outbus'))}</div><div class="d">School bus · Hostel · Outbus</div></div><div><div class="n">${inr(sum('fee_paid'))}</div><div class="d">Fee paid</div></div><div><div class="n" style="color:var(--crit)">${inr(sum('fee_pending'))}</div><div class="d">Fee pending</div></div>`;
+    $('#sd-total').innerHTML = cols.map((c, i) => `<th${numCol(c) ? ' class="num mono"' : ''}>${i === 1 ? 'Total' : c.kind === 'money' && c.key !== 'term_fee' ? inr(sum(c.key)) : ''}</th>`).join('');
+    $('#sd-dl').href = `/api/reports/students/detail.xlsx?status=${encodeURIComponent(v('sd-status'))}&transport=${encodeURIComponent(v('sd-transport'))}&class=${encodeURIComponent(v('sd-class'))}&bus=${encodeURIComponent(v('sd-bus'))}&village=${encodeURIComponent(v('sd-village'))}&fee=${encodeURIComponent(v('sd-fee'))}&q=${encodeURIComponent(q)}&filters=${encodeURIComponent(cf ? cf.json() : '[]')}`; // the file has what is shown
+  };
+  ['sd-status', 'sd-transport', 'sd-class', 'sd-bus', 'sd-village', 'sd-fee'].forEach((id) => $(`#${id}`).addEventListener('change', filter));
+  $('#sd-find').addEventListener('input', filter);
+  const optsOf = (c) => (c.key === 'bus_no' || c.key === 'evening_bus_no' ? buses.map((b) => ({ value: b, label: busName(b) })) : uniq((x) => x[c.key]).sort().map((v) => ({ value: v, label: v })));
+  cf = await columnFilterBar($('#sd-cf'), {
+    report: 'studentdetail', onChange: () => filter(),
+    columns: cols.map((c) => ({ key: c.key, label: c.label, type: c.type, get: (x) => x[c.key], ...(c.type === 'select' ? { options: optsOf(c) } : {}) })),
+  });
+  filter();
+}
+
 // ---------- Fuel & mileage report: what each bus bought, spent and its mileage, for a month or a year
 
 async function viewFuelReport(arg = '') {
@@ -1173,11 +1243,23 @@ async function viewStudentReport() {
 // Drivers and cleaners: the people (bus, salary, beta, joining and leaving), their attendance by week, and the beta to pay each week. arg: "tab!week"
 async function viewDrivers(arg = '') {
   const [tab = 'people', weekArg = ''] = arg.split('!');
-  const tabs = `<nav class="rtabs rtabs-main" aria-label="Drivers and cleaners">${[['people', 'People'], ['attendance', 'Attendance'], ['beta', 'Weekly beta']].map(([k, l]) => `<a href="#drivers/${k}${weekArg ? `!${weekArg}` : ''}" ${tab === k ? 'aria-current="page"' : ''}>${l}</a>`).join('')}</nav>`;
+  const tabs = `<nav class="rtabs rtabs-main" aria-label="Drivers and cleaners">${[['people', 'People'], ['attendance', 'Attendance'], ['beta', 'Weekly beta'], ['salary', 'Monthly salary']].map(([k, l]) => `<a href="#drivers/${k}${weekArg ? `!${weekArg}` : ''}" ${tab === k ? 'aria-current="page"' : ''}>${l}</a>`).join('')}</nav>`;
   const n = (x) => Number(x).toLocaleString('en-IN');
   const shortDay = (d) => `${['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'][(new Date(`${d}T00:00:00Z`).getUTCDay() + 6) % 7]} ${d.slice(8)}`;
   const weekNav = (w, tabName) => `<div class="panel tt-head"><div class="fgroup"><label>Week</label><div class="btns" style="margin:0"><a class="btn ghost" href="#drivers/${tabName}!${shiftDay(w.week_start, -7)}">← Earlier</a> <b style="padding:0 10px;align-self:center">${fullDate(w.week_start)} to ${fullDate(w.week_end)}</b> <a class="btn ghost" href="#drivers/${tabName}!${shiftDay(w.week_start, 7)}">Later →</a> <a class="btn ghost" href="#drivers/${tabName}">This week</a></div></div>`;
   const shiftDay = (d, k) => new Date(Date.parse(`${d}T00:00:00Z`) + k * 86400000).toISOString().slice(0, 10);
+
+  if (tab === 'salary') {
+    const s = await api(`/api/staff/salary?year=${encodeURIComponent(weekArg)}`);
+    main.innerHTML = `${tabs}<div class="topbar"><div><h1>Monthly salary</h1><p class="sub">What each driver and cleaner was paid every month, from the salary file (load or update it under <a href="#import">Import</a> → Driver and cleaner salary) · each bus's month is also in the Income / Expense report</p></div></div>
+      <div class="panel tt-head"><div class="fgroup"><label for="sal-year">Year</label><select id="sal-year">${(s.years.length ? s.years : [s.year]).map((y) => `<option value="${y}" ${y === s.year ? 'selected' : ''}>${y}-${String(y + 1).slice(2)} (April to March)</option>`).join('')}</select></div></div>
+      <div class="strip"><div><div class="n">${inr(s.total)}</div><div class="d">Paid in ${s.year}-${String(s.year + 1).slice(2)}</div></div><div><div class="n">${s.rows.length}</div><div class="d">People</div></div></div>
+      <div class="panel report-panel"><div class="tbl-wrap"><table><thead><tr><th>Role</th><th>Name</th><th>Bus</th>${s.months.map((m) => `<th class="num">${esc(m.label.split(' ')[0].slice(0, 3))}</th>`).join('')}<th class="num">Total</th></tr></thead>
+        <tbody>${s.rows.map((r) => `<tr><td>${esc(r.role)}</td><td><b>${esc(r.name)}</b></td><td>${esc(r.buses.map((b) => busName(b)).join(', ') || '—')}</td>${s.months.map((m) => `<td class="num mono">${r.months[m.key] ? inr(r.months[m.key]) : '—'}</td>`).join('')}<td class="num mono"><b>${inr(r.total)}</b></td></tr>`).join('') || `<tr><td colspan="${4 + s.months.length}" class="hint">No salary loaded for this year yet. Use Import → Driver and cleaner salary.</td></tr>`}</tbody>
+        ${s.rows.length ? `<tfoot><tr><th colspan="3">Total</th>${s.months.map((m) => `<th class="num mono">${s.month_totals[m.key] ? inr(s.month_totals[m.key]) : '—'}</th>`).join('')}<th class="num mono">${inr(s.total)}</th></tr></tfoot>` : ''}</table></div></div>`;
+    $('#sal-year').addEventListener('change', (e) => { location.hash = `#drivers/salary!${e.target.value}`; });
+    return;
+  }
 
   if (tab === 'attendance' || tab === 'beta') {
     const w = await api(`/api/staff/${tab === 'beta' ? 'beta' : 'attendance'}?week=${encodeURIComponent(weekArg)}`);
@@ -3992,14 +4074,167 @@ const IMPORT_LABELS = { Buses: 'Buses', Entries: 'Service visits', 'Parts change
 const plural = (n, one, many) => `${n.toLocaleString('en-IN')} ${n === 1 ? one : many}`;
 
 // What the Import page brings in: the bus records of a workbook (bills, parts, documents), or the fuel station's monthly statements
-const importKindPicker = (kind) => `<div class="panel" style="margin-bottom:18px;padding:14px 16px"><div class="field" style="max-width:420px"><label for="imp-kind">What are you importing?</label><select id="imp-kind"><option value="records" ${kind === 'records' ? 'selected' : ''}>Bus records (bills, parts changed, documents…)</option><option value="fuel" ${kind === 'fuel' ? 'selected' : ''}>Fuel expense (monthly fuel station statements)</option><option value="fees" ${kind === 'fees' ? 'selected' : ''}>Fee collection (bus fee receipts)</option><option value="students" ${kind === 'students' ? 'selected' : ''}>New students (admissions)</option></select></div>
+const importKindPicker = (kind) => `<div class="panel" style="margin-bottom:18px;padding:14px 16px"><div class="field" style="max-width:420px"><label for="imp-kind">What are you importing?</label><select id="imp-kind"><option value="records" ${kind === 'records' ? 'selected' : ''}>Bus records (bills, parts changed, documents…)</option><option value="fuel" ${kind === 'fuel' ? 'selected' : ''}>Fuel expense (monthly fuel station statements)</option><option value="fees" ${kind === 'fees' ? 'selected' : ''}>Fee collection (bus fee receipts)</option><option value="students" ${kind === 'students' ? 'selected' : ''}>New students (admissions)</option><option value="left" ${kind === 'left' ? 'selected' : ''}>Students who left</option><option value="salary" ${kind === 'salary' ? 'selected' : ''}>Driver and cleaner salary (monthly)</option></select></div>
   <p class="hint" style="margin:12px 0 0;max-width:760px"><b>Duplicate check.</b> ${{
     records: 'A repair or service visit that is already in the app (the same Entry ID, or the same bus, date, kind, system, problem, bill number and amount) is skipped, and so are its parts. A bus already in the app is skipped. Loading the same file twice does not add anything twice.',
     fuel: 'A fuel bill is skipped when the same bill number is already in the app for that bus, or when that bus already has a fill on the same day with the same litres and amount (for example one typed in by hand), or when the same bill is twice in the files. The same goes for oil, water and acid lines. Loading the same statement twice does not add anything twice. The skipped ones are listed below, with the reason.',
     students: 'A student whose admission number is already in the app is skipped, and so is the same admission number twice in the file. Nothing already in the app is changed, so a file with old and new students can be loaded safely. A student whose village is a stop of exactly one bus is put on that bus; the others wait for the office to place them.',
     fees: 'A payment already in the app is skipped: the same receipt number, student, term, amount and date. A student paying Term 1, Term 2 and Term 3 is not a duplicate, because the term is different, even when the amounts match. Fee income already entered earlier for that bus and day is also skipped, and so is the same payment appearing twice in the files.',
+    left: 'A student is found by the admission number. One who is not in the app, or who was already marked as left, is skipped and listed below with the reason, and so is the same admission number twice in the file. Loading the same file twice changes nothing.',
+    salary: 'An amount for a person and month that is already in the app is left as it is; a different amount for the same person and month is changed, and so is that bus\'s expense for the month. A bus month already booked with the same amount is not booked twice, so the same file can be loaded again safely.',
   }[kind]}</p></div>`;
-const wireImportKind = () => $('#imp-kind').addEventListener('change', (e) => { if (e.target.value === 'fuel') viewImportFuel(); else if (e.target.value === 'fees') viewImportFees(); else if (e.target.value === 'students') viewImportStudents(); else viewImport(); });
+const wireImportKind = () => $('#imp-kind').addEventListener('change', (e) => { if (e.target.value === 'fuel') viewImportFuel(); else if (e.target.value === 'fees') viewImportFees(); else if (e.target.value === 'students') viewImportStudents(); else if (e.target.value === 'left') viewImportLeft(); else if (e.target.value === 'salary') viewImportSalary(); else viewImport(); });
+
+// Driver and cleaner salary: the school's salary sheet (BUS NO., BUSPLATE NO., Driver/Cleaner, NAME, April to March). Checked first, saved on "Import".
+// Each amount is kept for the person and month, and each bus's month is booked as an expense (Driver / Cleaner weekly salary) that shows in the Income / Expense report.
+async function viewImportSalary() {
+  let file = null;
+  main.innerHTML = `
+    <div class="topbar"><div><h1>Import from Excel</h1><p class="sub">Bring in the records you already keep in an Excel file</p></div></div>
+    ${importKindPicker('salary')}
+    <div class="panel" style="margin-bottom:18px">
+      <div class="panel-h"><h2>1. Choose the salary file</h2></div>
+      <div class="busform">
+        <div class="drop" id="sal-drop">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M12 15V4M7 9l5-5 5 5"/><path d="M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4"/></svg>
+          <b>Drop the salary file here</b>
+          <div class="row"><label class="btn ghost" for="sal-file" style="cursor:pointer">Choose a file</label></div>
+          <input type="file" id="sal-file" accept=".xlsx" hidden>
+          <span class="hint" id="sal-name">Nothing is saved until you confirm in step 2.</span>
+        </div>
+        <div style="grid-column:1/-1"><b>Sample template</b> <a href="/api/import/salary/template" download>Download the sample file (.xlsx)</a></div>
+        <p class="hint" style="grid-column:1/-1;margin:0">The first row is the title with the year (<b>SALARY DETAILS 2026-27</b>). The columns are: <b>BUS NO., BUSPLATE NO., (Driver or Cleaner), NAME</b>, then one column for each month from <b>April</b> to <b>March</b>. A month with no amount (or in the future) is left out. A person is found by name and bus; one not found is added as a new driver or cleaner on that bus.</p>
+      </div>
+    </div>
+    <div id="sal-result"></div>
+    <div id="sal-have"></div>`;
+  wireImportKind();
+  const result = $('#sal-result');
+  const send = (commit) => { const body = new FormData(); body.append('file', file); body.append('commit', commit ? '1' : '0'); return api('/api/import/salary', { method: 'POST', body }); };
+  const showHave = async () => {
+    try {
+      const s = await api('/api/staff/salary');
+      $('#sal-have').innerHTML = `<div class="panel report-panel"><div class="panel-h"><h2>Salary in the app · ${s.year}-${String(s.year + 1).slice(2)}</h2><span class="hint">${s.rows.length ? `${s.rows.length} people · ${inr(s.total)} · ` : ''}<a href="#drivers/salary!${s.year}">See each person under Drivers &amp; cleaners → Salary</a></span></div>
+        ${s.rows.length ? `<div class="tbl-wrap"><table><thead><tr><th>Month</th>${s.months.map((m) => `<th class="num">${esc(m.label.split(' ')[0].slice(0, 3))}</th>`).join('')}<th class="num">Total</th></tr></thead><tbody><tr><td>Salary</td>${s.months.map((m) => `<td class="num mono">${s.month_totals[m.key] ? inr(s.month_totals[m.key]) : '—'}</td>`).join('')}<td class="num mono"><b>${inr(s.total)}</b></td></tr></tbody></table></div>` : '<p class="hint" style="padding:12px 16px">No salary has been loaded yet.</p>'}</div>`;
+    } catch { $('#sal-have').innerHTML = ''; }
+  };
+  showHave();
+  async function check() {
+    $('#sal-name').textContent = file ? file.name : 'Nothing chosen yet';
+    if (!file) { result.innerHTML = ''; return; }
+    result.innerHTML = '<p class="loading">Reading the file…</p>';
+    try { render(await send(false)); } catch (err) { result.innerHTML = `<div class="error">${esc(err.message)}</div>`; }
+  }
+  function render(p) {
+    const s = p.summary;
+    result.innerHTML = `<div class="panel">
+      <div class="panel-h"><h2>2. Check, then import</h2></div>
+      <div style="padding:14px 16px"><b style="font-size:16px">${s.people ? `Ready to load ${plural(s.months, 'monthly amount', 'monthly amounts')} of ${plural(s.people, 'person', 'people')}` : 'No salary rows found'}</b>
+        <span class="hint"> · year ${p.year}-${String(p.year + 1).slice(2)} · ${inr(s.total)} (drivers ${inr(s.drivers)}, cleaners ${inr(s.cleaners)}) · ${s.matched} found in the app${s.new ? `, <b>${s.new} new</b> to be added` : ''}${s.skipped_future ? ` · ${s.skipped_future} future months left out` : ''}${p.problems.length ? ` · <span style="color:var(--warn)">${p.problems.length} rows not loaded</span>` : ''}</span>
+        <p class="hint" style="margin:6px 0 0">An amount already in the app is left as it is; a different amount for the same person and month is changed, and so is that bus's expense for the month.</p></div>
+      ${p.people.length ? `<div class="tbl-wrap"><table><thead><tr><th>Role</th><th>Name in the file</th><th>Found in the app as</th><th>Bus</th><th class="num">Months</th><th class="num">Total</th></tr></thead><tbody>${p.people.map((x) => `<tr><td>${esc(x.role)}</td><td>${esc(x.name)}</td><td>${x.staff_id ? esc(x.staff_name) : '<b style="color:var(--warn)">New person</b>'}</td><td>${x.bus ? esc(busName(x.bus)) : '—'}</td><td class="num mono">${x.months.length}</td><td class="num mono">${inr(x.total)}</td></tr>`).join('')}</tbody></table></div>` : ''}
+      ${p.problems.length ? `<details style="padding:12px 16px" open><summary><b>Not loaded (${p.problems.length})</b></summary><div class="tbl-wrap"><table><thead><tr><th>Where</th><th>Name</th><th>Why</th></tr></thead><tbody>${p.problems.map((x) => `<tr><td class="mono">row ${x.row}</td><td>${esc(x.name)}</td><td>${esc(x.why)}</td></tr>`).join('')}</tbody></table></div></details>` : ''}
+      <div class="btns" style="padding:0 16px 16px"><button class="btn" id="sal-go" type="button"${s.people ? '' : ' disabled'}>Import the salary</button> <button class="btn ghost" id="sal-other" type="button">Choose a different file</button></div>
+    </div>`;
+    $('#sal-other').addEventListener('click', () => $('#sal-file').click());
+    $('#sal-go').addEventListener('click', async (ev) => {
+      ev.target.disabled = true;
+      ev.target.textContent = 'Importing…';
+      try {
+        const d = await send(true);
+        result.innerHTML = `<div class="panel" style="padding:18px 16px"><b style="font-size:16px">Salary imported.</b>
+          <p class="hint">${d.added} amounts added, ${d.changed} changed, ${d.same} already there${d.people_added ? ` · ${plural(d.people_added, 'new person', 'new people')} added` : ''}. Bus expenses: ${d.expenses_added} added, ${d.expenses_changed} changed, ${d.expenses_same} already there.${d.expenses_conflicts.length ? ` <b style="color:var(--warn)">${d.expenses_conflicts.length} bus months were not changed because the app already has a different salary expense for them:</b> ${d.expenses_conflicts.slice(0, 8).map((c) => `${esc(busName(c.bus_no))} ${esc(c.date.slice(0, 7))} (in the app ${inr(c.in_app)}, in the file ${inr(c.in_file)})`).join('; ')}${d.expenses_conflicts.length > 8 ? '…' : ''}. Check them in the Income / Expense report.` : ''}
+          They show in the <a href="#monthlyyearlyreport">Income / Expense report</a> and, for each person, under <a href="#drivers/salary!${p.year}">Drivers &amp; cleaners → Salary</a>.</p>
+          <div class="btns"><button class="btn ghost" type="button" id="sal-again">Import another file</button></div></div>`;
+        $('#sal-again').addEventListener('click', () => viewImportSalary());
+        showHave();
+      } catch (err) { result.innerHTML = `<div class="error">${esc(err.message)}</div>`; }
+    });
+  }
+  const pick = (list) => { file = [...list].find((f) => /\.xlsx$/i.test(f.name)) || null; check(); };
+  $('#sal-file').addEventListener('change', (e) => pick(e.target.files));
+  const drop = $('#sal-drop');
+  ['dragenter', 'dragover'].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.add('over'); }));
+  ['dragleave', 'drop'].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.remove('over'); }));
+  drop.addEventListener('drop', (e) => pick(e.dataTransfer.files));
+}
+
+// Students who left: Sl, Student Name, Admn No, Class - Sec, Left Date, Reason. Checked first, saved on "Import". They leave every list and count, and stay in the Detailed student report.
+async function viewImportLeft() {
+  let file = null;
+  main.innerHTML = `
+    <div class="topbar"><div><h1>Import from Excel</h1><p class="sub">Bring in the records you already keep in an Excel file</p></div></div>
+    ${importKindPicker('left')}
+    <div class="panel" style="margin-bottom:18px">
+      <div class="panel-h"><h2>1. Choose the file of the students who left</h2></div>
+      <div class="busform">
+        <div class="drop" id="lft-drop">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M12 15V4M7 9l5-5 5 5"/><path d="M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4"/></svg>
+          <b>Drop the file here</b>
+          <div class="row"><label class="btn ghost" for="lft-file" style="cursor:pointer">Choose a file</label></div>
+          <input type="file" id="lft-file" accept=".xlsx" hidden>
+          <span class="hint" id="lft-name">Nothing is saved until you confirm in step 2.</span>
+        </div>
+        <div style="grid-column:1/-1"><b>Sample template</b> <a href="/api/import/left/template" download>Download the sample file (.xlsx)</a></div>
+        <p class="hint" style="grid-column:1/-1;margin:0">The columns are: <b>Sl, Student Name, Admn No, Class - Sec, Left Date, Reason</b>. The student is found by the <b>admission number</b>. Left Date (like 15/08/2026, day first) and Reason are optional: without a date, today is used. The academic year the student left in (June to May) is worked out from the date.</p>
+      </div>
+    </div>
+    <div id="lft-result"></div>
+    <div id="lft-have"></div>`;
+  wireImportKind();
+  const result = $('#lft-result');
+  const send = (commit) => { const body = new FormData(); body.append('file', file); body.append('commit', commit ? '1' : '0'); return api('/api/import/left', { method: 'POST', body }); };
+  const showHave = async () => {
+    try {
+      const list = await api('/api/students/left');
+      const years = [...new Set(list.map((x) => x.left_year))].sort().reverse();
+      $('#lft-have').innerHTML = `<div class="panel report-panel"><div class="panel-h"><h2>Students who left · ${list.length}</h2><span class="hint">${years.map((y) => `${y}: ${list.filter((x) => x.left_year === y).length}`).join(' · ')}${list.length ? ' · ' : ''}<a href="#studentdetail/Left">See them in the Detailed student report</a></span></div>
+        ${list.length ? `<div class="tbl-wrap"><table><thead><tr><th>Student</th><th>Admission no</th><th>Class</th><th>Village</th><th>Bus</th><th>Left on</th><th>Year</th><th>Reason</th></tr></thead><tbody>${list.map((x) => `<tr><td><b>${esc(x.name)}</b></td><td class="mono">${esc(x.admission_no)}</td><td>${esc(x.class_sec || '—')}</td><td>${esc(x.village || '—')}</td><td>${x.bus_no ? esc(busName(x.bus_no)) : '—'}</td><td>${fullDate(x.left_date)}</td><td>${esc(x.left_year)}</td><td>${esc(x.reason || '—')}</td></tr>`).join('')}</tbody></table></div>` : '<p class="hint" style="padding:12px 16px">No student has been marked as left yet.</p>'}</div>`;
+    } catch { $('#lft-have').innerHTML = ''; }
+  };
+  showHave();
+  async function check() {
+    $('#lft-name').textContent = file ? file.name : 'Nothing chosen yet';
+    if (!file) { result.innerHTML = ''; return; }
+    result.innerHTML = '<p class="loading">Reading the file…</p>';
+    try { render(await send(false)); } catch (err) { result.innerHTML = `<div class="error">${esc(err.message)}</div>`; }
+  }
+  function render(p) {
+    const s = p.summary;
+    const rows = (list, why) => list.map((x) => `<tr><td class="mono">row ${x.row}</td><td>${esc(x.name)}</td><td class="mono">${esc(x.admission_no)}</td><td>${esc(x.class_sec)}</td><td>${why ? esc(x.why) : `${fullDate(x.left_date)}${x.reason ? ` · ${esc(x.reason)}` : ''}${x.note ? `<div class="hint" style="color:var(--warn)">${esc(x.note)}</div>` : ''}`}</td></tr>`).join('');
+    const head = (last) => `<thead><tr><th>Where</th><th>Student</th><th>Admission no</th><th>Class</th><th>${last}</th></tr></thead>`;
+    result.innerHTML = `<div class="panel">
+      <div class="panel-h"><h2>2. Check, then import</h2></div>
+      <div style="padding:14px 16px"><b style="font-size:16px">${s.leaving ? `Ready to mark ${plural(s.leaving, 'student', 'students')} as left` : 'Nobody to mark as left'}</b>
+        <span class="hint"> · ${s.skipped} skipped${s.problems ? ` · <span style="color:var(--warn)">${s.problems} not found or with a problem</span>` : ''}</span>
+        <p class="hint" style="margin:6px 0 0">They leave the bus lists, the fee status and the student counts, and stay in the Detailed student report with the date and year they left.</p></div>
+      ${p.students.length ? `<details style="padding:12px 16px" open><summary><b>The students who left (${p.students.length})</b></summary><div class="tbl-wrap"><table>${head('Left on · reason')}<tbody>${rows(p.students, false)}</tbody></table></div></details>` : ''}
+      ${p.skipped.length ? `<details style="padding:12px 16px"><summary><b>Skipped (${p.skipped.length})</b></summary><div class="tbl-wrap"><table>${head('Why')}<tbody>${rows(p.skipped, true)}</tbody></table></div></details>` : ''}
+      ${p.problems.length ? `<details style="padding:12px 16px" open><summary><b>Not loaded (${p.problems.length})</b></summary><div class="tbl-wrap"><table>${head('Why')}<tbody>${rows(p.problems, true)}</tbody></table></div></details>` : ''}
+      <div class="btns" style="padding:0 16px 16px"><button class="btn" id="lft-go" type="button"${s.leaving ? '' : ' disabled'}>Mark ${s.leaving ? plural(s.leaving, 'student', 'students') : ''} as left</button> <button class="btn ghost" id="lft-other" type="button">Choose a different file</button></div>
+    </div>`;
+    $('#lft-other').addEventListener('click', () => $('#lft-file').click());
+    $('#lft-go').addEventListener('click', async (ev) => {
+      ev.target.disabled = true;
+      ev.target.textContent = 'Saving…';
+      try {
+        const d = await send(true);
+        listsCache = null; listsAge = 0;
+        result.innerHTML = `<div class="panel" style="padding:18px 16px"><b style="font-size:16px">${plural(d.marked, 'student', 'students')} marked as left.</b>
+          <p class="hint">They are out of the bus lists and counts now. See them in the <a href="#studentdetail/Left">Detailed student report</a>.</p>
+          <div class="btns"><button class="btn ghost" type="button" id="lft-again">Import another file</button></div></div>`;
+        $('#lft-again').addEventListener('click', () => viewImportLeft());
+        showHave();
+      } catch (err) { result.innerHTML = `<div class="error">${esc(err.message)}</div>`; }
+    });
+  }
+  const pick = (list) => { file = [...list].find((f) => /\.xlsx$/i.test(f.name)) || null; check(); };
+  $('#lft-file').addEventListener('change', (e) => pick(e.target.files));
+  const drop = $('#lft-drop');
+  ['dragenter', 'dragover'].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.add('over'); }));
+  ['dragleave', 'drop'].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.remove('over'); }));
+  drop.addEventListener('drop', (e) => pick(e.dataTransfer.files));
+}
 
 // Fee collection: the school's fee receipt report (the MAY (3-10) Bus fees collection report layout). Checked first, saved on "Import".
 // A payment already in the app (same receipt, student, term and amount) is skipped; paying term 1, 2 and 3 is not a duplicate.

@@ -1955,6 +1955,35 @@ export function createService(storage, { readBill = null, today = localToday, us
     });
   }
 
+  // Students who left the school (from the left-students file): kept as removed records with the date, the academic year and the reason, so they are in no list or count
+  // any more but the detailed student report still shows them (and what they paid). list: [{ admission_no, left_date, reason }]
+  async function markStudentsLeft(list = []) {
+    if (!Array.isArray(list) || !list.length) throw new UserError('There are no students to mark as left.');
+    const now = localNow();
+    return storage.transact((tx) => {
+      const by = new Map(liveStudents(tx.read('Students')).map((s) => [String(s.admission_no).trim().toLowerCase(), s]));
+      let marked = 0;
+      const skipped = [];
+      for (const it of list) {
+        const k = String(it.admission_no ?? '').trim().toLowerCase();
+        const s = by.get(k);
+        if (!s) { skipped.push(String(it.admission_no ?? '')); continue; }
+        const date = isDate(String(it.left_date ?? '')) && it.left_date <= today() ? it.left_date : today();
+        tx.update('Students', (r) => r.student_id === s.student_id, { record_status: 'Removed', left_date: date, left_year: academicYearOf(date), left_reason: text(it.reason, 120) });
+        tx.append('Change log', [{ timestamp: now, user, action: 'Removed', tab: 'Students', record_id: s.admission_no, field: 'left', old_value: `${s.name}${s.bus_no ? `, Bus ${s.bus_no}` : ''}`, new_value: `Left on ${date}${it.reason ? `: ${text(it.reason, 120)}` : ''}` }]);
+        by.delete(k);
+        marked++;
+      }
+      return { marked, skipped };
+    });
+  }
+
+  async function getLeftStudents() {
+    const rows = (await storage.read('Students')).filter((r) => r.student_id && r.record_status === 'Removed' && r.left_date);
+    return rows.map((r) => ({ student_id: r.student_id, name: r.name, admission_no: r.admission_no, class_sec: r.class_sec || '', village: titleCase(r.village || ''), bus_no: r.bus_no || '', left_date: String(r.left_date).slice(0, 10), left_year: r.left_year || '', reason: r.left_reason || '' }))
+      .sort((a, b) => b.left_date.localeCompare(a.left_date) || a.name.localeCompare(b.name));
+  }
+
   async function removeStudent(studentId) {
     const now = localNow();
     return storage.transact((tx) => {
@@ -2382,7 +2411,7 @@ export function createService(storage, { readBill = null, today = localToday, us
   // and how many have not been placed yet. Villages are matched ignoring capitals, spaces and dots.
   // Fees: a student on a bus (not KG) is "paid" when every term due so far (a setting) has a bus fee payment, else "pending"; the list of students
   // carries who is pending which term.
-  async function getStudentReport() {
+  async function getStudentReport(opts = {}) {
     const [studentRows, settingRows, feeRows, rateRows, stopRows, tripRows] = await (storage.readMany ? storage.readMany(['Students', 'Settings', 'Student fees', 'Village fees', 'Bus stops', 'Bus trips']) : Promise.all([storage.read('Students'), storage.read('Settings'), storage.read('Student fees'), storage.read('Village fees'), storage.read('Bus stops'), storage.read('Bus trips')]));
     const rows = liveStudents(studentRows);
     const set = settingsOf(settingRows);
@@ -2467,9 +2496,60 @@ export function createService(storage, { readBill = null, today = localToday, us
       total: g.total, bus: g.bus, outbus: g.outbus, hostel: g.hostel, kg: g.kg, pending: g.pending, late_evening: g.late, fee_paid: g.paid, fee_unpaid: g.unpaid, amount_pending: Math.round(g.owing * 100) / 100, fee_not_set: g.unset,
     })).sort((a, z) => (a.village === '') - (z.village === '') || z.total - a.total || a.village.localeCompare(z.village));
     const sum = (f) => villages.reduce((n, v) => n + v[f], 0);
+    let detail = null;
+    if (opts.detail) { // the detailed student report: every student with all the details, and the students who left
+      const LEVEL = { LKG: 'KG', UKG: 'KG', I: 'Primary (I-V)', II: 'Primary (I-V)', III: 'Primary (I-V)', IV: 'Primary (I-V)', V: 'Primary (I-V)', VI: 'Middle (VI-VIII)', VII: 'Middle (VI-VIII)', VIII: 'Middle (VI-VIII)', IX: 'Secondary (IX-X)', X: 'Secondary (IX-X)', XI: 'Senior secondary (XI-XII)', XII: 'Senior secondary (XI-XII)' };
+      const stopAt = new Map(); // bus|stop -> the trip and morning time of the stop in an ordinary trip
+      for (const r of stopRows) {
+        if (!r.stop_id || r.record_status === 'Removed' || !r.stop || !r.bus_no) continue;
+        if (!lateOf.has(r.bus_no)) lateOf.set(r.bus_no, lateTripNumbers(tripRows, r.bus_no));
+        if (lateOf.get(r.bus_no).has(tripOf(r))) continue;
+        const k2 = `${r.bus_no}|${key(r.stop)}`;
+        const cur = stopAt.get(k2);
+        if (!cur || (r.pickup_time && (!cur.time || r.pickup_time < cur.time))) stopAt.set(k2, { trip: tripOf(r), time: r.pickup_time || '' });
+      }
+      const lastPay = new Map();
+      const special = new Map();
+      for (const f of feeRows) {
+        if (f.record_status === 'Removed' || !f.admission_no) continue;
+        const k = String(f.admission_no).toLowerCase();
+        const d = String(f.paid_date || '').slice(0, 10);
+        if (d && (!lastPay.has(k) || d >= lastPay.get(k).date)) lastPay.set(k, { date: d, receipt: f.receipt_no || '' });
+        if (f.kind === 'Special bus fee') special.set(k, (special.get(k) || 0) + (Number(f.amount) || 0));
+      }
+      const ordinary = new Map(); // a bus with one ordinary trip: its students ride that trip even when their stop is not in the timetable
+      const onlyTrip = (bus) => { if (!ordinary.has(bus)) { const nums = [...new Set(liveTrips(tripRows, bus).filter((r) => r.trip_kind !== LATE).map((r) => Number(r.trip_number)))]; ordinary.set(bus, nums.length === 1 ? nums[0] : ''); } return ordinary.get(bus); };
+      const lateTrip = (bus) => [...(lateOf.get(bus) || lateTripNumbers(tripRows, bus))][0] || '';
+      const one = (s, left) => {
+        const fee = feeOf(s);
+        const k = String(s.admission_no).toLowerCase();
+        const paid = paidBy.get(k) || {};
+        const rung = rungOf(s.class_sec) || '';
+        const at = s.bus_no && s.bus_no !== OUTBUS && s.bus_no !== HOSTEL ? stopAt.get(`${s.bus_no}|${key(s.stop)}`) : null;
+        const late = !left && hasLateEvening(s, lateClasses);
+        const onBus = s.bus_no && s.bus_no !== OUTBUS && s.bus_no !== HOSTEL;
+        const eveBus = onBus ? (late ? s.evening_bus_no : s.bus_no) : '';
+        const lp = lastPay.get(k);
+        const termPaid = (t) => (paid[t]?.fee ? paid[t].fee : '');
+        return {
+          student_id: s.student_id, admission_no: s.admission_no, name: s.name, class: rung, class_sec: s.class_sec || '', section: String(s.class_sec || '').split(/[-–]/)[1]?.trim() || '', level: LEVEL[rung] || '',
+          status: left ? 'Left' : 'Studying', transport: s.bus_no === HOSTEL ? 'Hostel' : s.bus_no === OUTBUS ? 'Outbus' : s.bus_no ? 'School bus' : 'Not placed yet',
+          bus_no: onBus ? s.bus_no : '', trip_no: at ? at.trip : onBus ? onlyTrip(s.bus_no) : '', boarding_stop: onBus ? s.stop || '' : '', boarding_time: at ? at.time : '',
+          evening_bus_no: eveBus || '', evening_stop: eveBus ? (late ? s.evening_stop : s.stop) || '' : '', late_evening: late, late_trip_no: late && eveBus ? lateTrip(eveBus) : '',
+          village: titleCase(s.village || ''), term_fee: fee.fee_rate, term1: termPaid('Term 1'), term2: termPaid('Term 2'), term3: termPaid('Term 3'),
+          special_paid: special.get(k) || '', extra_paid: STUDENT_TERMS.reduce((a, t) => a + (paid[t]?.extra || 0), 0) || '',
+          fee_due: fee.fee_due, fee_paid: STUDENT_TERMS.reduce((a, t) => a + (paid[t]?.fee || 0), 0), fee_pending: left ? null : fee.fee_pending, fee_status: left ? 'Left' : fee.fee, fee_comment: left ? 'Left the school' : fee.comment,
+          last_payment_date: lp?.date || '', last_receipt_no: lp?.receipt || '', left_date: left ? String(s.left_date).slice(0, 10) : '', left_year: left ? s.left_year || '' : '', left_reason: left ? s.left_reason || '' : '',
+          added_on: String(s.entered_at || '').slice(0, 10),
+        };
+      };
+      const gone = studentRows.filter((r) => r.student_id && r.record_status === 'Removed' && r.left_date);
+      const ladder = (c) => { const i = LADDER.indexOf(c.class); return i < 0 ? 99 : i; };
+      detail = [...rows.map((s) => one(s, false)), ...gone.map((s) => one(s, true))].sort((a, z) => (a.status === 'Left') - (z.status === 'Left') || ladder(a) - ladder(z) || a.section.localeCompare(z.section) || a.name.localeCompare(z.name));
+    }
     const order = { Pending: 0, Paid: 1, 'No fee': 2, 'No bus': 3 };
     list.sort((a, z) => (order[a.fee] - order[z.fee]) || a.name.localeCompare(z.name));
-    return { villages, students: list, fee_terms_due: termsDue, totals: { villages: villages.filter((v) => v.village).length, total: sum('total'), bus: sum('bus'), outbus: sum('outbus'), hostel: sum('hostel'), kg: sum('kg'), pending: sum('pending'), late_evening: sum('late_evening'), fee_paid: sum('fee_paid'), fee_unpaid: sum('fee_unpaid'), amount_pending: Math.round(sum('amount_pending') * 100) / 100, fee_not_set: sum('fee_not_set') } };
+    return { ...(detail ? { detail } : {}), villages, students: list, fee_terms_due: termsDue, totals: { villages: villages.filter((v) => v.village).length, total: sum('total'), bus: sum('bus'), outbus: sum('outbus'), hostel: sum('hostel'), kg: sum('kg'), pending: sum('pending'), late_evening: sum('late_evening'), fee_paid: sum('fee_paid'), fee_unpaid: sum('fee_unpaid'), amount_pending: Math.round(sum('amount_pending') * 100) / 100, fee_not_set: sum('fee_not_set') } };
   }
 
   // Puts every student who is not yet on a bus and whose village is `village` on one bus and stop: the office does a village at a time.
@@ -2982,5 +3062,5 @@ export function createService(storage, { readBill = null, today = localToday, us
     return I.buildTemplate({ kinds: lists.entry_kinds, systems: lists.systems });
   }
 
-  return { getLists, getFleet, getBus, getBusBasic, getEntry, getRepeats, getDailyReport, getMonthlyExpenses, getExpenseDetail, getFees, addFee, updateFee, removeFee, listOutpasses, addOutpass, updateOutpass, returnOutpass, removeOutpass, getFuel, getFuelReport, addFuel, updateFuel, removeFuel, addDieselPrice, removeDieselPrice, getStudents, getStudentReport, getSettings, saveSettings, listBusChanges, addBusChange, updateBusChange, noteBusChangeFee, removeBusChange, addLateTrip, addStudent, updateStudent, removeStudent, addStudents, startAcademicYear, saveStrength, getAdmissionReport, getMovementReport, getVillageFees, setVillageFee, loadStudentFees, applySpecialSplit, assignVillage, getTimetable, loadTimetable, addStop, updateStop, updateStopLocation, removeStop, setTripKm, removeTrip, saveDailyReport, saveExpense, addExpenseCategory, setTripTimes, updateTrip, getTyres, addTyres, moveTyres, returnRetread, updateTyreCosts, getTripPlans, checkRepeat, readBillFields, addBusDocument, removeBusDocument, saveEntry, voidEntry, addBus, updateBus, listBuses, listBusRoutes, getChangeLog, importWorkbook, importTemplate };
+  return { markStudentsLeft, getLeftStudents, getLists, getFleet, getBus, getBusBasic, getEntry, getRepeats, getDailyReport, getMonthlyExpenses, getExpenseDetail, getFees, addFee, updateFee, removeFee, listOutpasses, addOutpass, updateOutpass, returnOutpass, removeOutpass, getFuel, getFuelReport, addFuel, updateFuel, removeFuel, addDieselPrice, removeDieselPrice, getStudents, getStudentReport, getSettings, saveSettings, listBusChanges, addBusChange, updateBusChange, noteBusChangeFee, removeBusChange, addLateTrip, addStudent, updateStudent, removeStudent, addStudents, startAcademicYear, saveStrength, getAdmissionReport, getMovementReport, getVillageFees, setVillageFee, loadStudentFees, applySpecialSplit, assignVillage, getTimetable, loadTimetable, addStop, updateStop, updateStopLocation, removeStop, setTripKm, removeTrip, saveDailyReport, saveExpense, addExpenseCategory, setTripTimes, updateTrip, getTyres, addTyres, moveTyres, returnRetread, updateTyreCosts, getTripPlans, checkRepeat, readBillFields, addBusDocument, removeBusDocument, saveEntry, voidEntry, addBus, updateBus, listBuses, listBusRoutes, getChangeLog, importWorkbook, importTemplate };
 }

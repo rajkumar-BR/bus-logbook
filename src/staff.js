@@ -377,7 +377,83 @@ export function createStaff(storage, { user = '', now = () => new Date(), today 
     });
   }
 
-  return { setExtraPay, setPaid, markAllPaid, clearAttendance, markAllPresent, loadPayments, getStaff, saveStaff, removeStaff, allocate, removeAllocation, setAttendance, markFromStart, getAttendance, getBeta };
+  // ---------- Monthly salary (loaded from the salary file): one amount for each person and month, and each bus's month booked as one expense
+
+  const MONTH_NAMES = ['April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December', 'January', 'February', 'March'];
+  const monthKey = (startYear, i) => { const m = (3 + i) % 12; const y = startYear + Math.floor((3 + i) / 12); return { key: `${y}-${String(m + 1).padStart(2, '0')}`, label: `${MONTH_NAMES[i]} ${y}`, end: new Date(Date.UTC(y, m + 1, 0)).toISOString().slice(0, 10) }; };
+  const SALARY_CATEGORY = { Driver: 'Driver weekly salary', 'Casual leave driver': 'Driver weekly salary', Cleaner: 'Cleaner weekly salary' };
+
+  // items: [{ staff_id, month: 'YYYY-MM', amount, bus_no }]. A person and month already there with the same amount is left; a different amount is changed.
+  async function loadSalaries(items = [], source = 'salary file') {
+    const t = stamp();
+    return storage.transact((tx) => {
+      const people = new Map(live(tx.read('Staff')).map((s) => [s.staff_id, s]));
+      const have = new Map(live(tx.read('Staff salary')).map((r) => [`${r.staff_id}|${r.month}`, r]));
+      const out = { added: 0, changed: 0, same: 0, expenses_added: 0, expenses_changed: 0, expenses_same: 0 };
+      const groups = new Map();
+      for (const it of items) {
+        const person = people.get(it.staff_id);
+        const amount = Math.round(Number(it.amount) * 100) / 100;
+        if (!person || !/^\d{4}-\d{2}$/.test(it.month) || !(amount > 0)) continue;
+        const cur = have.get(`${it.staff_id}|${it.month}`);
+        if (!cur) { tx.append('Staff salary', [{ salary_id: `SL-${randomUUID().slice(0, 8)}`, staff_id: it.staff_id, month: it.month, amount, bus_no: it.bus_no || '', source, record_status: 'Active', entered_by: user, entered_at: t }]); out.added++; }
+        else if (Number(cur.amount) !== amount || (it.bus_no && cur.bus_no !== it.bus_no)) { tx.update('Staff salary', (r) => r.salary_id === cur.salary_id, { amount, bus_no: it.bus_no || cur.bus_no, source }); out.changed++; }
+        else out.same++;
+        if (it.bus_no) {
+          const [y, m] = it.month.split('-').map(Number);
+          const end = new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
+          const k = `${it.bus_no}|${SALARY_CATEGORY[it.role] || SALARY_CATEGORY[person.role] || 'Driver weekly salary'}|${end}`;
+          const g = groups.get(k) || { amount: 0, names: [], label: `${MONTH_NAMES[(m + 8) % 12]} ${y}` };
+          g.amount += amount; g.names.push(`${person.name} ${amount}`); groups.set(k, g);
+        }
+      }
+      // The bus's month as an expense. Salary expenses already there for the bus, category and month (loaded earlier one by one, or typed in) are added up: the same total is left
+      // alone, a month this import booked itself is changed, and any other difference is only reported, so nothing is ever counted twice.
+      const kinds = new Set(Object.values(SALARY_CATEGORY));
+      const expenses = live(tx.read('Expense items')).filter((x) => kinds.has(x.category));
+      out.expenses_conflicts = [];
+      for (const [k, g] of groups) {
+        const [bus_no, category, date] = k.split('|');
+        const amount = Math.round(g.amount * 100) / 100;
+        const note = `Monthly salary · ${g.label} · ${g.names.join(', ')}`.slice(0, 200);
+        const found = expenses.filter((x) => x.bus_no === bus_no && x.category === category && String(x.expense_date).slice(0, 10) === date);
+        const have = Math.round(found.reduce((a, x) => a + (Number(x.amount) || 0), 0) * 100) / 100;
+        if (!found.length) { tx.append('Expense items', [{ expense_id: `EX-${randomUUID().slice(0, 8)}`, bus_no, expense_date: date, category, amount, note, record_status: 'Active', entered_by: user, entered_at: t }]); out.expenses_added++; }
+        else if (have === amount) out.expenses_same++;
+        else if (found.length === 1 && /^Monthly salary/.test(found[0].note || '')) { tx.update('Expense items', (x) => x.expense_id === found[0].expense_id, { amount, note }); out.expenses_changed++; }
+        else out.expenses_conflicts.push({ bus_no, category, date, in_app: have, in_file: amount });
+      }
+      if (out.added || out.changed) tx.append('Change log', [{ timestamp: t, user, action: 'Added', tab: 'Staff salary', record_id: source, field: '', old_value: '', new_value: `${out.added} added, ${out.changed} changed` }]);
+      return out;
+    });
+  }
+
+  // The salary of each person for the months of one year (April of `year` to March of the next).
+  async function getSalary(year) {
+    const [people, pay, allocations] = await Promise.all([storage.read('Staff'), storage.read('Staff salary'), storage.read('Staff allocations')]);
+    const all = live(pay);
+    const t = today();
+    const [ty, tm] = [Number(t.slice(0, 4)), Number(t.slice(5, 7))];
+    const thisYear = tm >= 4 ? ty : ty - 1;
+    const years = [...new Set([thisYear, ...all.map((r) => { const y = Number(String(r.month).slice(0, 4)); return Number(String(r.month).slice(5, 7)) >= 4 ? y : y - 1; })])].sort((a, z) => z - a);
+    const start = Number(year) || years[0] || thisYear;
+    const months = MONTH_NAMES.map((_, i) => monthKey(start, i));
+    const byStaff = new Map();
+    for (const r of all) {
+      if (!months.some((m) => m.key === r.month)) continue;
+      const m = byStaff.get(r.staff_id) || byStaff.set(r.staff_id, {}).get(r.staff_id);
+      m[r.month] = (m[r.month] || 0) + Number(r.amount);
+    }
+    const rows = live(people).filter((s) => byStaff.has(s.staff_id)).map((s) => {
+      const cells = byStaff.get(s.staff_id);
+      const buses = [...new Set(live(allocations).filter((a) => a.staff_id === s.staff_id).map((a) => a.bus_no))].sort();
+      return { staff_id: s.staff_id, name: s.name, role: s.role, buses, months: cells, total: Math.round(Object.values(cells).reduce((a, b) => a + b, 0) * 100) / 100 };
+    }).sort((a, z) => roleOrder(a.role) - roleOrder(z.role) || a.name.localeCompare(z.name));
+    const monthTotals = Object.fromEntries(months.map((m) => [m.key, Math.round(rows.reduce((a, r) => a + (r.months[m.key] || 0), 0) * 100) / 100]));
+    return { year: start, years, months, rows, month_totals: monthTotals, total: Math.round(rows.reduce((a, r) => a + r.total, 0) * 100) / 100 };
+  }
+
+  return { loadSalaries, getSalary, setExtraPay, setPaid, markAllPaid, clearAttendance, markAllPresent, loadPayments, getStaff, saveStaff, removeStaff, allocate, removeAllocation, setAttendance, markFromStart, getAttendance, getBeta };
 }
 
 const mark = { Present: 'P', 'Half day': 'H', Absent: 'A', '': '' };

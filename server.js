@@ -19,8 +19,10 @@ import { planFeeImport, applyFeeImport, feeTemplate } from './src/fee-import.js'
 import { statementTemplate, kmSheetTemplate } from './src/fuel-import.js';
 import { planStudentImport, applyStudentImport, studentTemplate } from './src/student-import.js';
 import { movementWorkbook } from './src/movement.js';
-import { studentReportWorkbook } from './src/students-export.js';
-import { parseFilters } from './src/column-filters.js';
+import { studentReportWorkbook, filterDetail, detailWorkbook } from './src/students-export.js';
+import { salaryTemplate, planSalaryImport, applySalaryImport } from './src/salary-import.js';
+import { leftTemplate, planLeftImport, applyLeftImport } from './src/left-import.js';
+import { parseFilters, DETAIL_COLUMNS } from './src/column-filters.js';
 import { createSavedFilters } from './src/saved-filters.js';
 import { createAccounts } from './src/accounts.js';
 import { contentTypeFor, isSafeLink } from './src/storage/files.js';
@@ -476,6 +478,17 @@ app.get('/api/changelog', wrap((req) => req.service.getChangeLog({ action: Strin
 app.get('/api/repeats', wrap((req) => req.service.getRepeats()));
 app.get('/api/reports/daily', wrap((req) => req.service.getDailyReport(String(req.query.start_date || ''), String(req.query.end_date || req.query.start_date || ''), String(req.query.bus_no || ''), { status: String(req.query.status || ''), late: String(req.query.late || ''), extra: String(req.query.extra || '') })));
 app.get('/api/reports/students', wrap((req) => req.service.getStudentReport()));
+// The detailed student report: every student with all the details (and the students who left), with the filters of the page
+app.get('/api/reports/students/detail', wrap(async (req) => { const r = await req.service.getStudentReport({ detail: true }); return { students: r.detail, columns: DETAIL_COLUMNS.map(({ key, label, type, kind }) => ({ key, label, type, kind })), fee_terms_due: r.fee_terms_due }; }));
+app.get('/api/reports/students/detail.xlsx', async (req, res, next) => {
+  try {
+    const r = await req.service.getStudentReport({ detail: true });
+    const q = req.query;
+    const rows = filterDetail(r.detail, { status: String(q.status || ''), transport: String(q.transport || ''), class: String(q.class || ''), bus: String(q.bus || ''), village: String(q.village || ''), fee: String(q.fee || ''), q: String(q.q || ''), filters: parseFilters(q.filters) });
+    res.set({ 'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'Content-Disposition': 'attachment; filename="Detailed student report.xlsx"' });
+    res.send(await detailWorkbook(rows, { busName: (b) => `Bus ${b}` }));
+  } catch (err) { next(err); }
+});
 // The bus fee of each village (admin staff and management): set it, and check which fee each student is linked to
 // Drivers and cleaners (admin staff and management)
 app.get('/api/staff', wrap((req) => req.staff.getStaff()));
@@ -586,6 +599,24 @@ const xlsxDownload = (name, make) => async (req, res, next) => {
 app.get('/api/import/fuel/statement-template', xlsxDownload('Fuel statement template.xlsx', statementTemplate));
 app.get('/api/import/fuel/km-template', xlsxDownload('Fuel km sheet template.xlsx', kmSheetTemplate));
 app.get('/api/import/students/template', xlsxDownload('New students template.xlsx', studentTemplate));
+// Students who left (Excel: Sl, Student Name, Admn No, Class - Sec, Left Date, Reason): checked first, saved on commit=1
+app.get('/api/import/left/template', xlsxDownload('Students who left template.xlsx', leftTemplate));
+app.post('/api/import/left', importUpload.single('file'), wrap(async (req) => {
+  if (!req.file) throw new UserError('Choose the file of the students who left (.xlsx).');
+  const plan = await planLeftImport({ service: req.service, source: req.file.buffer, today: new Date().toLocaleDateString('en-CA') });
+  if (req.body.commit !== '1') return plan;
+  return { ...plan, ...(await applyLeftImport({ service: req.service, plan })) };
+}));
+app.get('/api/students/left', wrap((req) => req.service.getLeftStudents()));
+// The salary of the drivers and cleaners (Excel: BUS NO., BUSPLATE NO., role, NAME, April to March): checked first, saved on commit=1
+app.get('/api/import/salary/template', xlsxDownload('Driver and cleaner salary template.xlsx', () => salaryTemplate()));
+app.post('/api/import/salary', importUpload.single('file'), wrap(async (req) => {
+  if (!req.file) throw new UserError('Choose the salary file (.xlsx).');
+  const plan = await planSalaryImport({ staffSvc: req.staff, school: storage.forSchool(req.user.school_id), source: req.file.buffer, today: new Date().toLocaleDateString('en-CA') });
+  if (req.body.commit !== '1') return plan;
+  return { ...plan, ...(await applySalaryImport({ staffSvc: req.staff, plan })) };
+}));
+app.get('/api/staff/salary', wrap((req) => req.staff.getSalary(req.query.year)));
 app.post('/api/import/students', importUpload.single('file'), wrap(async (req) => {
   if (!req.file) throw new UserError('Choose the students file (.xlsx).');
   const plan = await planStudentImport({ service: req.service, source: req.file.buffer });

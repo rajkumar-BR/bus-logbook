@@ -1,7 +1,7 @@
 // Excel files of the Students report: the table of villages, or the students of one village (with the bus fee filter, class and search chosen on the page).
 
 import ExcelJS from 'exceljs';
-import { applyFilters, STUDENT_COLUMNS, VILLAGE_COLUMNS } from './column-filters.js';
+import { applyFilters, STUDENT_COLUMNS, VILLAGE_COLUMNS, DETAIL_COLUMNS } from './column-filters.js';
 
 const classWord = (c) => String(c || '').split(/[\s-]+/)[0];
 
@@ -36,5 +36,26 @@ export async function studentReportWorkbook(report, { village = '', fee = '', cl
   const sum = (k) => rows.reduce((a, v) => a + v[k], 0);
   ws.addRow(['Total', '', sum('total'), sum('bus'), sum('outbus'), sum('hostel'), sum('kg'), sum('fee_paid'), sum('fee_unpaid'), sum('amount_pending'), sum('pending')]).font = { bold: true };
   ws.columns.forEach((c, i) => { c.width = i === 0 ? 26 : i === 1 ? 24 : 14; });
+  return Buffer.from(await wb.xlsx.writeBuffer());
+}
+
+// the Detailed student report: the choices made on the page (status, transport, class, bus, village, fee status, search) and its column filters
+export function filterDetail(rows, { status = '', transport = '', class: cls = '', bus = '', village = '', fee = '', q = '', filters = [] } = {}) {
+  const f = String(q || '').trim().toLowerCase();
+  return applyFilters(rows, DETAIL_COLUMNS, filters).filter((x) => (!status || x.status === status) && (!transport || x.transport === transport) && (!cls || x.class === cls) && (!bus || x.bus_no === bus || x.evening_bus_no === bus) && (!village || x.village === village) && (!fee || x.fee_status === fee)
+    && (!f || `${x.name} ${x.admission_no} ${x.village} ${x.boarding_stop}`.toLowerCase().includes(f)));
+}
+export async function detailWorkbook(rows, { busName = (b) => `Bus ${b}`, note = '' } = {}) {
+  const wb = new ExcelJS.Workbook();
+  const ws = wb.addWorksheet('Detailed student report');
+  ws.addRow([`Detailed student report${note ? ` (${note})` : ''} · ${rows.length} students`]).font = { bold: true, size: 13 };
+  ws.addRow([]);
+  ws.addRow(DETAIL_COLUMNS.map((c) => c.label)).font = { bold: true };
+  const cellOf = (c, x) => { const v = x[c.key]; return v === '' || v == null ? '' : c.kind === 'bus' ? busName(v) : v; };
+  for (const x of rows) ws.addRow(DETAIL_COLUMNS.map((c) => cellOf(c, x)));
+  const total = (k) => rows.reduce((a, x) => a + (Number(x[k]) || 0), 0);
+  ws.addRow(DETAIL_COLUMNS.map((c) => (c.key === 'name' ? 'Total' : c.kind === 'money' && c.key !== 'term_fee' ? total(c.key) : ''))).font = { bold: true };
+  ws.columns.forEach((c, i) => { c.width = DETAIL_COLUMNS[i].width; });
+  ws.views = [{ state: 'frozen', xSplit: 2, ySplit: 3 }];
   return Buffer.from(await wb.xlsx.writeBuffer());
 }
