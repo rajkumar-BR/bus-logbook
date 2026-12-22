@@ -19,7 +19,7 @@ import { planFeeImport, applyFeeImport, feeTemplate } from './src/fee-import.js'
 import { statementTemplate, kmSheetTemplate } from './src/fuel-import.js';
 import { planStudentImport, applyStudentImport, studentTemplate } from './src/student-import.js';
 import { movementWorkbook } from './src/movement.js';
-import { studentReportWorkbook, filterDetail, detailWorkbook } from './src/students-export.js';
+import { studentReportWorkbook, filterDetail, detailWorkbook, villageFeesWorkbook } from './src/students-export.js';
 import { salaryTemplate, planSalaryImport, applySalaryImport } from './src/salary-import.js';
 import { leftTemplate, planLeftImport, applyLeftImport } from './src/left-import.js';
 import { parseFilters, DETAIL_COLUMNS } from './src/column-filters.js';
@@ -519,6 +519,12 @@ app.get('/api/staff.xlsx', async (req, res, next) => {
   } catch (err) { next(err); }
 });
 app.get('/api/village-fees', wrap((req) => req.service.getVillageFees()));
+app.get('/api/village-fees.xlsx', async (req, res, next) => {
+  try {
+    res.set({ 'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'Content-Disposition': 'attachment; filename="Village fees.xlsx"' });
+    res.send(await villageFeesWorkbook(await req.service.getVillageFees(), { show: String(req.query.show || ''), q: String(req.query.q || '') }));
+  } catch (err) { next(err); }
+});
 app.post('/api/village-fees', wrap((req) => req.service.setVillageFee(req.body || {})));
 app.get('/api/village-fees/check', wrap((req) => req.service.getStudentReport()));
 app.get('/api/village-fees/check.xlsx', async (req, res, next) => {

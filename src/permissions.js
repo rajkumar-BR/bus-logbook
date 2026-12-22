@@ -27,7 +27,7 @@ const STAFF_GET = [
   /^\/api\/reports\/students(\.xlsx|\/detail|\/detail\.xlsx)?$/, // the By village, Fee status and Detailed student reports
   /^\/api\/students\/left$/, // the students who left
   /^\/api\/saved-filters$/, // the filters a person saved on a report
-  /^\/api\/village-fees(\/check(\.xlsx)?)?$/, // the bus fee of each village, and the fee each student is linked to
+  /^\/api\/village-fees(\.xlsx|\/check(\.xlsx)?)?$/, // the bus fee of each village, and the fee each student is linked to
 ];
 const STAFF_POST = [
   /^\/api\/(entries|check-repeat|bills\/read|reports\/daily|reports\/expense|tyres|tyres\/retread-return|tyres\/move|outpasses|buses|users|students|students\/assign|import|import\/fuel|import\/fees|import\/students|import\/salary|import\/left)$/, // staff import files, and add users (the server limits which roles) and students

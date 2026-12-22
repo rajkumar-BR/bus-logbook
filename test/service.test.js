@@ -1724,6 +1724,20 @@ test('village fees: each term has its own fee, and the amount due adds the terms
   assert.equal(s.fee_pending, s.fee_due - 3600);
 });
 
+test('village fees Excel: every village with the three term fees, the total and the filters of the page', async () => {
+  const { villageFeesWorkbook } = await import('../src/students-export.js');
+  const ExcelJS = (await import('exceljs')).default;
+  const storage = memoryStorage({ Buses: [{ bus_no: '01', active: true, status: 'On route' }] });
+  const service = createService(storage, { today: () => '2026-12-01', user: 'office' });
+  await service.addStudents([{ name: 'Anu', admission_no: 'X1', class_sec: 'V - A', village: 'Kurur', bus_no: '01' }, { name: 'Babu', admission_no: 'X2', class_sec: 'V - A', village: 'Puthur', bus_no: '01' }]);
+  await service.setVillageFee({ village_key: 'kurur', term1_fee: 2000, term2_fee: 2400, term3_fee: 2400 });
+  const read = async (buf) => { const wb = new ExcelJS.Workbook(); await wb.xlsx.load(buf); return wb.worksheets[0]; };
+  const all = await read(await villageFeesWorkbook(await service.getVillageFees()));
+  assert.deepEqual([1, 2, 3].map((i) => all.getRow(4).getCell(i + 3).value).concat(all.getRow(4).getCell(7).value, all.getRow(5).getCell(9).value), [2000, 2400, 2400, 6800, 'No']);
+  const missing = await read(await villageFeesWorkbook(await service.getVillageFees(), { show: 'missing' }));
+  assert.deepEqual([missing.rowCount, missing.getRow(4).getCell(1).value], [5, 'Puthur']);
+});
+
 test('fees tab: a payment can name the student, who then shows with the class, and the payment counts for that student', async () => {
   const storage = memoryStorage({ Buses: [{ bus_no: '01', active: true, status: 'On route' }], Students: [{ student_id: 'S1', name: 'Ravi', admission_no: 'A1', class_sec: 'VII-A', bus_no: '01' }, { student_id: 'S2', name: 'Moved', admission_no: 'A2', class_sec: 'V-B', bus_no: '02' }] });
   const service = createService(storage, { today: () => '2026-12-01', user: 'test' });

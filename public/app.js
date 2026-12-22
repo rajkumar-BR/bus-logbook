@@ -1453,7 +1453,8 @@ async function viewVillageFees(arg = '') {
     const d = await api('/api/village-fees');
     main.innerHTML = `${tabs}<div class="topbar"><div><h1>Village fees</h1><p class="sub">The bus fee of each village for each of the three terms. Classes X and XII can have a special fee (the same for every term): a village without one uses its term fees. A village with no fee set is left out of the amounts pending. KG, hostel and outbus students pay nothing.</p></div></div>
       <div class="panel tt-head"><div class="fgroup"><label for="vf-find">Search</label><input id="vf-find" type="search" placeholder="Village" autocomplete="off"></div>
-        <div class="fgroup"><label for="vf-show">Show</label><select id="vf-show"><option value="">All villages</option><option value="missing">Fee not set</option><option value="set">Fee set</option></select></div></div>
+        <div class="fgroup"><label for="vf-show">Show</label><select id="vf-show"><option value="">All villages</option><option value="missing">Fee not set</option><option value="set">Fee set</option></select></div>
+        <div class="fgroup"><label>&nbsp;</label><a class="btn" id="vf-dl" href="/api/village-fees.xlsx" download>Download Excel</a></div></div>
       <div class="panel report-panel"><div class="tbl-wrap"><table><thead><tr><th>Village</th><th class="num">Students paying</th><th class="num">in X and XII</th><th class="num">Term 1 fee (₹)</th><th class="num">Term 2 fee (₹)</th><th class="num">Term 3 fee (₹)</th><th class="num">Special fee, X and XII (₹)</th><th>Last entered by</th><th></th></tr></thead>
       <tbody>${d.villages.map((v) => `<tr data-text="${esc(v.village.toLowerCase())}" data-set="${v.term_fee === '' ? 'missing' : 'set'}" data-key="${esc(v.key)}"><td><b>${esc(v.village)}</b></td><td class="num mono">${n(v.students)}</td><td class="num mono">${n(v.special_students)}</td>
         <td class="num"><input class="vf-t1" type="number" min="0" step="1" inputmode="numeric" value="${esc(v.term1_fee)}" aria-label="Term 1 fee for ${esc(v.village)}" style="width:90px"></td>
@@ -1461,7 +1462,7 @@ async function viewVillageFees(arg = '') {
         <td class="num"><input class="vf-t3" type="number" min="0" step="1" inputmode="numeric" value="${esc(v.term3_fee)}" aria-label="Term 3 fee for ${esc(v.village)}" style="width:90px"></td>
         <td class="num"><input class="vf-special" type="number" min="0" step="1" inputmode="numeric" value="${esc(v.special_fee)}" aria-label="Special fee for ${esc(v.village)}" style="width:110px" ${v.special_students ? '' : 'title="No student of X or XII pays from this village"'}></td>
         <td class="hint">${v.entered_by ? `${esc(v.entered_by)}<br>${esc(String(v.entered_at).slice(0, 10))}` : '—'}</td><td><button class="btn ghost vf-save" type="button">Save</button></td></tr>`).join('') || '<tr><td colspan="9" class="hint">No students yet.</td></tr>'}</tbody></table></div></div>`;
-    const filter = () => { const q = $('#vf-find').value.trim().toLowerCase(); const show = $('#vf-show').value; $$('tbody tr[data-key]').forEach((tr) => { tr.hidden = (Boolean(q) && !tr.dataset.text.includes(q)) || (Boolean(show) && tr.dataset.set !== show); }); };
+    const filter = () => { const q = $('#vf-find').value.trim().toLowerCase(); const show = $('#vf-show').value; $('#vf-dl').href = `/api/village-fees.xlsx?show=${encodeURIComponent(show)}&q=${encodeURIComponent(q)}`; $$('tbody tr[data-key]').forEach((tr) => { tr.hidden = (Boolean(q) && !tr.dataset.text.includes(q)) || (Boolean(show) && tr.dataset.set !== show); }); };
     $('#vf-find').addEventListener('input', filter);
     $('#vf-show').addEventListener('change', filter);
     $$('.vf-save').forEach((b) => b.addEventListener('click', async () => {
