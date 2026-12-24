@@ -65,6 +65,8 @@ const LISTS_FRESH_MS = 60 * 1000;
 // the model and seat capacity of a bus (blank when not recorded), for the Model and Seat capacity columns of the bus reports
 const busModel = (no) => ((listsCache?.buses || []).find((x) => x.bus_no === String(no))?.model || '');
 const busSeats = (no) => ((listsCache?.buses || []).find((x) => x.bus_no === String(no))?.seats || '');
+// "Tata · 40 seater" in small type under a bus heading ('' when the bus has neither)
+const busSub = (no) => { const t = [busModel(no), busSeats(no) ? `${busSeats(no)} seater` : ''].filter(Boolean).join(' · '); return t ? `<small style="display:block;font-size:12px;font-weight:400;color:var(--muted,#667)">${esc(t)}</small>` : ''; };
 const seatsCell = (no) => `<td class="num">${esc(busSeats(no) || '—')}</td>`;
 const modelCell = (no) => `<td>${esc(busModel(no) || '—')}</td>${seatsCell(no)}`; // Model, then Seat capacity
 function busName(no) {
@@ -832,7 +834,7 @@ async function viewIncomeBetween(fromPart, toPart, busPart) {
       <div><div class="n" style="color:${sum.net < 0 ? 'var(--crit)' : 'inherit'}">${inr(sum.net)}</div><div class="d">Net (income − expenses)</div></div>
     </div>
     <div class="panel report-panel">
-      <div class="panel-h"><h2>${selectedBus ? esc(busName(selectedBus)) : 'All buses'} · ${monthLabel(range.from)} to ${monthLabel(range.to)}</h2><span class="hint">▲ ▼ = change from the month before · for expenses red is a rise, green a fall; for income and net it is the other way round</span></div>
+      <div class="panel-h"><h2>${selectedBus ? esc(busName(selectedBus)) : 'All buses'} · ${monthLabel(range.from)} to ${monthLabel(range.to)}${selectedBus ? busSub(selectedBus) : ''}</h2><span class="hint">▲ ▼ = change from the month before · for expenses red is a rise, green a fall; for income and net it is the other way round</span></div>
       <div class="tbl-wrap"><table><thead><tr><th>Month</th><th>Income</th>${GROUPS.map((g) => `<th>${g.name}</th>`).join('')}<th>Total expenses</th><th>Net</th></tr></thead>
       <tbody>${rows.map(({ ym, cur, prev }) => `<tr class="rowlink" data-ym="${ym}" tabindex="0" title="Click for the expense details of ${esc(monthLabel(ym))}"><td><b>${esc(monthLabel(ym))}</b></td>${cell(cur, prev, 'income', true)}${GROUPS.map((g) => cell(cur, prev, g.key, false)).join('')}${cell(cur, prev, 'expenses', false)}${cell(cur, prev, 'net', true)}</tr>`).join('')}
       <tr><td><b>Whole period</b></td><td class="mono"><b>${inr(sum.income)}</b></td>${GROUPS.map((g) => `<td class="mono"><b>${inr(sum[g.key])}</b></td>`).join('')}<td class="mono"><b>${inr(sum.expenses)}</b></td><td class="mono"><b>${inr(sum.net)}</b></td></tr>
@@ -882,7 +884,7 @@ async function viewFuelBetween(fromPart, toPart, busPart) {
       <div><div class="n">${kmpl(t.mileage, t.estimated)}</div><div class="d">Mileage${t.cost_per_km !== '' ? ` · ${rupee(t.cost_per_km)} per km` : ''}</div></div>
     </div>
     <div class="panel report-panel">
-      <div class="panel-h"><h2>${selectedBus ? esc(busName(selectedBus)) : 'All buses'} · ${monthLabel(range.from)} to ${monthLabel(range.to)}</h2><span class="hint">▲ ▼ = change from the month before · for cost and price red is a rise; for mileage green is a rise · ≈ means an estimate</span></div>
+      <div class="panel-h"><h2>${selectedBus ? esc(busName(selectedBus)) : 'All buses'} · ${monthLabel(range.from)} to ${monthLabel(range.to)}${selectedBus ? busSub(selectedBus) : ''}</h2><span class="hint">▲ ▼ = change from the month before · for cost and price red is a rise; for mileage green is a rise · ≈ means an estimate</span></div>
       <div class="tbl-wrap"><table><thead><tr><th>Month</th><th>Fills</th><th>Litres</th><th>Fuel cost</th><th>Avg ₹ / L</th><th>Km covered</th><th>Mileage</th><th>₹ per km</th></tr></thead>
       <tbody>${rows.map(({ ym, cur, prev }) => `<tr>${row(monthLabel(ym), cur, prev, false)}</tr>`).join('')}
       <tr>${row('Whole period', t, null, true)}</tr></tbody></table></div>
@@ -986,7 +988,7 @@ async function viewMonthlyYearlyReport(arg = '') {
       <div><div class="n" style="color:${totals.income - totals.expenses < 0 ? 'var(--crit)' : 'inherit'}">${inr(totals.income - totals.expenses)}</div><div class="d">Net (income − expenses)</div></div>
     </div>
     <div class="panel report-panel">
-      <div class="panel-h"><h2>${selectedBus ? `${esc(busName(selectedBus))}` : 'Buses'} · ${esc(periodName)}</h2><span class="hint">Income = fees collected (each bus's Fees collected tab), plus any income entered earlier in Record a bus day · Running costs = daily running, diesel, salary, beta · Insurance &amp; compliance = insurance, F.C, tax, broker · Repair &amp; maintenance = bills · hover a figure for its split · click a row for the actual expenses</span></div>
+      <div class="panel-h"><h2>${selectedBus ? `${esc(busName(selectedBus))}` : 'Buses'} · ${esc(periodName)}${selectedBus ? busSub(selectedBus) : ''}</h2><span class="hint">Income = fees collected (each bus's Fees collected tab), plus any income entered earlier in Record a bus day · Running costs = daily running, diesel, salary, beta · Insurance &amp; compliance = insurance, F.C, tax, broker · Repair &amp; maintenance = bills · hover a figure for its split · click a row for the actual expenses</span></div>
       <div class="tbl-wrap"><table><thead><tr><th>Bus / driver</th><th>Model</th><th>Seat capacity</th><th>Income</th>${GROUPS.map((g) => `<th>${g.name}</th>`).join('')}<th>Total expenses</th><th>Net</th></tr></thead>
       <tbody>${rows.map((r) => `<tr class="rowlink" data-bus="${esc(r.bus_no)}" tabindex="0" title="Click for the expense details">
         <td><b>${esc(busName(r.bus_no))}</b><div class="hint">${esc(r.driver_name || 'Driver not recorded')}</div></td>${modelCell(r.bus_no)}
@@ -1172,7 +1174,7 @@ async function viewFuelReport(arg = '') {
     ${withMileage.length > 1 ? `<div class="panel report-panel"><div class="panel-h"><h2>Mileage by bus · ${esc(periodName)}</h2><span class="hint">km per litre: higher is better</span></div>
       <div class="mbars">${withMileage.map((b) => `<div class="mbar"><span class="mlabel">${esc(busName(b.bus_no))}</span><div class="mtrack"><div class="mfill" style="width:${((b.mileage / best) * 100).toFixed(1)}%;background:${CHART_COLORS[busNos.indexOf(b.bus_no) % CHART_COLORS.length]}"></div></div><span class="mval">${kmpl(b.mileage, b.estimated)}</span></div>`).join('')}</div></div>` : ''}
     <div class="panel report-panel">
-      <div class="panel-h"><h2>${selectedBus ? `${esc(busName(selectedBus))}` : 'Buses'} · ${esc(periodName)}</h2><span class="hint">Mileage = km between odometer readings ÷ litres put in · ≈ means an estimate, because the tank was not marked full at both readings</span></div>
+      <div class="panel-h"><h2>${selectedBus ? `${esc(busName(selectedBus))}` : 'Buses'} · ${esc(periodName)}${selectedBus ? busSub(selectedBus) : ''}</h2><span class="hint">Mileage = km between odometer readings ÷ litres put in · ≈ means an estimate, because the tank was not marked full at both readings</span></div>
       <div class="tbl-wrap"><table><thead><tr><th>Bus / registration</th><th>Model</th><th>Seat capacity</th><th>Fills</th><th>Litres</th><th>Fuel cost</th><th>Avg ₹ / L</th><th>Km covered</th><th>Mileage</th><th title="Compared with the ${yearly ? 'year' : 'month'} before">Mileage change</th><th>₹ per km</th></tr></thead>
       <tbody>${report.buses.map((b) => `<tr>
         <td><button class="text-link" data-go="#bus/${encodeURIComponent(b.bus_no)}">${esc(busName(b.bus_no))}</button><div class="hint">${esc(b.reg_no || 'Registration not recorded')}</div></td>${modelCell(b.bus_no)}
