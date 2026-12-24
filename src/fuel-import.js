@@ -126,6 +126,7 @@ export async function planFuelImport({ service, school, statements, km = null, b
   const skipped = [];
   const guesses = [];
   const perFile = [];
+  if (!statements.length && km) return planKmOnly({ service, kmRows, name: km.name || 'km sheet' });
   for (const st of statements) {
     const { lines, sheetTotal } = await readStatement(st.source, st.name);
     // the fuel each price belongs to in this statement, to name the fuel on a line that does not say it
@@ -210,6 +211,33 @@ export async function planFuelImport({ service, school, statements, km = null, b
       skipped: skipped.length,
       per_bus: Object.values(perBus).sort((a, b) => a.bus_no.localeCompare(b.bus_no)).map((p) => ({ ...p, litres: r2(p.litres), amount: r2(p.amount), fuels: [...p.fuels] })),
     },
+  };
+}
+
+// ---- the km sheet on its own: each of its fills is looked up among the fuel bills already in the app (same bus, day and litres) and gives that bill its odometer reading
+// (and a full tank). A fill with no such bill in the app is listed, so the statement can be loaded first.
+async function planKmOnly({ service, kmRows, name }) {
+  const fuel = [];
+  const skipped = [];
+  const used = new Set();
+  const recs = new Map();
+  for (const bus of new Set(kmRows.map((k) => k.bus))) recs.set(bus, ((await service.getFuel(bus)).records || []).filter((f) => !f.record_type || f.record_type === 'Refuelling'));
+  for (const k of kmRows) {
+    const base = { file: name, row: k.row, date: k.date, bill: '', amount: 0, details: `bus ${k.bus}, ${k.litres} litres`, litres: k.litres, bus: k.bus };
+    const hits = (recs.get(k.bus) || []).filter((f) => f.fuel_date === k.date && Math.abs(Number(f.litres) - k.litres) < 0.05 && !used.has(f.fuel_id));
+    const rec = hits.find((f) => f.odometer_km === '' || f.odometer_km == null) || hits[0];
+    if (!rec) { skipped.push({ ...base, reason: 'no fuel bill in the app for this bus on this day with these litres: load the fuel statement first' }); continue; }
+    used.add(rec.fuel_id);
+    const row = { ...base, bill: rec.bill_no || '', amount: Number(rec.amount) || 0, fuel_type: rec.fuel_type, odo: k.close, km_found: true };
+    if (!k.close) { skipped.push({ ...base, bill: row.bill, amount: row.amount, reason: 'the closing km is missing or not larger than the opening km' }); continue; }
+    if (rec.odometer_km !== '' && rec.odometer_km != null) fuel.push({ ...row, already: 'the bill already has an odometer reading' });
+    else fuel.push({ ...row, already: 'in the app: its odometer reading is added', update: { fuel_id: rec.fuel_id, record: rec } });
+  }
+  const updates = fuel.filter((r) => r.update);
+  return {
+    statements: [], fuel, extras: [], guesses: [], skipped,
+    duplicates: fuel.filter((r) => !r.update).map((r) => ({ ...r, what: r.fuel_type })),
+    summary: { fuel_new: 0, fuel_already: fuel.length - updates.length, amount_new: 0, extras_new: 0, extras_already: 0, odometer_updates: updates.length, odometer_found: 0, odometer_unusable: 0, km_sheet: true, km_only: true, skipped: skipped.length, per_bus: [] },
   };
 }
 

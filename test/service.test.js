@@ -328,6 +328,10 @@ test('new tyres are added as spares or fitted straight onto a bus', async () => 
   assert.deepEqual(r, { added: 4, fitted: 2, spares: 2, expense_saved: false });
   await assert.rejects(service.addTyres({ fitted: { bus_no: '01', date: '2026-10-20', odometer: 5000, positions: { 'Front left': 'X9' } } }), /already has a tyre/);
   await assert.rejects(service.addTyres({ tyre_nos: 'S1' }), /Already in the tyre list/);
+  await service.addTyres({ tyre_nos: 'B1', condition: 'New', cost_each: 9000, bill_no: ' INV-77 ', fitted: { bus_no: '01', date: '2026-10-21', odometer: 5000, positions: { 'Rear left': 'B1' } } });
+  assert.equal((await service.getTyres()).tyres.find((x) => x.tyre_no === 'B1').bill_no, 'INV-77');
+  await service.updateTyreCosts('B1', { cost: 9000, bill_no: 'INV-78' });
+  assert.equal((await service.getTyres()).tyres.find((x) => x.tyre_no === 'B1').bill_no, 'INV-78');
   const by = Object.fromEntries((await service.getTyres()).tyres.map((x) => [x.tyre_no, x]));
   assert.equal(by.X1.status, 'Fitted');
   assert.equal(by.X1.position, 'Front left');

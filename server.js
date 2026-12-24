@@ -591,8 +591,8 @@ const fuelUpload = multer({
 }).fields([{ name: 'files', maxCount: 12 }, { name: 'km', maxCount: 1 }]);
 app.post('/api/import/fuel', fuelUpload, wrap(async (req) => {
   const files = (req.files && req.files.files) || [];
-  if (!files.length) throw new UserError('Choose at least one fuel statement (.xlsx).');
-  const km = req.files.km && req.files.km[0] ? { source: req.files.km[0].buffer } : null;
+  const km = req.files.km && req.files.km[0] ? { source: req.files.km[0].buffer, name: req.files.km[0].originalname } : null;
+  if (!files.length && !km) throw new UserError('Choose at least one fuel statement or the km sheet (.xlsx).');
   const plan = await planFuelImport({ service: req.service, school: storage.forSchool(req.user.school_id), statements: files.map((f) => ({ name: f.originalname, source: f.buffer })), km });
   if (req.body.commit !== '1') return plan;
   return { ...plan, ...(await applyFuelImport({ service: req.service, plan })) };

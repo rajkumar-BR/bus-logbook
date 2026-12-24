@@ -1959,6 +1959,7 @@ function expensePanel(lists, busNo, tab) {
         <div class="field" id="${p}-renew-no" hidden><label for="${p}-docno">Policy / certificate number</label><input id="${p}-docno" autocomplete="off"><span class="hint">Optional</span></div>
         <div class="field"><label for="${p}-amount">Amount (₹)</label><input id="${p}-amount" type="number" min="0" step="0.01" required></div>
         <div class="field" id="${p}-discount-box" hidden><label for="${p}-discount">Discount (if applicable)</label><input id="${p}-discount" type="number" min="0" step="0.01" inputmode="decimal"><span class="hint">In ₹ · the expense saved is the amount less this discount</span><div class="final-amount" id="${p}-final" aria-live="polite" hidden></div></div>
+        <div class="field full" id="${p}-note-box" hidden><label for="${p}-note">Comment</label><input id="${p}-note" maxlength="200" autocomplete="off" placeholder="Whom the broker was paid for, and for what"></div>
         <div class="btns full"><button class="btn" type="submit" id="${p}-save">Save expense</button></div>
       </form>
     </div>
@@ -2002,6 +2003,8 @@ function wireExpenseForm(lists, p) {
     $(`#${p}-renew`).hidden = !r;
     $(`#${p}-renew-no`).hidden = !r;
     const dbox = $(`#${p}-discount-box`);
+    const nbox = $(`#${p}-note-box`); // a broker expense carries a comment
+    if (nbox) { nbox.hidden = $(`#${p}-category`).value !== 'Broker expense'; if (nbox.hidden) $(`#${p}-note`).value = ''; }
     if (dbox) { dbox.hidden = $(`#${p}-category`).value !== 'Insurance'; if (dbox.hidden) $(`#${p}-discount`).value = ''; }
     if (r) {
       $(`#${p}-valid-req`).hidden = !r.required;
@@ -2032,7 +2035,7 @@ function wireExpenseForm(lists, p) {
     button.disabled = true;
     const date = $(`#${p}-date`).value;
     try {
-      const saved = await postJSON('/api/reports/expense', { bus_no: $(`#${p}-bus`).value, report_date: date, category: $(`#${p}-category`).value, valid_until: $(`#${p}-valid`).value, doc_number: $(`#${p}-docno`).value, amount: $(`#${p}-amount`).value, discount: $(`#${p}-discount`)?.value || '', mode: 'add' });
+      const saved = await postJSON('/api/reports/expense', { bus_no: $(`#${p}-bus`).value, report_date: date, category: $(`#${p}-category`).value, valid_until: $(`#${p}-valid`).value, doc_number: $(`#${p}-docno`).value, amount: $(`#${p}-amount`).value, discount: $(`#${p}-discount`)?.value || '', note: $(`#${p}-note`)?.value || '', mode: 'add' });
       toast(`${busName(saved.bus_no)}: ${saved.category && saved.category !== 'Daily running' ? saved.category : 'daily running expenses'} for ${date} are now ${inr(saved.expenses)}.${saved.valid_until ? ` ${saved.doc_type} is now valid until ${fullDate(saved.valid_until)}.` : ''}`);
       const target = isManager ? `#monthlyyearlyreport/${encodeURIComponent(`monthly!${date.slice(0, 4)}!${Number(date.slice(5, 7))}!${$(`#${p}-bus`).value}`)}` : `#bus/${encodeURIComponent($(`#${p}-bus`).value)}`;
       if (location.hash === target) router(); else location.hash = target;
@@ -3653,6 +3656,7 @@ async function viewTyres(arg = '') {
           <div class="tyre-costs" data-tyre="${esc(t.tyre_no)}"><b>Costs</b>
             <label>Bought for (₹) <input class="tc-cost" inputmode="decimal" value="${esc(t.cost || '')}"></label>
             <label>Bought on <input class="tc-date" type="date" max="${esc(data.today)}" value="${esc(t.bought_on)}"></label>
+            <label>Bill number <input class="tc-bill" maxlength="40" value="${esc(t.bill_no || '')}"></label>
             ${t.retreads.map((r) => `<label>Retread ${esc(fullDate(r.returned_date))} (₹) <input class="tc-rt" data-date="${esc(r.returned_date)}" inputmode="decimal" value="${esc(r.cost || '')}"></label>`).join('')}
             <button class="btn ghost tc-save" type="button">Save costs</button>
             <span class="hint">A price entered here is charged to the bus the tyre was first fitted on, and the bus history and the day's expenses follow</span></div></td></tr>`).join('') || '<tr><td colspan="4" class="hint">No tyres yet. Add them below.</td></tr>'}
@@ -3667,6 +3671,7 @@ async function viewTyres(arg = '') {
         <div class="field"><label for="at-km">Km already run (if known)</label><input id="at-km" inputmode="numeric" placeholder="0"></div>
         <div class="field"><label for="at-cost">Cost per tyre (₹)</label><input id="at-cost" inputmode="decimal" placeholder="optional"></div>
         <div class="field"><label for="at-bought">Bought on</label><input id="at-bought" type="date" max="${esc(data.today)}"></div>
+        <div class="field"><label for="at-bill">Bill number</label><input id="at-bill" maxlength="40" autocomplete="off" placeholder="optional"></div>
         <div class="field" style="grid-column:1/-1"><label for="at-bus">Fit on a bus</label><select id="at-bus"><option value="">No, add as spares only</option>${busOptions}</select></div>
         <div id="at-fit" style="grid-column:1/-1;display:none;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:10px">
           <div class="field"><label for="at-date">Fitted on</label><input id="at-date" type="date" max="${esc(data.today)}" value="${esc(data.today)}"></div>
@@ -3704,7 +3709,7 @@ async function viewTyres(arg = '') {
   document.querySelectorAll('.tc-save').forEach((btn) => btn.addEventListener('click', async () => {
     const box = btn.closest('.tyre-costs');
     try {
-      const r = await putJSON(`/api/tyres/${encodeURIComponent(box.dataset.tyre)}/costs`, { cost: box.querySelector('.tc-cost').value, bought_on: box.querySelector('.tc-date').value, retreads: [...box.querySelectorAll('.tc-rt')].map((i) => ({ returned_date: i.dataset.date, cost: i.value })) });
+      const r = await putJSON(`/api/tyres/${encodeURIComponent(box.dataset.tyre)}/costs`, { cost: box.querySelector('.tc-cost').value, bought_on: box.querySelector('.tc-date').value, bill_no: box.querySelector('.tc-bill').value, retreads: [...box.querySelectorAll('.tc-rt')].map((i) => ({ returned_date: i.dataset.date, cost: i.value })) });
       toast(r.changed ? 'Costs saved.' : 'Nothing was changed.');
       if (r.changed) router();
     } catch (err) { toast(err.message); }
@@ -3777,7 +3782,7 @@ async function viewTyres(arg = '') {
   $('#add-tyres').addEventListener('submit', async (ev) => {
     ev.preventDefault();
     const err = $('#at-error'); err.hidden = true;
-    const body = { tyre_nos: $('#at-bus').value ? '' : $('#at-nos').value, make: $('#at-make').value, condition: $('#at-cond').value, km_before: $('#at-km').value, cost_each: $('#at-cost').value, bought_on: $('#at-bought').value };
+    const body = { tyre_nos: $('#at-bus').value ? '' : $('#at-nos').value, make: $('#at-make').value, condition: $('#at-cond').value, km_before: $('#at-km').value, cost_each: $('#at-cost').value, bought_on: $('#at-bought').value, bill_no: $('#at-bill').value };
     if ($('#at-bus').value) {
       body.fitted = { bus_no: $('#at-bus').value, date: $('#at-date').value, odometer: $('#at-odo').value, positions: {} };
       document.querySelectorAll('#at-fit [data-pos]').forEach((i) => { body.fitted.positions[i.dataset.pos] = i.value; });
@@ -3843,7 +3848,7 @@ async function viewTyreReport() {
     <div class="panel" style="margin-top:18px">
       <div class="panel-h"><h2>Tyres not retreaded yet</h2><span class="hint">Km run so far</span></div>
       <div class="tbl-wrap"><table><thead><tr><th>Tyre no.</th><th>Make / condition</th><th>Km so far</th><th>Bought for</th><th>Where now</th></tr></thead><tbody>
-      ${rows.filter((t) => !t.retread_count).map((t) => `<tr><td class="mono">${esc(t.tyre_no)}</td><td>${esc([t.make, t.condition].filter(Boolean).join(' · ') || '—')}</td><td class="mono">${km(t.before)}${t.km_before ? `<div class="hint">incl. ${km(t.km_before)} before it was added</div>` : ''}</td><td class="mono">${t.cost ? inr(t.cost) : '—'}${t.bought_on ? `<div class="hint">${fullDate(t.bought_on)}</div>` : ''}</td><td>${t.status === 'Fitted' ? `${esc(busName(t.bus_no))} · ${esc(t.position)}` : esc(t.status)}</td></tr>`).join('') || '<tr><td colspan="5" class="hint">No tyres.</td></tr>'}
+      ${rows.filter((t) => !t.retread_count).map((t) => `<tr><td class="mono">${esc(t.tyre_no)}</td><td>${esc([t.make, t.condition].filter(Boolean).join(' · ') || '—')}</td><td class="mono">${km(t.before)}${t.km_before ? `<div class="hint">incl. ${km(t.km_before)} before it was added</div>` : ''}</td><td class="mono">${t.cost ? inr(t.cost) : '—'}${t.bought_on ? `<div class="hint">${fullDate(t.bought_on)}${t.bill_no ? ` · bill ${esc(t.bill_no)}` : ''}</div>` : t.bill_no ? `<div class="hint">bill ${esc(t.bill_no)}</div>` : ''}</td><td>${t.status === 'Fitted' ? `${esc(busName(t.bus_no))} · ${esc(t.position)}` : esc(t.status)}</td></tr>`).join('') || '<tr><td colspan="5" class="hint">No tyres.</td></tr>'}
       </tbody></table></div>
     </div>`;
 }
@@ -4286,7 +4291,7 @@ function viewImportFees() {
   };
   async function check() {
     $('#feimp-names').textContent = files.map((f) => f.name).join(', ') || 'Nothing chosen yet';
-    if (!files.length) { result.innerHTML = ''; return; }
+    if (!files.length && !km) { result.innerHTML = ''; return; }
     result.innerHTML = '<p class="loading">Reading the files…</p>';
     try { render(await send(false)); } catch (err) { result.innerHTML = `<div class="error">${esc(err.message)}</div>`; }
   }
@@ -4417,7 +4422,7 @@ function viewImportFuel() {
         <div style="grid-column:1/-1"><b>Sample templates</b> <a href="/api/import/fuel/statement-template" download>Fuel statement (.xlsx)</a> · <a href="/api/import/fuel/km-template" download>Km sheet (.xlsx)</a>
           <p class="hint" style="margin:4px 0 0"><b>Statement:</b> columns Sl.No, Date, Details, Debit and a Total row; the bus registration, fuel, rate and litres are read from the Details text, like <i>Cr.Bill:100, TN01AB1234, Diesel, Rate:100.35x50.00 lt/nos</i>. <b>Km sheet:</b> one block for each bus, starting with a line <i>VECHILE NO. &lt;registration&gt;</i>, then the headings <i>DATE, BILL NO., LITRE, QTY, OPENING K.M, CLOSING K.M</i> and one row for each fill. A fill is matched by bus, date and litres.</p></div>
         <div class="field full"><label for="fimp-km">Odometer sheet (optional)</label>
-          <div><label class="btn ghost" for="fimp-km" style="cursor:pointer">Choose the km sheet</label> <span class="hint" id="fimp-kmname">Each fill is looked up here by bus, date and litres: the closing km becomes the odometer reading and the fill counts as a full tank. It also fills in the odometer of bills already in the app that have none, so the km sheet can come later.</span></div>
+          <div><label class="btn ghost" for="fimp-km" style="cursor:pointer">Choose the km sheet</label> <span class="hint" id="fimp-kmname">Each fill is looked up here by bus, date and litres: the closing km becomes the odometer reading and the fill counts as a full tank. It also fills in the odometer of bills already in the app that have none: choose only the km sheet, with no statement, to add the readings to the bills already loaded.</span></div>
           <input type="file" id="fimp-km" accept=".xlsx" hidden></div>
         <p class="hint" style="grid-column:1/-1;margin:0">Each line of a statement reads like <b>Cr.Bill:19913, TN46AB2266, Petrol, Rate:101.57x38.9</b>: bill number, registration, fuel, price × litres. The bus is found from the registration. Lines that are not for a bus (cars, autos, cans) are listed, not loaded.</p>
       </div>
@@ -4461,7 +4466,7 @@ function viewImportFuel() {
       <div class="panel-h"><h2>2. Check, then import</h2></div>
       <div style="padding:14px 16px"><b style="font-size:16px">${total ? `Ready to import ${plural(s.fuel_new, 'fuel bill', 'fuel bills')} (${inr(s.amount_new)})${s.odometer_updates ? ` and add the odometer reading to ${plural(s.odometer_updates, 'bill already in the app', 'bills already in the app')}` : ''}${s.extras_new ? ` and ${plural(s.extras_new, 'oil or water line', 'oil and water lines')}` : ''}` : 'Nothing new to import'}</b>
         <span class="hint"> · ${s.fuel_already + s.extras_already} already in the app and skipped${s.km_sheet ? ` · ${s.odometer_found} odometer readings found${s.odometer_unusable ? `, ${s.odometer_unusable} matched but have no usable closing km` : ''}` : ''}${s.skipped ? ` · <span style="color:var(--warn)">${s.skipped} lines not loaded</span>` : ''}</span></div>
-      <div class="tbl-wrap"><table><thead><tr><th>Statement</th><th>Lines</th><th>To load</th><th>Not loaded</th><th>The sheet's total</th></tr></thead><tbody>${stRows}</tbody></table></div>
+      ${p.statements.length ? `<div class="tbl-wrap"><table><thead><tr><th>Statement</th><th>Lines</th><th>To load</th><th>Not loaded</th><th>The sheet's total</th></tr></thead><tbody>${stRows}</tbody></table></div>` : ''}
       ${s.per_bus.length ? `<div class="tbl-wrap" style="margin-top:12px"><table><thead><tr><th>Bus</th><th>New bills</th><th>Litres</th><th>Amount</th><th>Fuel</th><th>Odometer readings</th></tr></thead><tbody>${busRows}</tbody></table></div>` : ''}
       ${(p.duplicates || []).length ? `<details style="padding:12px 16px"><summary><b>Already in the app (${p.duplicates.length})</b> <span class="hint">· skipped, so nothing is entered twice</span></summary><div class="tbl-wrap"><table><thead><tr><th>Where</th><th>Date</th><th>Bill</th><th>Bus</th><th>What</th><th>Amount</th><th>Why skipped</th></tr></thead><tbody>${dupRows}</tbody></table></div></details>` : ''}
       ${p.guesses.length ? `<details style="padding:12px 16px"><summary><b>Bus worked out from a typo or a hint (${p.guesses.length})</b> <span class="hint">· please glance at these</span></summary><div class="tbl-wrap"><table><thead><tr><th>Where</th><th>Date</th><th>Bill</th><th>Bus</th><th>How</th><th>As written</th></tr></thead><tbody>${guessRows}</tbody></table></div></details>` : ''}
@@ -4493,7 +4498,7 @@ function viewImportFuel() {
   }
   const pick = (list) => { files = [...list].filter((f) => /\.xlsx$/i.test(f.name)); check(); };
   $('#fimp-files').addEventListener('change', (e) => pick(e.target.files));
-  $('#fimp-km').addEventListener('change', (e) => { km = e.target.files[0] || null; $('#fimp-kmname').textContent = km ? km.name : 'Each fill is looked up here by bus, date and litres: the closing km becomes the odometer reading and the fill counts as a full tank. It also fills in the odometer of bills already in the app that have none, so the km sheet can come later.'; if (files.length) check(); });
+  $('#fimp-km').addEventListener('change', (e) => { km = e.target.files[0] || null; if (km) check(); $('#fimp-kmname').textContent = km ? km.name : 'Each fill is looked up here by bus, date and litres: the closing km becomes the odometer reading and the fill counts as a full tank. It also fills in the odometer of bills already in the app that have none: choose only the km sheet, with no statement, to add the readings to the bills already loaded.'; if (files.length) check(); });
   const drop = $('#fimp-drop');
   ['dragenter', 'dragover'].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.add('over'); }));
   ['dragleave', 'drop'].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.remove('over'); }));

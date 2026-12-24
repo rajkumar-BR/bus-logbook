@@ -905,7 +905,7 @@ export function createService(storage, { readBill = null, today = localToday, us
         tyre_no: tyre.tyre_no, make: tyre.make || '', condition: tyre.condition || '', notes: tyre.notes || '',
         km_before: before,
         status: open ? 'Fitted' : (tyre.status || 'In stock'),
-        cost: Number(tyre.cost) || 0, bought_on: tyre.bought_on || '', cost_bus: tyre.cost_bus || '',
+        cost: Number(tyre.cost) || 0, bought_on: tyre.bought_on || '', bill_no: tyre.bill_no || '', cost_bus: tyre.cost_bus || '',
         retread_cost: mine.reduce((a, r) => a + (Number(r.cost) || 0), 0),
         retread_count: mine.length, lives, journey,
         retreads: mine.map((r) => ({ returned_date: r.returned_date, company: r.company || '', cost: Number(r.cost) || 0, bus_no: r.bus_no || '', bill_url: storage.fileUrl(r.bill_link) })),
@@ -918,9 +918,9 @@ export function createService(storage, { readBill = null, today = localToday, us
     return { today: t, positions: TYRE_POSITIONS, places: TYRE_PLACES, buses: activeBuses(d).map((b) => b.bus_no), tyres: rows };
   }
 
-  const tyreCostEntry = (tyre_no, bus_no, date, cost) => ({
+  const tyreCostEntry = (tyre_no, bus_no, date, cost, bill_no = '') => ({
     entry_id: `E-${date}-${bus_no}-NT-${tyre_no}`, bus_no, kind: NEW_TYRE, date_in: date, date_out: date, days_off_road: 0, system: 'Tyres & alignment',
-    problem_reported: `New tyre ${tyre_no} fitted`, total_cost: cost, labour_cost: 0, is_repeat: false, route_at_time: '', record_status: '', entered_by: user, entered_at: localNow(),
+    problem_reported: `New tyre ${tyre_no} fitted`, bill_no, total_cost: cost, labour_cost: 0, is_repeat: false, route_at_time: '', record_status: '', entered_by: user, entered_at: localNow(),
   });
 
   // A tyre sent to the retreader (status 'At retreader') comes back with the same serial number, into the common stock.
@@ -988,13 +988,16 @@ export function createService(storage, { readBill = null, today = localToday, us
         const line = lines().find((e) => e.kind === NEW_TYRE && e.bus_no === costBus && e.problem_reported === `New tyre ${tyreNo} fitted`);
         if (line) {
           if (Number(line.total_cost) !== cost) tx.update('Entries', (e) => e.entry_id === line.entry_id, { total_cost: cost });
+          if ('bill_no' in input && String(line.bill_no || '') !== String(input.bill_no || '').trim()) tx.update('Entries', (e) => e.entry_id === line.entry_id, { bill_no: String(input.bill_no || '').trim().slice(0, 40) });
         } else if (cost > 0) {
           const first = tx.read('Tyre fitments').filter((f) => f.tyre_no === tyreNo).sort((a, b) => String(a.fitted_date).localeCompare(String(b.fitted_date)) || String(a.fitment_id).localeCompare(String(b.fitment_id)))[0];
-          if (first) { costBus = first.bus_no; tx.append('Entries', [tyreCostEntry(tyreNo, first.bus_no, first.fitted_date, cost)]); }
+          if (first) { costBus = first.bus_no; tx.append('Entries', [tyreCostEntry(tyreNo, first.bus_no, first.fitted_date, cost, 'bill_no' in input ? String(input.bill_no || '').trim().slice(0, 40) : tyre.bill_no || '')]); }
         }
         note('cost', tyre.cost, cost || '');
         note('bought_on', tyre.bought_on, boughtOn);
-        tx.update('Tyres', (x) => x.tyre_no === tyreNo, { cost: cost || '', bought_on: boughtOn, cost_bus: costBus });
+        const billNo = 'bill_no' in input ? String(input.bill_no || '').trim().slice(0, 40) : tyre.bill_no || '';
+        note('bill_no', tyre.bill_no, billNo);
+        tx.update('Tyres', (x) => x.tyre_no === tyreNo, { cost: cost || '', bought_on: boughtOn, bill_no: billNo, cost_bus: costBus });
       }
       for (const r of Array.isArray(input.retreads) ? input.retreads : []) {
         const row = tx.read('Tyre retreads').find((x) => x.tyre_no === tyreNo && x.returned_date === r.returned_date);
@@ -1028,6 +1031,7 @@ export function createService(storage, { readBill = null, today = localToday, us
     const make = String(input.make || '').trim();
     const costEach = input.cost_each === '' || input.cost_each == null ? 0 : Number(input.cost_each);
     if (!Number.isFinite(costEach) || costEach < 0) throw new UserError('Enter the tyre cost in rupees.');
+    const billNo = String(input.bill_no || '').trim().slice(0, 40);
     const boughtOn = String(input.bought_on || '').trim();
     if (boughtOn && (!/^\d{4}-\d{2}-\d{2}$/.test(boughtOn) || Number.isNaN(Date.parse(`${boughtOn}T00:00:00`)) || boughtOn > today())) throw new UserError('Choose a valid buying date that is not in the future.');
     const date = fit ? String(fit.date || '').trim() : '';
@@ -1051,14 +1055,14 @@ export function createService(storage, { readBill = null, today = localToday, us
         const last = Math.max(0, ...fitments.filter((f) => f.bus_no === fit.bus_no).flatMap((f) => [Number(f.fitted_km) || 0, Number(f.removed_km) || 0]));
         if (odometer < last) throw new UserError(`Bus ${fit.bus_no}'s odometer cannot be less than ${last.toLocaleString('en-IN')}, the last reading recorded for it.`);
       }
-      tx.append('Tyres', list.map((tyre_no) => ({ tyre_no, make, condition, km_before: kmBefore, status: onBus.some((x) => x.tyre_no === tyre_no) ? 'Fitted' : 'In stock', notes: '', cost: costEach || '', bought_on: boughtOn, cost_bus: costEach && onBus.some((x) => x.tyre_no === tyre_no) ? fit.bus_no : '' })));
+      tx.append('Tyres', list.map((tyre_no) => ({ tyre_no, make, condition, km_before: kmBefore, status: onBus.some((x) => x.tyre_no === tyre_no) ? 'Fitted' : 'In stock', notes: '', cost: costEach || '', bought_on: boughtOn, bill_no: billNo, cost_bus: costEach && onBus.some((x) => x.tyre_no === tyre_no) ? fit.bus_no : '' })));
       // a new tyre fitted straight onto a bus is charged to that bus now; a spare is charged to the bus it is first fitted on
-      if (costEach > 0) tx.append('Entries', onBus.map((x) => tyreCostEntry(x.tyre_no, fit.bus_no, date, costEach)));
+      if (costEach > 0) tx.append('Entries', onBus.map((x) => tyreCostEntry(x.tyre_no, fit.bus_no, date, costEach, billNo)));
       let n = fitments.length;
       tx.append('Tyre fitments', onBus.map((x) => ({ fitment_id: `F-${String(++n).padStart(4, '0')}-${x.tyre_no}`, tyre_no: x.tyre_no, bus_no: fit.bus_no, position: x.position, fitted_date: date, fitted_km: odometer, removed_date: '', removed_km: '', removed_to: '' })));
       tx.append('Change log', list.map((tyre_no) => {
         const x = onBus.find((y) => y.tyre_no === tyre_no);
-        return { timestamp: now, user, action: 'Added', tab: 'Tyres', record_id: tyre_no, field: '', old_value: '', new_value: `${condition}${make ? `, ${make}` : ''}, ${x ? `Bus ${fit.bus_no} ${x.position}` : 'spare'}` };
+        return { timestamp: now, user, action: 'Added', tab: 'Tyres', record_id: tyre_no, field: '', old_value: '', new_value: `${condition}${make ? `, ${make}` : ''}${billNo ? `, bill ${billNo}` : ''}, ${x ? `Bus ${fit.bus_no} ${x.position}` : 'spare'}` };
       }));
       return { added: list.length, fitted: onBus.length, spares: spares.length };
     });
