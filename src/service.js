@@ -178,7 +178,7 @@ export function createService(storage, { readBill = null, today = localToday, us
       oil_expense_categories: OIL_EXPENSE_CATEGORIES, // Engine oil and Brake oil, added under the Fuel expense tab
       expense_groups: EXPENSE_GROUPS.map((g) => ({ key: g.key, label: g.label, categories: g.cats })), // the two groups of Add an expense
       custom_expense_categories: d.customCategories.map((c) => ({ category_id: c.category_id, bus_no: c.bus_no, name: c.name, kind: c.kind })), // names a bus added for itself
-      buses: activeBuses(d).map((b) => ({ bus_no: b.bus_no, school_trips: b.school_trips !== false, model: b.make_model || '', label: busLabel(d, b), trips: tripsPerDay(d, b.bus_no), plans: tripPlans(d, b.bus_no) })),
+      buses: activeBuses(d).map((b) => ({ bus_no: b.bus_no, school_trips: b.school_trips !== false, model: b.make_model || '', seats: b.seats || '', label: busLabel(d, b), trips: tripsPerDay(d, b.bus_no), plans: tripPlans(d, b.bus_no) })),
       aiEnabled: Boolean(readBill) && String(d.settings.ai_enabled ?? 'TRUE').toUpperCase() !== 'FALSE',
       today: today(),
     };
@@ -239,6 +239,7 @@ export function createService(storage, { readBill = null, today = localToday, us
         tyre_changes: tyreChanges(b.bus_no),
         route: currentRoute(d, b.bus_no),
         make_model: b.make_model,
+        seats: b.seats || '',
         year: b.year,
         status: b.status || STATUS.ON_ROUTE,
         odometer: svc.odometer,
