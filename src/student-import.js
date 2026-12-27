@@ -1,4 +1,5 @@
 // New admissions from an Excel file shaped like the school's bus pass list: Sl, Student Name, Admn No, Class - Sec, Route.
+// (The Bus Boarding point list - Sl, Student Name, Admn No, Class - Sec, Route, Village, Boarding Point - works too: its Village column is used, not the Route letter.)
 // A student whose admission number is already in the app is skipped. The Route (village) is matched to the stops of the buses:
 // a village that is a stop of exactly one bus puts the student on that bus and stop; any other village leaves the student with no bus, for the office to place.
 
@@ -29,8 +30,8 @@ export async function readStudentSheet(source) {
   if (hr < 0) return [];
   const head = rows[hr].v.map((h) => h.toLowerCase().replace(/[^a-z]/g, ''));
   const col = (...names) => head.findIndex((h) => names.some((x) => h.includes(x)));
-  const at = { name: col('studentname', 'name'), adm: col('admn', 'admission'), cls: col('class'), village: col('route', 'village') };
-  return rows.slice(hr + 1).filter((r) => r.v[at.name] || r.v[at.adm]).map((r) => ({ row: r.n, name: r.v[at.name] || '', admission_no: r.v[at.adm] || '', class_sec: at.cls >= 0 ? r.v[at.cls] : '', village: at.village >= 0 ? r.v[at.village] : '' }));
+  const at = { name: col('studentname', 'name'), adm: col('admn', 'admission'), cls: col('class'), village: col('village') >= 0 ? col('village') : col('route') }; // a sheet with both a Route letter and a Village column: the village is the place
+  return rows.slice(hr + 1).filter((r) => r.v[at.name] || r.v[at.adm]).map((r) => ({ row: r.n, name: r.v[at.name] || '', admission_no: r.v[at.adm] || '', class_sec: at.cls >= 0 ? r.v[at.cls] : '', village: at.village >= 0 ? r.v[at.village] || '' : '' }));
 }
 
 export async function planStudentImport({ service, source }) {

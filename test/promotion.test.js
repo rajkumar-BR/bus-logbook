@@ -85,6 +85,18 @@ test('new admissions: a student already in the app is skipped; a village that is
   assert.deepEqual([again.summary.new, again.summary.already], [0, 2]);
 });
 
+test('new admissions: a sheet with a Route letter and a Village column uses the village', async () => {
+  const ExcelJS = (await import('exceljs')).default;
+  const wb = new ExcelJS.Workbook();
+  const ws = wb.addWorksheet('Sheet1');
+  ws.addRow(['Sl', 'Student Name', 'Admn No', 'Class - Sec', 'Route', 'Village', 'Boarding Point']);
+  ws.addRow([1, 'ANU.R', 'MS7001', 'LKG', 'A', 'Kurur', 'Water tank stop']);
+  ws.addRow([2, 'BABU.M', 'MS7002', 'UKG', 'A']);
+  const { service } = await setup();
+  const plan = await planStudentImport({ service, source: Buffer.from(await wb.xlsx.writeBuffer()) });
+  assert.deepEqual(plan.students.map((x) => [x.village, x.bus_no || '']), [['Kurur', '01'], ['', '']]);
+});
+
 test('the special bus fee is shared two thirds to the morning bus and one third to the evening bus', async () => {
   const { specialShares, planSpecialSplit } = await import('../src/special-fees.js');
   assert.deepEqual(specialShares(7900, '04', '05'), [{ bus: '04', amount: 5266.67 }, { bus: '05', amount: 2633.33 }]);
