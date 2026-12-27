@@ -39,7 +39,7 @@ async function startPage(file, hash) {
       const base = { role: 'management', name: 'Test', buses: [], users: [], roles: [], students: [], villages: [], totals: {}, trips: [], today: '2026-01-01' };
       // answers shaped like the real ones for the pages that read more than the empty lists
       const shaped = {
-        '/api/settings': { late_evening_classes: ['X', 'XII'], bus_change_days: 15, repeat_window_days: 180, ai_enabled: true, all_classes: [{ class: 'X', students: 3, with_evening_bus: 1 }, { class: 'XI', students: 2, with_evening_bus: 0 }] },
+        '/api/settings': { late_evening_classes: ['X', 'XII'], bus_change_days: 15, repeat_window_days: 180, ai_enabled: true, kg_fee_years: [{ year: '2026-27', percent: 0 }, { year: '2027-28', percent: 50 }], all_classes: [{ class: 'X', students: 3, with_evening_bus: 1 }, { class: 'XI', students: 2, with_evening_bus: 0 }] },
         '/api/students': { ...base, late_classes: ['X', 'XII'], students: [{ student_id: 'S1', name: 'Anu', admission_no: 'A1', class_sec: 'X - A', village: 'V', bus_no: '04', stop: 'V', evening_bus_no: '04', evening_stop: 'SP.V' }], buses: [{ bus_no: '04', make_model: '', stops: ['V'], late_stops: ['SP.V'], late_time: '18:30', has_late_trip: true, count: 1 }] },
         '/api/attendance': { bus_no: '04', date: '2026-01-01', session: 'Late evening', present: [], roster: [{ student_id: 'S1', stop: 'SP.V', tag: 'late' }] },
         '/api/buses/04/timetable': { bus_no: '04', label: 'Bus 04', driver_name: '', cleaner_name: '', incharge_name: '', stop_count: 2, trips: [

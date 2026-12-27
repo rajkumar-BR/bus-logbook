@@ -1210,14 +1210,14 @@ async function viewStudentReport() {
       <div><div class="n">${n(t.bus)}</div><div class="d">In a school bus</div></div>
       <div><div class="n">${n(t.outbus)}</div><div class="d">By outbus</div></div>
       <div><div class="n">${n(t.hostel)}</div><div class="d">In the hostel</div></div>
-      <div><div class="n">${n(t.kg)}</div><div class="d">KG (no fee)</div></div>
+      <div><div class="n">${n(t.kg)}</div><div class="d">KG</div></div>
       ${t.late_evening ? `<div><div class="n">${n(t.late_evening)}</div><div class="d">On the late evening trip</div></div>` : ''}
       <div><div class="n">${n(t.pending)}</div><div class="d">Not placed yet</div></div>
     </div>
     <div class="panel cf-panel" id="sr-cf"></div>
     <div class="panel report-panel">
       <div class="panel-h"><h2>By village</h2><input type="search" id="sr-search" placeholder="Search villages…" aria-label="Search villages"><select id="sr-fee" aria-label="Bus fee status"><option value="">All villages</option><option value="Pending">With fees pending</option><option value="Paid">Fees all paid</option></select><a class="btn ghost" id="sr-dl" href="/api/reports/students.xlsx" download>Download Excel</a></div>
-      <div class="tbl-wrap"><table id="sr-table"><thead><tr><th>Village</th><th title="When the bus picks up in the morning at the stop of this village">Boarding time</th><th class="num">Students</th><th class="num">School bus</th><th class="num">Outbus</th><th class="num">Hostel</th><th class="num" title="KG students ride a bus and pay no fee; they are also counted in School bus">KG (no fee)</th><th class="num" title="Students on a bus who have paid every term due so far">Fees paid</th><th class="num" title="Students on a bus with a term due that is not paid yet">Fees pending</th><th class="num" title="The money still to be paid by those students, from the fee of each village (Village fees page)">Amount pending</th><th class="num">Not placed yet</th></tr></thead>
+      <div class="tbl-wrap"><table id="sr-table"><thead><tr><th>Village</th><th title="When the bus picks up in the morning at the stop of this village">Boarding time</th><th class="num">Students</th><th class="num">School bus</th><th class="num">Outbus</th><th class="num">Hostel</th><th class="num" title="KG students ride a bus and pay the KG share of the fee set in Settings (none by default); they are also counted in School bus">KG</th><th class="num" title="Students on a bus who have paid every term due so far">Fees paid</th><th class="num" title="Students on a bus with a term due that is not paid yet">Fees pending</th><th class="num" title="The money still to be paid by those students, from the fee of each village (Village fees page)">Amount pending</th><th class="num">Not placed yet</th></tr></thead>
       <tbody>${r.villages.map((v, i) => `<tr class="sr-row" data-i="${i}" data-text="${esc(v.village.toLowerCase())}" data-unpaid="${v.fee_unpaid}" data-paid="${v.fee_paid}" data-key="${esc(v.key)}" tabindex="0" title="Open the Fee status report for this village"><td><b>${esc(v.village || 'No village')}</b></td><td>${(v.boarding || []).map((b) => `<div class="mono">${clock12(b.time)}${v.boarding.length > 1 ? ` <span class="hint">${esc(busName(b.bus_no))}</span>` : ''}</div>`).join('') || '<span class="hint">—</span>'}</td><td class="num mono">${n(v.total)}</td><td class="num mono">${n(v.bus)}</td><td class="num mono">${n(v.outbus)}</td><td class="num mono">${n(v.hostel)}</td><td class="num mono">${n(v.kg)}</td><td class="num mono">${n(v.fee_paid)}</td><td class="num mono">${v.fee_unpaid ? `<span class="pill warn"><i></i>${n(v.fee_unpaid)}</span>` : '0'}</td><td class="num mono" ${v.fee_not_set ? `title="The fee of this village is not set for ${v.fee_not_set} students"` : ''}>${v.amount_pending ? inr(v.amount_pending) : '—'}${v.fee_not_set ? ' <span class="hint">*</span>' : ''}</td><td class="num mono">${v.pending ? `<span class="pill warn"><i></i>${n(v.pending)}</span>` : '0'}</td></tr>`).join('') || '<tr><td colspan="11" class="hint">No students yet.</td></tr>'}</tbody>
       <tfoot><tr><th>Total</th><th></th><th class="num mono">${n(t.total)}</th><th class="num mono">${n(t.bus)}</th><th class="num mono">${n(t.outbus)}</th><th class="num mono">${n(t.hostel)}</th><th class="num mono">${n(t.kg)}</th><th class="num mono">${n(t.fee_paid)}</th><th class="num mono">${n(t.fee_unpaid)}</th><th class="num mono">${inr(t.amount_pending)}</th><th class="num mono">${n(t.pending)}</th></tr></tfoot></table></div>
     </div>`;
@@ -1234,7 +1234,7 @@ async function viewStudentReport() {
     report: 'byvillage', onChange: () => srFilter(),
     columns: [{ key: 'village', label: 'Village', type: 'text', get: (v) => v.village },
       { key: 'boarding', label: 'Boarding time', type: 'text', get: (v) => (v.boarding || []).map((b) => `${b.time} bus ${b.bus_no}`).join(' ') },
-      ...[['total', 'Students'], ['bus', 'School bus'], ['outbus', 'Outbus'], ['hostel', 'Hostel'], ['kg', 'KG (no fee)'], ['fee_paid', 'Fees paid'], ['fee_unpaid', 'Fees pending'], ['amount_pending', 'Amount pending'], ['pending', 'Not placed yet']].map(([key, label]) => ({ key, label, type: 'number', get: (v) => v[key] }))],
+      ...[['total', 'Students'], ['bus', 'School bus'], ['outbus', 'Outbus'], ['hostel', 'Hostel'], ['kg', 'KG'], ['fee_paid', 'Fees paid'], ['fee_unpaid', 'Fees pending'], ['amount_pending', 'Amount pending'], ['pending', 'Not placed yet']].map(([key, label]) => ({ key, label, type: 'number', get: (v) => v[key] }))],
   });
   // a village's row opens the Fee status report with that village chosen
   const open = (tr) => { location.hash = `#feestatus/${encodeURIComponent(`${tr.dataset.key}!!`)}`; };
@@ -3191,6 +3191,8 @@ async function viewSettings() {
       <p class="hint set-warn" id="set-warn" hidden></p>
       <h2>Bus fee terms</h2>
       <div class="field"><label for="set-terms">Bus fee terms due now</label><select id="set-terms">${[1, 2, 3].map((n) => `<option value="${n}" ${s.fee_terms_due === n ? 'selected' : ''}>${n === 1 ? 'Term 1' : `Terms 1 to ${n}`}</option>`).join('')}</select><span class="hint">The Students report counts a student as paid when every term due so far is paid. Change it as each term falls due.</span></div>
+      <h2>KG bus fee</h2>
+      ${s.kg_fee_years.map((k) => `<div class="field"><label for="set-kg-${esc(k.year)}">KG share of the bus fee, ${esc(k.year)} (%)</label><input id="set-kg-${esc(k.year)}" class="set-kg" data-year="${esc(k.year)}" type="number" min="0" max="100" step="1" value="${esc(k.percent)}"><span class="hint">0 = KG students pay no bus fee · 50 = half the village fee · 100 = the full fee. It applies to the Pre-KG, LKG and UKG students of that academic year.</span></div>`).join('')}
       <h2>Bus changes</h2>
       <div class="field"><label for="set-days">Remind the office when a bus change lasts (days)</label><input id="set-days" type="number" min="1" max="365" step="1" value="${esc(s.bus_change_days)}"><span class="hint">A student who comes by another bus for this many days or more: the office is reminded to collect the extra bus fee. The fee goes under Fees collected.</span></div>
       <h2>Repair checks</h2>
@@ -3252,7 +3254,7 @@ async function viewSettings() {
   $('#settings-form').addEventListener('submit', async (ev) => {
     ev.preventDefault();
     try {
-      await putJSON('/api/settings', { late_evening_classes: $$('input[name="late"]').filter((b) => b.checked).map((b) => b.value), bus_change_days: $('#set-days').value, fee_terms_due: $('#set-terms').value, repeat_window_days: $('#set-repeat').value, ai_enabled: $('#set-ai').checked });
+      await putJSON('/api/settings', { late_evening_classes: $$('input[name="late"]').filter((b) => b.checked).map((b) => b.value), bus_change_days: $('#set-days').value, fee_terms_due: $('#set-terms').value, kg_fee_percent: Object.fromEntries($$('.set-kg').map((i) => [i.dataset.year, i.value])), repeat_window_days: $('#set-repeat').value, ai_enabled: $('#set-ai').checked });
       listsCache = null; listsAge = 0;
       toast('Settings saved.');
       await viewSettings();

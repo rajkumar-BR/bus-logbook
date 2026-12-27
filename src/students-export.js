@@ -30,7 +30,7 @@ export async function studentReportWorkbook(report, { village = '', fee = '', cl
   const ws = wb.addWorksheet('By village');
   ws.addRow([`Students report by village · bus fee terms due so far: ${report.fee_terms_due}`]).font = { bold: true, size: 13 };
   ws.addRow([]);
-  ws.addRow(['Village', 'Boarding time', 'Students', 'School bus', 'Outbus', 'Hostel', 'KG (no fee)', 'Fees paid', 'Fees pending', 'Amount pending', 'Not placed yet']).font = { bold: true };
+  ws.addRow(['Village', 'Boarding time', 'Students', 'School bus', 'Outbus', 'Hostel', 'KG', 'Fees paid', 'Fees pending', 'Amount pending', 'Not placed yet']).font = { bold: true };
   const rows = applyFilters(fee === 'Pending' ? report.villages.filter((v) => v.fee_unpaid > 0) : fee === 'Paid' ? report.villages.filter((v) => v.fee_unpaid === 0 && v.fee_paid > 0) : report.villages, VILLAGE_COLUMNS, filters);
   for (const v of rows) ws.addRow([v.village || 'No village', (v.boarding || []).map((b) => `${b.time} (bus ${b.bus_no})`).join(', '), v.total, v.bus, v.outbus, v.hostel, v.kg, v.fee_paid, v.fee_unpaid, v.amount_pending, v.pending]);
   const sum = (k) => rows.reduce((a, v) => a + v[k], 0);

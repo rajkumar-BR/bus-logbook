@@ -38,7 +38,7 @@ export const DETAIL_COLUMNS = [
 export const VILLAGE_COLUMNS = [
   { key: 'village', label: 'Village', type: 'text', get: (v) => v.village },
   { key: 'boarding', label: 'Boarding time', type: 'text', get: (v) => (v.boarding || []).map((b) => `${b.time} bus ${b.bus_no}`).join(' ') },
-  ...[['total', 'Students'], ['bus', 'School bus'], ['outbus', 'Outbus'], ['hostel', 'Hostel'], ['kg', 'KG (no fee)'], ['fee_paid', 'Fees paid'], ['fee_unpaid', 'Fees pending'], ['amount_pending', 'Amount pending'], ['pending', 'Not placed yet']]
+  ...[['total', 'Students'], ['bus', 'School bus'], ['outbus', 'Outbus'], ['hostel', 'Hostel'], ['kg', 'KG'], ['fee_paid', 'Fees paid'], ['fee_unpaid', 'Fees pending'], ['amount_pending', 'Amount pending'], ['pending', 'Not placed yet']]
     .map(([key, label]) => ({ key, label, type: 'number', get: (v) => v[key] })),
 ];
 

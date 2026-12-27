@@ -2017,6 +2017,7 @@ export function createService(storage, { readBill = null, today = localToday, us
       academic_year: String(set.academic_year || ''),
       current_academic_year: academicYearOf(today()),
       fee_terms_due: Math.min(3, Math.max(1, Number(set.fee_terms_due) || 1)),
+      kg_fee_years: [academicYearOf(today()), nextYearOf(academicYearOf(today()))].map((y) => ({ year: y, percent: kgPercentOf(set, y) })),
       all_classes: CLASS_ORDER.map((c) => ({ class: c, students: students.filter((x) => classOf(x.class_sec) === c).length, with_evening_bus: students.filter((x) => classOf(x.class_sec) === c && x.evening_bus_no).length })),
     };
   }
@@ -2033,6 +2034,13 @@ export function createService(storage, { readBill = null, today = localToday, us
     if ('bus_change_days' in input) next.bus_change_days = whole(input.bus_change_days, 'Days before the bus change reminder', 1, 365);
     if ('repeat_window_days' in input) next.repeat_window_days = whole(input.repeat_window_days, 'The repeat repair window', 7, 1000);
     if ('fee_terms_due' in input) next.fee_terms_due = whole(input.fee_terms_due, 'Bus fee terms due', 1, 3);
+    if ('kg_fee_percent' in input && input.kg_fee_percent && typeof input.kg_fee_percent === 'object') {
+      const cur = academicYearOf(today());
+      for (const [y, v] of Object.entries(input.kg_fee_percent)) {
+        if (y !== cur && y !== nextYearOf(cur)) throw new UserError('The KG fee can be set for this academic year and the next one.');
+        next[`kg_fee_percent_${y}`] = whole(v === '' ? 0 : v, 'The KG share of the bus fee', 0, 100);
+      }
+    }
     if ('ai_enabled' in input) next.ai_enabled = input.ai_enabled === false || String(input.ai_enabled).toUpperCase() === 'FALSE' ? 'FALSE' : 'TRUE';
     const now = localNow();
     await storage.transact((tx) => {
@@ -2315,11 +2323,17 @@ export function createService(storage, { readBill = null, today = localToday, us
   const FIRST_FEE_YEAR = '2026-27';
   const yearOfRow = (r) => r.academic_year || FIRST_FEE_YEAR;
   const villageRates = (rows, year) => new Map(rows.filter((r) => r.record_status !== 'Removed' && r.village_key && yearOfRow(r) === year).map((r) => [r.village_key, { terms: rateTerms(r), special_fee: Number(r.special_fee) || 0 }]));
-  const termFeesOf = (rate, cls) => {
+  // KG students pay no bus fee unless the school sets a share for an academic year (Settings: 0 = no fee, 50 = half the village fee, 100 = the full fee)
+  const kgPercentOf = (set, year) => Math.min(100, Math.max(0, Number(set[`kg_fee_percent_${year}`]) || 0));
+  const nextYearOf = (year) => { const a = Number(String(year).slice(0, 4)) + 1; return `${a}-${String(a + 1).slice(2)}`; };
+  // the share of the fee a student pays in a year: 1 for every class but KG, the KG share (0 to 1) for KG
+  const feeShareOf = (classSec, set, year) => (isKg(classSec) ? kgPercentOf(set, year) / 100 : 1);
+  const termFeesOf = (rate, cls, share = 1) => {
     if (!rate || !rate.terms.some(Boolean)) return null;
-    return (cls === 'X' || cls === 'XII') && rate.special_fee > 0 ? { terms: [rate.special_fee, rate.special_fee, rate.special_fee], source: 'Special fee' } : { terms: rate.terms, source: 'Village fee' };
+    const r = (cls === 'X' || cls === 'XII') && rate.special_fee > 0 ? { terms: [rate.special_fee, rate.special_fee, rate.special_fee], source: 'Special fee' } : { terms: rate.terms, source: 'Village fee' };
+    return share === 1 ? r : { terms: r.terms.map((t) => Math.round(t * share * 100) / 100), source: `${r.source}, KG ${Math.round(share * 100)}%` };
   };
-  const termFeeFor = (s, rates) => termFeesOf(rates.get(villageKey(s.village)), rungOf(s.class_sec));
+  const termFeeFor = (s, rates, share = 1) => termFeesOf(rates.get(villageKey(s.village)), rungOf(s.class_sec), share);
   const feeYearOf = (input) => (input.fee_year ? checkYear(input.fee_year) : academicYearOf(today()));
   async function getVillageFees(opts = {}) {
     const [studentRows, rateRows, settingRows, rollRows] = await (storage.readMany ? storage.readMany(['Students', 'Village fees', 'Settings', 'Student roll']) : Promise.all([storage.read('Students'), storage.read('Village fees'), storage.read('Settings'), storage.read('Student roll')]));
@@ -2331,13 +2345,14 @@ export function createService(storage, { readBill = null, today = localToday, us
     const byKey = new Map(live.filter((r) => yearOfRow(r) === year).map((r) => [r.village_key, r]));
     // the students of the year: today's list for this year, the saved list of the year for an earlier one
     const people = year === current || !rollYears.includes(year) ? liveStudents(studentRows) : rollRows.filter((r) => r.record_status !== 'Removed' && r.academic_year === year);
+    const setOf = settingsOf(settingRows);
     const groups = new Map();
     for (const s of people) {
       const k = villageKey(s.village);
       const g = groups.get(k) || { names: new Map(), students: 0, special: 0 };
       const name = titleCase(text(s.village, 60));
       if (name) g.names.set(name, (g.names.get(name) || 0) + 1);
-      const payer = s.bus_no && s.bus_no !== OUTBUS && s.bus_no !== HOSTEL && !isKg(s.class_sec);
+      const payer = s.bus_no && s.bus_no !== OUTBUS && s.bus_no !== HOSTEL && feeShareOf(s.class_sec, setOf, year) > 0;
       if (payer) { g.students++; if (['X', 'XII'].includes(rungOf(s.class_sec))) g.special++; }
       groups.set(k, g);
     }
@@ -2483,8 +2498,10 @@ export function createService(storage, { readBill = null, today = localToday, us
       const paidY = new Map();
       for (const f of allFeeRows) if (f.record_status !== 'Removed' && f.admission_no && STUDENT_TERMS.includes(f.term) && f.kind !== 'Extra bus fee' && yearOfRow(f) === y) paidY.set(String(f.admission_no).toLowerCase(), (paidY.get(String(f.admission_no).toLowerCase()) || 0) + (Number(f.amount) || 0));
       for (const r of rollRows) {
-        if (r.record_status === 'Removed' || r.academic_year !== y || !r.admission_no || !r.bus_no || r.bus_no === OUTBUS || r.bus_no === HOSTEL || isKg(r.class_sec)) continue;
-        const rate = termFeesOf(ratesY.get(r.village_key), rungOf(r.class_sec));
+        if (r.record_status === 'Removed' || r.academic_year !== y || !r.admission_no || !r.bus_no || r.bus_no === OUTBUS || r.bus_no === HOSTEL) continue;
+        const share = feeShareOf(r.class_sec, set, y);
+        if (!share) continue;
+        const rate = termFeesOf(ratesY.get(r.village_key), rungOf(r.class_sec), share);
         if (!rate) continue;
         const k = String(r.admission_no).toLowerCase();
         const dueY = rate.terms.reduce((a, x) => a + x, 0);
@@ -2502,9 +2519,10 @@ export function createService(storage, { readBill = null, today = localToday, us
       if (!s.bus_no) return { fee: 'No bus', comment: 'Not on a bus yet', ...none };
       if (s.bus_no === OUTBUS) return { fee: 'No fee', comment: 'Outbus: no bus fee', ...none };
       if (s.bus_no === HOSTEL) return { fee: 'No fee', comment: 'Hostel: no bus fee', ...none };
-      if (isKg(s.class_sec)) return { fee: 'No fee', comment: 'KG: no bus fee', ...none };
+      const share = feeShareOf(s.class_sec, set, thisYear);
+      if (!share) return { fee: 'No fee', comment: 'KG: no bus fee', ...none };
       const paid = paidBy.get(String(s.admission_no).toLowerCase()) || {};
-      const rate = termFeeFor(s, rates); // the village's fee for this student, when it has been set
+      const rate = termFeeFor(s, rates, share); // the village's fee for this student, when it has been set
       const paidTotal = STUDENT_TERMS.reduce((a, t) => a + (paid[t]?.fee || 0), 0);
       if (rate) {
         const dueAmount = rate.terms.slice(0, termsDue).reduce((a, x) => a + x, 0);

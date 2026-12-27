@@ -1728,6 +1728,25 @@ test('village fees: each term has its own fee, and the amount due adds the terms
   assert.equal(s.fee_pending, s.fee_due - 3600);
 });
 
+test('KG bus fee: no fee by default; a share set in Settings for the year makes KG students pay that part of the village fee', async () => {
+  const storage = memoryStorage({ Buses: [{ bus_no: '01', active: true, status: 'On route' }] });
+  const service = createService(storage, { today: () => '2026-12-01', user: 'office' });
+  await service.addStudents([{ name: 'Anu', admission_no: 'K1', class_sec: 'LKG - A', village: 'Kurur', bus_no: '01' }, { name: 'Babu', admission_no: 'K2', class_sec: 'V - A', village: 'Kurur', bus_no: '01' }]);
+  await service.setVillageFee({ village_key: 'kurur', term1_fee: 4000, term2_fee: 4000, term3_fee: 4000 });
+  const kg = async () => (await service.getStudentReport({ detail: true })).detail.find((x) => x.admission_no === 'K1');
+  assert.equal((await kg()).fee_status, 'No fee');
+  assert.equal((await service.getVillageFees()).villages[0].students, 1);
+  assert.deepEqual((await service.getSettings()).kg_fee_years, [{ year: '2026-27', percent: 0 }, { year: '2027-28', percent: 0 }]);
+  await assert.rejects(service.saveSettings({ kg_fee_percent: { '2026-27': 150 } }), /from 0 to 100/);
+  await assert.rejects(service.saveSettings({ kg_fee_percent: { '2030-31': 50 } }), /this academic year and the next/);
+  await service.saveSettings({ kg_fee_percent: { '2027-28': 50 } });
+  assert.equal((await kg()).fee_status, 'No fee'); // next year's share does not touch this year
+  await service.saveSettings({ kg_fee_percent: { '2026-27': 50 } });
+  const k = await kg();
+  assert.deepEqual([k.fee_status, k.term1_fee, k.fee_due, k.fee_pending], ['Pending', 2000, 4000, 4000]); // two terms due, half of 4000 each
+  assert.equal((await service.getVillageFees()).villages[0].students, 2);
+});
+
 test('village fees Excel: every village with the three term fees, the total and the filters of the page', async () => {
   const { villageFeesWorkbook } = await import('../src/students-export.js');
   const ExcelJS = (await import('exceljs')).default;
