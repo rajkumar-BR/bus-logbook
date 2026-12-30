@@ -120,7 +120,7 @@ export const TABS = {
   ],
   // The bus fee of a village for each term of an academic year (academic_year blank = 2026-27, the year the fees were first entered) (term1_fee, term2_fee, term3_fee; term_fee is the older single fee, kept equal to term 1): for every class, special_fee (blank = none) for classes X and XII. Students are linked to it by their village.
   'Village fees': [
-    ['school_id', 'text'], ['village_key', 'text'], ['village', 'text'], ['term_fee', 'number'], ['special_fee', 'number'], ['term1_fee', 'number'], ['term2_fee', 'number'], ['term3_fee', 'number'], ['academic_year', 'text'],
+    ['school_id', 'text'], ['village_key', 'text'], ['village', 'text'], ['term_fee', 'number'], ['special_fee', 'number'], ['term1_fee', 'number'], ['term2_fee', 'number'], ['term3_fee', 'number'], ['special1_fee', 'number'], ['special2_fee', 'number'], ['special3_fee', 'number'], ['academic_year', 'text'],
     ['record_status', 'text'], ['entered_by', 'text'], ['entered_at', 'datetime'],
   ],
   // Drivers and cleaners: who they are, which bus they are on (regular, or a substitute for some days) and their attendance. user_id = their login in the driver app.

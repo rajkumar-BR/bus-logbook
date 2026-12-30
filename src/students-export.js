@@ -67,13 +67,13 @@ export async function villageFeesWorkbook(data, { show = '', q = '' } = {}) {
   const rows = data.villages.filter((v) => (!show || (show === 'missing') === (v.term1_fee === '')) && (!q || v.village.toLowerCase().includes(q.toLowerCase())));
   ws.addRow([`Village fees ${data.year || ''}: the bus fee of each village for each term${show === 'missing' ? ' (fee not set)' : show === 'set' ? ' (fee set)' : ''}${q ? ` · "${q}"` : ''} · terms due so far: ${data.fee_terms_due}`]).font = { bold: true, size: 13 };
   ws.addRow([]);
-  ws.addRow(['Village', 'Students paying', 'in X and XII', 'Term 1 fee', 'Term 2 fee', 'Term 3 fee', 'Total of the 3 terms', 'Special fee, X and XII (every term)', 'Fee set', 'Last entered by', 'Entered on']).font = { bold: true };
+  ws.addRow(['Village', 'Students paying', 'in X and XII', 'Term 1 fee', 'Term 2 fee', 'Term 3 fee', 'Total of the 3 terms', 'Special term 1 fee, X and XII', 'Special term 2 fee', 'Special term 3 fee', 'Fee set', 'Last entered by', 'Entered on']).font = { bold: true };
   for (const v of rows) {
     const t = [v.term1_fee, v.term2_fee, v.term3_fee];
-    ws.addRow([v.village, v.students, v.special_students, ...t, t.every((x) => x !== '') ? t.reduce((a, x) => a + x, 0) : '', v.special_fee, v.term1_fee === '' ? 'No' : 'Yes', v.entered_by, String(v.entered_at || '').slice(0, 10)]);
+    ws.addRow([v.village, v.students, v.special_students, ...t, t.every((x) => x !== '') ? t.reduce((a, x) => a + x, 0) : '', v.special1_fee ?? v.special_fee, v.special2_fee ?? v.special_fee, v.special3_fee ?? v.special_fee, v.term1_fee === '' ? 'No' : 'Yes', v.entered_by, String(v.entered_at || '').slice(0, 10)]);
   }
-  ws.addRow(['Total', rows.reduce((a, v) => a + v.students, 0), rows.reduce((a, v) => a + v.special_students, 0), '', '', '', '', '', `${rows.filter((v) => v.term1_fee !== '').length} of ${rows.length}`, '', '']).font = { bold: true };
-  ws.columns.forEach((c, i) => { c.width = [26, 15, 13, 12, 12, 12, 18, 22, 10, 18, 13][i]; });
+  ws.addRow(['Total', rows.reduce((a, v) => a + v.students, 0), rows.reduce((a, v) => a + v.special_students, 0), '', '', '', '', '', '', '', `${rows.filter((v) => v.term1_fee !== '').length} of ${rows.length}`, '', '']).font = { bold: true };
+  ws.columns.forEach((c, i) => { c.width = [26, 15, 13, 12, 12, 12, 18, 16, 14, 14, 10, 18, 13][i]; });
   ws.views = [{ state: 'frozen', ySplit: 3 }];
   return Buffer.from(await wb.xlsx.writeBuffer());
 }

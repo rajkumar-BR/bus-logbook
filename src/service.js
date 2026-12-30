@@ -2322,7 +2322,9 @@ export function createService(storage, { readBill = null, today = localToday, us
   // Fees are kept for each academic year (June to May). What was saved before the years were kept belongs to the year the fees were first entered.
   const FIRST_FEE_YEAR = '2026-27';
   const yearOfRow = (r) => r.academic_year || FIRST_FEE_YEAR;
-  const villageRates = (rows, year) => new Map(rows.filter((r) => r.record_status !== 'Removed' && r.village_key && yearOfRow(r) === year).map((r) => [r.village_key, { terms: rateTerms(r), special_fee: Number(r.special_fee) || 0 }]));
+  // the special fee of classes X and XII for each term (a village saved with one special fee has it for all three terms)
+  const specialTerms = (r) => [1, 2, 3].map((i) => Number(r[`special${i}_fee`]) || Number(r.special_fee) || 0);
+  const villageRates = (rows, year) => new Map(rows.filter((r) => r.record_status !== 'Removed' && r.village_key && yearOfRow(r) === year).map((r) => [r.village_key, { terms: rateTerms(r), special: specialTerms(r) }]));
   // KG students pay no bus fee unless the school sets a share for an academic year (Settings: 0 = no fee, 50 = half the village fee, 100 = the full fee)
   const kgPercentOf = (set, year) => Math.min(100, Math.max(0, Number(set[`kg_fee_percent_${year}`]) || 0));
   const nextYearOf = (year) => { const a = Number(String(year).slice(0, 4)) + 1; return `${a}-${String(a + 1).slice(2)}`; };
@@ -2330,7 +2332,7 @@ export function createService(storage, { readBill = null, today = localToday, us
   const feeShareOf = (classSec, set, year) => (isKg(classSec) ? kgPercentOf(set, year) / 100 : 1);
   const termFeesOf = (rate, cls, share = 1) => {
     if (!rate || !rate.terms.some(Boolean)) return null;
-    const r = (cls === 'X' || cls === 'XII') && rate.special_fee > 0 ? { terms: [rate.special_fee, rate.special_fee, rate.special_fee], source: 'Special fee' } : { terms: rate.terms, source: 'Village fee' };
+    const r = (cls === 'X' || cls === 'XII') && rate.special.every((x) => x > 0) ? { terms: rate.special, source: 'Special fee' } : { terms: rate.terms, source: 'Village fee' };
     return share === 1 ? r : { terms: r.terms.map((t) => Math.round(t * share * 100) / 100), source: `${r.source}, KG ${Math.round(share * 100)}%` };
   };
   const termFeeFor = (s, rates, share = 1) => termFeesOf(rates.get(villageKey(s.village)), rungOf(s.class_sec), share);
@@ -2359,7 +2361,7 @@ export function createService(storage, { readBill = null, today = localToday, us
     for (const k of byKey.keys()) if (!groups.has(k)) groups.set(k, { names: new Map([[titleCase(text(byKey.get(k).village, 60)), 1]]), students: 0, special: 0 }); // a village with a fee but no student of the year
     const villages = [...groups].filter(([k]) => k).map(([k, g]) => {
       const r = byKey.get(k);
-      return { key: k, village: [...g.names].sort((a, z) => z[1] - a[1] || a[0].localeCompare(z[0]))[0]?.[0] || '', students: g.students, special_students: g.special, term_fee: r && rateTerms(r)[0] ? rateTerms(r)[0] : '', term1_fee: r ? rateTerms(r)[0] || '' : '', term2_fee: r ? rateTerms(r)[1] || '' : '', term3_fee: r ? rateTerms(r)[2] || '' : '', special_fee: r && Number(r.special_fee) ? Number(r.special_fee) : '', entered_by: r?.entered_by || '', entered_at: r?.entered_at || '' };
+      return { key: k, village: [...g.names].sort((a, z) => z[1] - a[1] || a[0].localeCompare(z[0]))[0]?.[0] || '', students: g.students, special_students: g.special, term_fee: r && rateTerms(r)[0] ? rateTerms(r)[0] : '', term1_fee: r ? rateTerms(r)[0] || '' : '', term2_fee: r ? rateTerms(r)[1] || '' : '', term3_fee: r ? rateTerms(r)[2] || '' : '', special_fee: r && specialTerms(r)[0] ? specialTerms(r)[0] : '', special1_fee: r ? specialTerms(r)[0] || '' : '', special2_fee: r ? specialTerms(r)[1] || '' : '', special3_fee: r ? specialTerms(r)[2] || '' : '', entered_by: r?.entered_by || '', entered_at: r?.entered_at || '' };
     }).sort((a, z) => a.village.localeCompare(z.village));
     return { villages, year, years, current_year: current, fee_terms_due: Math.min(3, Math.max(1, Number(settingsOf(settingRows).fee_terms_due) || 1)) };
   }
@@ -2371,7 +2373,9 @@ export function createService(storage, { readBill = null, today = localToday, us
     const terms = [1, 2, 3].map((i) => money(input[`term${i}_fee`] ?? input.term_fee, `The term ${i} fee`)); // term_fee alone: the same fee for every term
     const term = terms[0];
     if (terms.some((x) => x === '') && terms.some((x) => x !== '')) throw new UserError('Enter the fee of all three terms (or leave all three blank to clear the village).');
-    const special = money(input.special_fee, 'The special fee');
+    const specials = [1, 2, 3].map((i) => money(input[`special${i}_fee`] ?? input.special_fee, `The special fee of term ${i}`)); // special_fee alone: the same for every term
+    const special = specials[0];
+    if (specials.some((x) => x === '') && specials.some((x) => x !== '')) throw new UserError('Enter the special fee of all three terms (or leave all three blank).');
     if (special !== '' && term === '') throw new UserError('Enter the term fee of the village too: the special fee is for classes X and XII only.');
     const now = localNow();
     return storage.transact((tx) => {
@@ -2380,17 +2384,17 @@ export function createService(storage, { readBill = null, today = localToday, us
       const cur = tx.read('Village fees').find((r) => r.village_key === key && r.record_status !== 'Removed' && yearOfRow(r) === year);
       if (!key || !(named.length || rolled.length || cur)) throw new UserError('That village was not found.', 404);
       const village = titleCase(text((named[0] || rolled[0] || cur).village, 60));
-      const was = cur ? `${rateTerms(cur).join(' / ')}${Number(cur.special_fee) ? `, special ₹${cur.special_fee}` : ''}` : '';
+      const was = cur ? `${rateTerms(cur).join(' / ')}${specialTerms(cur).some(Boolean) ? `, special ₹${specialTerms(cur).join(' / ')}` : ''}` : '';
       const mine = (r) => r.village_key === key && r.record_status !== 'Removed' && yearOfRow(r) === year;
       if (term === '') {
         if (cur) { tx.update('Village fees', mine, { record_status: 'Removed' }); tx.append('Change log', [{ timestamp: now, user, action: 'Removed', tab: 'Village fees', record_id: village, field: `fee ${year}`, old_value: was, new_value: '' }]); }
-        return { village, year, term_fee: '', term1_fee: '', term2_fee: '', term3_fee: '', special_fee: '' };
+        return { village, year, term_fee: '', term1_fee: '', term2_fee: '', term3_fee: '', special_fee: '', special1_fee: '', special2_fee: '', special3_fee: '' };
       }
-      const next = { village, term_fee: term, term1_fee: terms[0], term2_fee: terms[1], term3_fee: terms[2], special_fee: special === '' ? '' : special, academic_year: year, record_status: 'Active', entered_by: user, entered_at: now };
+      const next = { village, term_fee: term, term1_fee: terms[0], term2_fee: terms[1], term3_fee: terms[2], special_fee: special === '' ? '' : special, special1_fee: specials[0], special2_fee: specials[1], special3_fee: specials[2], academic_year: year, record_status: 'Active', entered_by: user, entered_at: now };
       if (cur) tx.update('Village fees', mine, next); else tx.append('Village fees', [{ village_key: key, ...next }]);
-      const text2 = `${terms.join(' / ')}${special !== '' ? `, special ₹${special}` : ''}`;
+      const text2 = `${terms.join(' / ')}${special !== '' ? `, special ₹${specials.join(' / ')}` : ''}`;
       if (was !== text2) tx.append('Change log', [{ timestamp: now, user, action: cur ? 'Edited' : 'Added', tab: 'Village fees', record_id: village, field: `fee ${year}`, old_value: was, new_value: text2 }]);
-      return { village, year, term_fee: term, term1_fee: terms[0], term2_fee: terms[1], term3_fee: terms[2], special_fee: special };
+      return { village, year, term_fee: term, term1_fee: terms[0], term2_fee: terms[1], term3_fee: terms[2], special_fee: special, special1_fee: specials[0], special2_fee: specials[1], special3_fee: specials[2] };
     });
   }
   // Copies the fees of one academic year to another for the villages that have no fee there yet (a new year usually starts with last year's fees).
@@ -2402,7 +2406,7 @@ export function createService(storage, { readBill = null, today = localToday, us
     return storage.transact((tx) => {
       const rows = tx.read('Village fees').filter((r) => r.record_status !== 'Removed' && r.village_key);
       const have = new Set(rows.filter((r) => yearOfRow(r) === to).map((r) => r.village_key));
-      const add = rows.filter((r) => yearOfRow(r) === from && !have.has(r.village_key)).map((r) => ({ village_key: r.village_key, village: r.village, term_fee: r.term_fee, term1_fee: rateTerms(r)[0], term2_fee: rateTerms(r)[1], term3_fee: rateTerms(r)[2], special_fee: r.special_fee, academic_year: to, record_status: 'Active', entered_by: user, entered_at: now }));
+      const add = rows.filter((r) => yearOfRow(r) === from && !have.has(r.village_key)).map((r) => ({ village_key: r.village_key, village: r.village, term_fee: r.term_fee, term1_fee: rateTerms(r)[0], term2_fee: rateTerms(r)[1], term3_fee: rateTerms(r)[2], special_fee: r.special_fee, special1_fee: specialTerms(r)[0] || '', special2_fee: specialTerms(r)[1] || '', special3_fee: specialTerms(r)[2] || '', academic_year: to, record_status: 'Active', entered_by: user, entered_at: now }));
       if (add.length) {
         tx.append('Village fees', add);
         tx.append('Change log', [{ timestamp: now, user, action: 'Added', tab: 'Village fees', record_id: to, field: 'fees copied', old_value: from, new_value: `${add.length} villages` }]);

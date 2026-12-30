@@ -1728,6 +1728,22 @@ test('village fees: each term has its own fee, and the amount due adds the terms
   assert.equal(s.fee_pending, s.fee_due - 3600);
 });
 
+test('village fees: the special fee of X and XII has its own amount for each term', async () => {
+  const storage = memoryStorage({ Buses: [{ bus_no: '01', active: true, status: 'On route' }] });
+  const service = createService(storage, { today: () => '2026-12-01', user: 'office' });
+  await service.addStudents([{ name: 'Anu', admission_no: 'S1', class_sec: 'X - A', village: 'Kurur', bus_no: '01' }]);
+  await assert.rejects(service.setVillageFee({ village_key: 'kurur', term_fee: 3000, special1_fee: 5000, special2_fee: 4500 }), /all three terms/);
+  const saved = await service.setVillageFee({ village_key: 'kurur', term1_fee: 3000, term2_fee: 3000, term3_fee: 3000, special1_fee: 5000, special2_fee: 4500, special3_fee: 4000 });
+  assert.deepEqual([saved.special1_fee, saved.special2_fee, saved.special3_fee], [5000, 4500, 4000]);
+  const v = (await service.getVillageFees()).villages[0];
+  assert.deepEqual([v.special1_fee, v.special2_fee, v.special3_fee], [5000, 4500, 4000]);
+  const s = (await service.getStudentReport({ detail: true })).detail[0];
+  assert.deepEqual([s.term1_fee, s.term2_fee, s.term3_fee], [5000, 4500, 4000]);
+  await service.setVillageFee({ village_key: 'kurur', term_fee: 3000, special_fee: 4800 }); // one special fee: the same for every term
+  const w = (await service.getVillageFees()).villages[0];
+  assert.deepEqual([w.special1_fee, w.special2_fee, w.special3_fee], [4800, 4800, 4800]);
+});
+
 test('KG bus fee: no fee by default; a share set in Settings for the year makes KG students pay that part of the village fee', async () => {
   const storage = memoryStorage({ Buses: [{ bus_no: '01', active: true, status: 'On route' }] });
   const service = createService(storage, { today: () => '2026-12-01', user: 'office' });
@@ -1756,7 +1772,7 @@ test('village fees Excel: every village with the three term fees, the total and 
   await service.setVillageFee({ village_key: 'kurur', term1_fee: 2000, term2_fee: 2400, term3_fee: 2400 });
   const read = async (buf) => { const wb = new ExcelJS.Workbook(); await wb.xlsx.load(buf); return wb.worksheets[0]; };
   const all = await read(await villageFeesWorkbook(await service.getVillageFees()));
-  assert.deepEqual([1, 2, 3].map((i) => all.getRow(4).getCell(i + 3).value).concat(all.getRow(4).getCell(7).value, all.getRow(5).getCell(9).value), [2000, 2400, 2400, 6800, 'No']);
+  assert.deepEqual([1, 2, 3].map((i) => all.getRow(4).getCell(i + 3).value).concat(all.getRow(4).getCell(7).value, all.getRow(5).getCell(11).value), [2000, 2400, 2400, 6800, 'No']);
   const missing = await read(await villageFeesWorkbook(await service.getVillageFees(), { show: 'missing' }));
   assert.deepEqual([missing.rowCount, missing.getRow(4).getCell(1).value], [5, 'Puthur']);
 });
