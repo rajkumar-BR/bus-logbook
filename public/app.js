@@ -2567,6 +2567,7 @@ const rolePill = (role, label) => `<span class="pill ${ROLE_PILL[role] || 'warn'
 
 async function viewUsers() {
   const data = await api('/api/users');
+  const mail = isManager ? await api('/api/email-settings') : null; // the school's sender mailbox for reminder emails
   const label = Object.fromEntries(data.roles.map((r) => [r.role, r.label]));
   const pending = data.users.filter((u) => u.status === 'pending');
   const when = (iso) => (iso ? fullDate(String(iso).slice(0, 10)) : '—');
@@ -2599,6 +2600,7 @@ async function viewUsers() {
       <div class="tbl-wrap"><table><thead><tr><th>Name</th><th>Phone / email</th><th>Role</th><th>Bus</th><th>Status</th><th>Registered</th><th class="mgr-only">Actions</th></tr></thead>
       <tbody>${data.users.map(row).join('')}</tbody></table></div>
     </div>
+    ${mail ? emailPanel(mail) : ''}
     <div class="panel report-panel">
       <div class="panel-h"><h2>Access by role</h2><span class="hint">What each role can open and do</span></div>
       <div class="tbl-wrap"><table><thead><tr><th>Role</th><th>Pages</th><th>Can do</th><th>Can create an account</th></tr></thead>
@@ -2633,6 +2635,38 @@ async function viewUsers() {
   }));
   $$('[data-upass]').forEach((b) => b.addEventListener('click', () => askNewPassword(find(b.dataset.upass), act)));
   $$('[data-uedit]').forEach((b) => b.addEventListener('click', () => editUserDialog(find(b.dataset.uedit), data, act)));
+  if (mail) wireEmailPanel(mail);
+}
+
+// This school's reminder emails (insurance, road tax and permit running out): who they appear to come from and where replies go.
+function emailPanel(m) {
+  const state = m.configured ? `<span class="pill ok"><i></i>On</span> Sent as <b>${esc(m.school_name || 'your school')}</b> from ${esc(m.sender_address)}` : '<span class="pill crit"><i></i>Off</span> The server has no email service set up yet, so no reminders are sent';
+  return `<div class="panel report-panel" id="mail-panel">
+    <div class="panel-h"><h2>Reminder emails</h2><span class="hint">Management users who have an email address get a reminder 30 days and 7 days before, and on the day, insurance, road tax or a permit runs out</span></div>
+    <form id="mail-form" class="op-bar" style="flex-wrap:wrap;align-items:flex-end;gap:12px" novalidate>
+      <div class="field"><label for="mail-reply">Replies go to <span class="hint">(optional)</span></label><input id="mail-reply" type="email" maxlength="120" placeholder="office@yourschool.org" value="${esc(m.reply_to)}"></div>
+      <div><button class="btn" type="submit" id="mail-save">Save</button> <button class="btn ghost" type="button" id="mail-test" ${m.configured ? '' : 'disabled'}>Send a test email</button></div>
+    </form>
+    <p class="hint" style="padding:0 16px 14px">${state}.${m.updated_at ? ` Reply address last changed by ${esc(m.updated_by)}.` : ''}</p>
+  </div>`;
+}
+function wireEmailPanel() {
+  $('#mail-form').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    $('#mail-save').disabled = true;
+    try {
+      await putJSON('/api/email-settings', { reply_to: $('#mail-reply').value });
+      toast('Saved.');
+      router();
+    } catch (err) { toast(err.message); $('#mail-save').disabled = false; }
+  });
+  $('#mail-test').addEventListener('click', async (ev) => {
+    const to = prompt('Send a test email to which address?', '');
+    if (!to) return;
+    ev.target.disabled = true;
+    try { const r = await postJSON('/api/email-settings/test', { to }); toast(`Test email sent to ${r.sent_to}.`); } catch (err) { toast(err.message); }
+    ev.target.disabled = false;
+  });
 }
 
 function editUserDialog(u, data, act) {
