@@ -2661,7 +2661,7 @@ function wireEmailPanel() {
     } catch (err) { toast(err.message); $('#mail-save').disabled = false; }
   });
   $('#mail-test').addEventListener('click', async (ev) => {
-    const to = prompt('Send a test email to which address?', '');
+    const to = prompt('Send a test email to which address?', $('#mail-reply').value.trim());
     if (!to) return;
     ev.target.disabled = true;
     try { const r = await postJSON('/api/email-settings/test', { to }); toast(`Test email sent to ${r.sent_to}.`); } catch (err) { toast(err.message); }
