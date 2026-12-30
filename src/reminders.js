@@ -12,7 +12,7 @@
 // All emails leave from the app's one sender address, showing the school's name; replies go to the address the school chose.
 
 import { createService } from './service.js';
-import { createEmailSettings } from './email-settings.js';
+import { createEmailSettings, transportName } from './email-settings.js';
 import { REMINDER_DEFAULTS, reminderConfig } from './reminder-config.js';
 
 export const REMINDED = [['Insurance', 'Insurance'], ['Road tax', 'Road tax'], ['Permit', 'Permit']];
@@ -75,7 +75,7 @@ export async function runReminders({ storage, accounts, mailer = null, today = i
     if (!items.length || dryRun) { if (dryRun) entry.items = items; continue; }
     if (!to.length) { entry.note = 'no management user has an email address'; continue; }
     if (!mailer) { entry.note = 'the server has no email sender set up (SMTP_USER and SMTP_PASS)'; continue; }
-    const mail = emailFor(school.school_name || school.school_id, items);
+    const mail = emailFor(transportName(school.school_name) || school.school_id, items);
     const sender = createEmailSettings(own, { mailer });
     try { for (const address of to) await sender.send({ to: address, ...mail }); } catch (err) { entry.note = `the email could not be sent: ${String(err.message || err).slice(0, 200)}`; log(`Reminder email for ${school.school_id} failed: ${entry.note}`); continue; } // the other schools still go out; this one is tried again at the next check
     const stamp = new Date().toISOString().replace(/\.\d{3}Z$/, 'Z');

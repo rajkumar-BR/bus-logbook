@@ -48,14 +48,14 @@ test('each school has its own reply-to address and sends under its own name; onl
     await storage.forSchool('school-b').transact((tx) => tx.append('Schools', [{ school_name: 'School B', status: 'approved' }]));
     const a = mk('school-a');
     const b = mk('school-b');
-    assert.deepEqual(await a.get(), { reply_to: '', school_name: 'School A', sender_address: 'transportreminders@buslogbook.com', configured: true, updated_by: '', updated_at: '' });
+    assert.deepEqual(await a.get(), { reply_to: '', school_name: 'School A Transport', sender_address: 'transportreminders@buslogbook.com', configured: true, updated_by: '', updated_at: '' });
     await assert.rejects(() => a.save({ reply_to: 'nope' }), /valid email/);
     assert.equal((await a.save({ reply_to: ' Office@A.org ' })).reply_to, 'office@a.org');
     await a.save({ reply_to: 'front@a.org' }); // a second save changes the same row
     assert.equal((await storage.forSchool('school-a').live.find('Email settings')).length, 1);
     await a.send({ to: 'x@y.org', subject: 'S', text: 'T' });
     await b.send({ to: 'x@y.org', subject: 'S', text: 'T' });
-    assert.deepEqual(sent.map((m) => [m.fromName, m.replyTo]), [['School A', 'front@a.org'], ['School B', '']]);
+    assert.deepEqual(sent.map((m) => [m.fromName, m.replyTo]), [['School A Transport', 'front@a.org'], ['School B Transport', '']]);
     assert.deepEqual(await b.sendTest('me@y.org'), { sent_to: 'me@y.org', from: 'transportreminders@buslogbook.com' });
     await assert.rejects(() => b.sendTest('bad'), /address to send the test to/);
     const off = createEmailSettings(storage.forSchool('school-a'), { mailer: null });
@@ -117,4 +117,9 @@ test('the Gmail web API sender trades the refresh token for an access token once
   // Resend still wins when both are set, and nothing set means no mailer
   assert.equal(createMailer({ ...env, RESEND_API_KEY: 'k', MAIL_FROM: 'a@b.org' }).from, 'a@b.org');
   assert.equal(createMailer({ GMAIL_USER: 'a@gmail.com' }), null);
+});
+
+test('emails come from "<school> Transport", unless the name already says Transport', async () => {
+  const { transportName } = await import('../src/email-settings.js');
+  assert.deepEqual(['Little Flower School', 'Sun Transport Services', '  ', undefined].map(transportName), ['Little Flower School Transport', 'Sun Transport Services', '', '']);
 });

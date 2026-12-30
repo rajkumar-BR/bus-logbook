@@ -60,7 +60,7 @@ test('each reminder goes out once, to management users with an email, and a new 
     assert.equal(r.sent, 2);
     assert.equal(sent.length, 1);
     assert.equal(sent[0].to, 'boss@school.org');
-    assert.match(sent[0].subject, /Test School: 2 bus documents/);
+    assert.match(sent[0].subject, /Test School Transport: 2 bus documents/);
     assert.equal(sent[0].fromName, ''); // this test school has no name row; real ones send under the school's name
 
     await run('2026-12-14'); // the same day again: nothing new

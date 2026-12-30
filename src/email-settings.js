@@ -4,13 +4,15 @@
 import { UserError } from './ai.js';
 
 const TAB = 'Email settings';
+// the name the emails come from: "Little Flower School" sends as "Little Flower School Transport" (a name that already says Transport is kept)
+export const transportName = (name) => { const n = String(name || '').trim(); return !n || /transport/i.test(n) ? n : `${n} Transport`; };
 const AUTOMATED = 'This is an automated email from JourneyHub. Please do not reply to it.';
 const isEmail = (v) => /^[^@\s,;<>]+@[^@\s,;<>]+\.[^@\s,;<>]+$/.test(v);
 
 export function createEmailSettings(storage, { user = '', now = () => new Date(), mailer = null } = {}) {
   const live = storage.live;
   const row = async () => (await live.find(TAB))[0] || null;
-  const schoolName = async () => { const s = (await storage.read('Schools'))[0]; return s?.school_name || s?.short_name || ''; };
+  const schoolName = async () => { const s = (await storage.read('Schools'))[0]; return transportName(s?.school_name || s?.short_name || ''); };
 
   async function get() {
     const r = await row();
