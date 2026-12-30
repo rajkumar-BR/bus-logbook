@@ -1,0 +1,41 @@
+name: Renewal reminder emails
+
+# Calls the app once a day, which wakes the (free) Render server and sends the day's renewal reminders (insurance, road tax, permit).
+# Set once in GitHub > Settings > Secrets and variables > Actions:
+#   Variable APP_URL      the site, e.g. https://bus-logbook.onrender.com   (no slash at the end)
+#   Secret   REMINDER_KEY the same text as REMINDER_KEY in Render
+# Run it by hand any time from the Actions tab (Run workflow); tick "dry" to only list what would be sent.
+
+on:
+  schedule:
+    - cron: '30 2 * * *' # 02:30 UTC = 8:00 AM India time (GitHub can start a scheduled run a few minutes late)
+  workflow_dispatch:
+    inputs:
+      dry:
+        description: 'Only list what would be sent (nothing is emailed)'
+        type: boolean
+        default: false
+
+jobs:
+  remind:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Call the reminder check
+        env:
+          APP_URL: ${{ vars.APP_URL }}
+          REMINDER_KEY: ${{ secrets.REMINDER_KEY }}
+          DRY: ${{ inputs.dry }}
+        run: |
+          if [ -z "$APP_URL" ] || [ -z "$REMINDER_KEY" ]; then echo "Set the APP_URL variable and the REMINDER_KEY secret first."; exit 1; fi
+          url="$APP_URL/api/reminders/run"
+          if [ "$DRY" = "true" ]; then url="$url?dry=1"; fi
+          # the free Render server can take a minute to wake up: try up to 4 times
+          for i in 1 2 3 4; do
+            code=$(curl -sS -m 120 -o response.txt -w '%{http_code}' -X POST -H "Authorization: Bearer $REMINDER_KEY" "$url" || true)
+            echo "Attempt $i: HTTP $code"
+            cat response.txt 2>/dev/null; echo
+            if [ "$code" = "200" ]; then exit 0; fi
+            if [ "$code" = "401" ]; then echo "The key was refused: check REMINDER_KEY."; exit 1; fi
+            sleep 30
+          done
+          exit 1
