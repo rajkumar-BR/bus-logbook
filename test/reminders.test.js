@@ -25,6 +25,8 @@ test('only active buses and the three documents with a date are listed, soonest 
   assert.deepEqual(due.map((d) => [d.bus_no, d.doc_type, d.stage]), [['02', 'Insurance', 'late-0'], ['01', 'Permit', 'd0'], ['01', 'Insurance', 'd6']]); // no fitness certificate, no far-off tax
   const mail = emailFor('Little Flower School', due);
   assert.match(mail.subject, /3 bus documents to renew \(1 already expired\)/);
+  assert.match(mail.text, /automated email from JourneyHub\. Please do not reply/);
+  assert.match(mail.html, /automated email from JourneyHub/);
   assert.match(mail.text, /Bus 01 \(TN 01\): Permit expires on 14-12-2026 \(today\)/);
   assert.match(mail.html, /Expired 13 days ago/);
 });

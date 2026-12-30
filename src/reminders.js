@@ -43,13 +43,15 @@ export function dueDocuments(buses, today, cfg = REMINDER_DEFAULTS) {
   return out.sort((a, z) => a.days - z.days || a.bus_no.localeCompare(z.bus_no));
 }
 
+const AUTOMATED = 'This is an automated email from JourneyHub. Please do not reply to it.';
+
 export function emailFor(school, items) {
   const expired = items.filter((i) => i.days < 0).length;
   const subject = `${school}: ${items.length} bus document${items.length === 1 ? '' : 's'} to renew${expired ? ` (${expired} already expired)` : ''}`;
   const line = (i) => `${i.label}: ${i.doc_type} ${i.days < 0 ? 'expired' : 'expires'} on ${nice(i.valid_until)} (${when(i.days)})`;
-  const text = `${school}: these bus documents need renewing.\n\n${items.map((i) => `- ${line(i)}`).join('\n')}\n\nWhen the renewal is done, add the new valid-until date on the bus page (Insurance / tax) and the reminders stop.`;
+  const text = `${school}: these bus documents need renewing.\n\n${items.map((i) => `- ${line(i)}`).join('\n')}\n\nWhen the renewal is done, add the new valid-until date on the bus page (Insurance / tax) and the reminders stop.\n\n${AUTOMATED}`;
   const esc = (v) => String(v).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
-  const html = `<p>${esc(school)}: these bus documents need renewing.</p><table cellpadding="6" style="border-collapse:collapse"><tr style="text-align:left"><th>Bus</th><th>Document</th><th>Valid until</th><th></th></tr>${items.map((i) => `<tr><td>${esc(i.label)}</td><td>${esc(i.doc_type)}</td><td>${esc(nice(i.valid_until))}</td><td style="color:${i.days < 0 ? '#B42318' : i.days <= 7 ? '#9A5B00' : 'inherit'};font-weight:600">${i.days < 0 ? 'Expired ' : ''}${esc(when(i.days))}</td></tr>`).join('')}</table><p>When the renewal is done, add the new valid-until date on the bus page (Insurance / tax) and the reminders stop.</p>`;
+  const html = `<p>${esc(school)}: these bus documents need renewing.</p><table cellpadding="6" style="border-collapse:collapse"><tr style="text-align:left"><th>Bus</th><th>Document</th><th>Valid until</th><th></th></tr>${items.map((i) => `<tr><td>${esc(i.label)}</td><td>${esc(i.doc_type)}</td><td>${esc(nice(i.valid_until))}</td><td style="color:${i.days < 0 ? '#B42318' : i.days <= 7 ? '#9A5B00' : 'inherit'};font-weight:600">${i.days < 0 ? 'Expired ' : ''}${esc(when(i.days))}</td></tr>`).join('')}</table><p>When the renewal is done, add the new valid-until date on the bus page (Insurance / tax) and the reminders stop.</p><p style="color:#667;font-size:12px">${AUTOMATED}</p>`;
   return { subject, text, html };
 }
 
