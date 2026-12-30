@@ -39,7 +39,7 @@ export function createEmailSettings(storage, { user = '', now = () => new Date()
     const address = String(to || '').trim();
     if (!isEmail(address)) throw new UserError('Enter the address to send the test to.');
     try {
-      await send({ to: address, subject: 'Test email from JourneyHub', text: `This is a test. Renewal reminders for insurance, road tax and permit will arrive like this.\n\n${AUTOMATED}`, html: `<p>This is a test. Renewal reminders for insurance, road tax and permit will arrive like this.</p><p style="color:#667;font-size:12px">${AUTOMATED}</p>` });
+      await send({ to: address, subject: 'Test email from JourneyHub', text: `This is a test. Renewal reminders for the fitness certificate (FC), pollution certificate (PUC), insurance, road tax and permit will arrive like this.\n\n${AUTOMATED}`, html: `<p>This is a test. Renewal reminders for the fitness certificate (FC), pollution certificate (PUC), insurance, road tax and permit will arrive like this.</p><p style="color:#667;font-size:12px">${AUTOMATED}</p>` });
     } catch (err) {
       if (err.status) throw err;
       throw new UserError(`The email could not be sent: ${String(err.message || err).slice(0, 200)}`, 502);

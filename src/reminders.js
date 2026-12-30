@@ -1,4 +1,4 @@
-// Reminder emails for bus documents that are about to run out: insurance, road tax and permit.
+// Reminder emails for bus documents that are about to run out: fitness certificate (FC), pollution certificate (PUC), insurance, road tax and permit.
 //
 // Each document gets a reminder at these stages, and each stage is sent once (it is written to 'Reminders sent'):
 //   'first'  once, within the first reminder days (30 by default) of the valid-until date
@@ -15,8 +15,8 @@ import { createService } from './service.js';
 import { createEmailSettings, transportName } from './email-settings.js';
 import { REMINDER_DEFAULTS, reminderConfig } from './reminder-config.js';
 
-export const REMINDED = [['Insurance', 'Insurance'], ['Road tax', 'Road tax'], ['Permit', 'Permit']];
-const FIELD = { Insurance: 'insurance_until', 'Road tax': 'tax_until', Permit: 'permit_until' };
+export const REMINDED = [['Fitness certificate', 'FC'], ['Pollution (PUC)', 'PUC'], ['Insurance', 'Insurance'], ['Road tax', 'Road tax'], ['Permit', 'Permit']];
+const FIELD = { 'Fitness certificate': 'fc_until', 'Pollution (PUC)': 'puc_until', Insurance: 'insurance_until', 'Road tax': 'tax_until', Permit: 'permit_until' };
 const DAY = 86400000;
 
 export const daysBetween = (from, to) => Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / DAY);

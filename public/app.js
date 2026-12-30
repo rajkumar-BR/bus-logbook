@@ -2638,7 +2638,7 @@ async function viewUsers() {
   if (mail) wireEmailPanel(mail);
 }
 
-// This school's reminder emails (insurance, road tax and permit running out): who they appear to come from and where replies go.
+// This school's reminder emails (fitness certificate, pollution certificate, insurance, road tax and permit running out): who they appear to come from and where replies go.
 function emailPanel(m) {
   const state = m.configured ? `<span class="pill ok"><i></i>On</span> Sent as <b>${esc(m.school_name || 'your school')}</b> from ${esc(m.sender_address)}` : '<span class="pill crit"><i></i>Off</span> The server has no email service set up yet, so no reminders are sent';
   return `<div class="panel report-panel" id="mail-panel">
@@ -3234,7 +3234,7 @@ async function viewSettings() {
       <h2>Repair checks</h2>
       <div class="field"><label for="set-repeat">Repeat repair window (days)</label><input id="set-repeat" type="number" min="7" max="1000" step="1" value="${esc(s.repeat_window_days)}"><span class="hint">A repair is a repeat when the same system on the same bus was already repaired twice or more in this many days before it.</span></div>
       <h2>Renewal reminder emails</h2>
-      <p class="hint">Insurance, road tax and permit: management users with an email address are reminded as each document runs out. Each reminder is sent once.</p>
+      <p class="hint">Fitness certificate (FC), pollution certificate (PUC), insurance, road tax and permit: management users with an email address are reminded as each document runs out. Each reminder is sent once.</p>
       <div class="field fu-check"><label for="set-rm-on"><input id="set-rm-on" type="checkbox" ${s.reminders.on ? 'checked' : ''}><span>Send reminder emails</span></label></div>
       <div class="field"><label for="set-rm-first">First reminder (days before the valid-until date)</label><input id="set-rm-first" type="number" min="1" max="365" step="1" value="${esc(s.reminders.first_days)}"></div>
       <div class="field"><label for="set-rm-before">Then a reminder every day from (days before)</label><input id="set-rm-before" type="number" min="0" max="90" step="1" value="${esc(s.reminders.daily_before)}"></div>

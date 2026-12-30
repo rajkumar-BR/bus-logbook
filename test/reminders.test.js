@@ -16,15 +16,15 @@ test('reminder stages: once at 30 days, daily from 7 days before to 10 days afte
 
 test('only active buses and the three documents with a date are listed, soonest first', () => {
   const buses = [
-    { bus_no: '01', reg_no: 'TN 01', insurance_until: '2026-12-20', tax_until: '2027-06-01', permit_until: '2026-12-14', fc_until: '2026-12-15' },
+    { bus_no: '01', reg_no: 'TN 01', insurance_until: '2026-12-20', tax_until: '2027-06-01', permit_until: '2026-12-14', fc_until: '2026-12-15', puc_until: '2026-12-16' },
     { bus_no: '02', insurance_until: '2026-12-01' },
     { bus_no: '03', active: false, insurance_until: '2026-12-01' },
     { bus_no: '11', school_trips: false, make_model: 'Omni', permit_until: '' },
   ];
   const due = dueDocuments(buses, '2026-12-14');
-  assert.deepEqual(due.map((d) => [d.bus_no, d.doc_type, d.stage]), [['02', 'Insurance', 'late-0'], ['01', 'Permit', 'd0'], ['01', 'Insurance', 'd6']]); // no fitness certificate, no far-off tax
+  assert.deepEqual(due.map((d) => [d.bus_no, d.doc_type, d.stage]), [['02', 'Insurance', 'late-0'], ['01', 'Permit', 'd0'], ['01', 'Fitness certificate', 'd1'], ['01', 'Pollution (PUC)', 'd2'], ['01', 'Insurance', 'd6']]); // no far-off tax, no blank dates
   const mail = emailFor('Little Flower School', due);
-  assert.match(mail.subject, /3 bus documents to renew \(1 already expired\)/);
+  assert.match(mail.subject, /5 bus documents to renew \(1 already expired\)/);
   assert.match(mail.text, /automated email from JourneyHub\. Please do not reply/);
   assert.match(mail.html, /automated email from JourneyHub/);
   assert.match(mail.text, /Bus 01 \(TN 01\): Permit expires on 14-12-2026 \(today\)/);
