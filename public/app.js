@@ -240,7 +240,7 @@ async function viewFleet() {
         <tbody>${d.buses.map((b) => `
           <tr data-go="#bus/${encodeURIComponent(b.bus_no)}" tabindex="0">
             <td><span class="busno">${esc(busShort(b.bus_no))}</span></td>
-            <td>${esc(b.route || '—')}<div class="route">${esc([b.make_model, b.year].filter(Boolean).join(' · '))}</div><div class="route-status">${pill(b.status)}</div></td>
+            <td>${esc(b.route || '—')}<div class="route">${esc([b.make_model, b.year, b.seats ? `${b.seats} seater` : ''].filter(Boolean).join(' · '))}</div><div class="route-status">${pill(b.status)}</div></td>
             <td class="mono">${b.tyre_changes}</td>
             <td class="mono">${inr(b.fuel_expense)}</td>
             <td>${mileagePill(b)}</td>
@@ -3560,8 +3560,8 @@ function busChangeDialog(c, data, again) {
     <div class="error" id="bc-error" hidden></div>
     <div class="dlg-grid">
       <div class="field full"><label for="bc-student">Student</label>${c ? `<b>${esc(c.name)}</b> <span class="hint">${esc(c.admission_no)} · ${esc(c.class_sec || '')} · usual bus ${esc(c.usual_bus_no)}</span>` : `<input id="bc-student" list="bc-students" autocomplete="off" placeholder="Type a name or admission number"><datalist id="bc-students">${onBus.map((s) => `<option value="${esc(`${s.name} · ${s.admission_no} · ${s.class_sec || ''} · Bus ${s.bus_no}`)}"></option>`).join('')}</datalist>`}</div>
-      <div class="field"><label for="bc-bus">Comes by bus</label><select id="bc-bus"><option value="">Choose a bus</option>${data.buses.map((b) => `<option value="${esc(b.bus_no)}" ${c && b.bus_no === c.to_bus_no ? 'selected' : ''}>${esc(busName(b.bus_no))}</option>`).join('')}</select></div>
-      <div class="field"><label for="bc-stop">Stop</label><select id="bc-stop"></select></div>
+      <div class="field"><label for="bc-bus">Bus to be changed to</label><select id="bc-bus"><option value="">Choose a bus</option>${data.buses.map((b) => `<option value="${esc(b.bus_no)}" ${c && b.bus_no === c.to_bus_no ? 'selected' : ''}>${esc(busName(b.bus_no))}</option>`).join('')}</select></div>
+      <div class="field"><label for="bc-stop">Stop on that bus</label><select id="bc-stop"></select></div>
       <div class="field"><label for="bc-from">First day</label><input id="bc-from" type="date" value="${esc(c ? c.from_date : today)}"></div>
       <div class="field"><label for="bc-to">Last day <span class="hint">(blank if not known yet)</span></label><input id="bc-to" type="date" value="${esc(c ? c.to_date : '')}"></div>
       <div class="field full"><label for="bc-reason">Reason</label><input id="bc-reason" maxlength="200" value="${esc(c ? c.reason : '')}"></div>
