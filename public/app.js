@@ -3234,12 +3234,16 @@ async function viewSettings() {
       <h2>Repair checks</h2>
       <div class="field"><label for="set-repeat">Repeat repair window (days)</label><input id="set-repeat" type="number" min="7" max="1000" step="1" value="${esc(s.repeat_window_days)}"><span class="hint">A repair is a repeat when the same system on the same bus was already repaired twice or more in this many days before it.</span></div>
       <h2>Renewal reminder emails</h2>
-      <p class="hint">Fitness certificate (FC), pollution certificate (PUC), insurance, road tax and permit: management users with an email address are reminded as each document runs out. Each reminder is sent once.</p>
+      <p class="hint">Fitness certificate (FC), pollution certificate (PUC), insurance, road tax and permit: management users with an email address are reminded as each document runs out. Each reminder is sent once. The same email also lists buses whose service is due soon (a month and 2 weeks before, then daily in the last week) or overdue (daily until the service is recorded); set the days below.</p>
       <div class="field fu-check"><label for="set-rm-on"><input id="set-rm-on" type="checkbox" ${s.reminders.on ? 'checked' : ''}><span>Send reminder emails</span></label></div>
       <div class="field"><label for="set-rm-first">First reminder (days before the valid-until date)</label><input id="set-rm-first" type="number" min="1" max="365" step="1" value="${esc(s.reminders.first_days)}"></div>
       <div class="field"><label for="set-rm-before">Then a reminder every day from (days before)</label><input id="set-rm-before" type="number" min="0" max="90" step="1" value="${esc(s.reminders.daily_before)}"></div>
       <div class="field"><label for="set-rm-after">... until (days after the valid-until date)</label><input id="set-rm-after" type="number" min="0" max="90" step="1" value="${esc(s.reminders.daily_after)}"></div>
       <div class="field fu-check"><label for="set-rm-weekly"><input id="set-rm-weekly" type="checkbox" ${s.reminders.weekly ? 'checked' : ''}><span>After that, one reminder a week until the new date is added</span></label></div>
+      <p class="hint">The same email also lists buses whose service is due soon or overdue. An overdue service is reminded every day until it is recorded.</p>
+      <div class="field"><label for="set-sv-first">First service reminder (days before it is due)</label><input id="set-sv-first" type="number" min="1" max="365" step="1" value="${esc(s.reminders.service_first_days)}"></div>
+      <div class="field"><label for="set-sv-second">Second service reminder (days before)</label><input id="set-sv-second" type="number" min="0" max="365" step="1" value="${esc(s.reminders.service_second_days)}"></div>
+      <div class="field"><label for="set-sv-daily">Then a service reminder every day from (days before)</label><input id="set-sv-daily" type="number" min="0" max="90" step="1" value="${esc(s.reminders.service_daily_before)}"></div>
       <h2>Bills</h2>
       <div class="field fu-check"><label for="set-ai"><input id="set-ai" type="checkbox" ${s.ai_enabled ? 'checked' : ''}><span>Read bills with AI when a photo is added</span></label></div>
       <div class="btns"><button class="btn" type="submit">Save settings</button></div>
@@ -3297,7 +3301,7 @@ async function viewSettings() {
   $('#settings-form').addEventListener('submit', async (ev) => {
     ev.preventDefault();
     try {
-      await putJSON('/api/settings', { late_evening_classes: $$('input[name="late"]').filter((b) => b.checked).map((b) => b.value), bus_change_days: $('#set-days').value, fee_terms_due: $('#set-terms').value, kg_fee_percent: Object.fromEntries($$('.set-kg').map((i) => [i.dataset.year, i.value])), repeat_window_days: $('#set-repeat').value, reminders: { on: $('#set-rm-on').checked, first_days: $('#set-rm-first').value, daily_before: $('#set-rm-before').value, daily_after: $('#set-rm-after').value, weekly: $('#set-rm-weekly').checked }, ai_enabled: $('#set-ai').checked });
+      await putJSON('/api/settings', { late_evening_classes: $$('input[name="late"]').filter((b) => b.checked).map((b) => b.value), bus_change_days: $('#set-days').value, fee_terms_due: $('#set-terms').value, kg_fee_percent: Object.fromEntries($$('.set-kg').map((i) => [i.dataset.year, i.value])), repeat_window_days: $('#set-repeat').value, reminders: { on: $('#set-rm-on').checked, first_days: $('#set-rm-first').value, daily_before: $('#set-rm-before').value, daily_after: $('#set-rm-after').value, weekly: $('#set-rm-weekly').checked, service_first_days: $('#set-sv-first').value, service_second_days: $('#set-sv-second').value, service_daily_before: $('#set-sv-daily').value }, ai_enabled: $('#set-ai').checked });
       listsCache = null; listsAge = 0;
       toast('Settings saved.');
       await viewSettings();

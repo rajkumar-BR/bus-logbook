@@ -8,6 +8,9 @@
 // A stage that was missed (the server was asleep) is still sent the next time the check runs. The newest stage reached is the one sent.
 // A reminder stops by itself when the new valid-until date is added: the old date no longer counts as the latest one.
 //
+// Service (maintenance) reminders come in the same email, from the service status of each bus (the last service and the km and days since it):
+//   once about a month before it is due, once 2 weeks before, every day in the last week, and every day once it is overdue, until the service is recorded (the 30, 14 and 7 days are each school's choice in Settings).
+//   The time left is whichever comes first: the days left, or the km left worked out in days at the bus's own km a day since its last service.
 // The check goes to every approved organisation and emails each of its management users who has an email address (one email each).
 // All emails leave from the app's one sender address, showing the school's name; replies go to the address the school chose.
 
@@ -43,15 +46,54 @@ export function dueDocuments(buses, today, cfg = REMINDER_DEFAULTS) {
   return out.sort((a, z) => a.days - z.days || a.bus_no.localeCompare(z.bus_no));
 }
 
+// The days until a bus's service is due (negative when it is overdue): the days left, or the km left at the bus's own daily km, whichever is sooner
+export function daysToService(svc) {
+  if (!svc) return null;
+  const byKm = svc.kmLeft != null && svc.kmSince > 0 && svc.daysSince > 0 ? svc.kmLeft / (svc.kmSince / svc.daysSince) : null;
+  const days = svc.daysLeft != null ? svc.daysLeft : null;
+  if (svc.state === 'overdue' || (svc.kmLeft != null && svc.kmLeft <= 0)) return Math.min(0, days ?? 0, byKm ?? 0);
+  const all = [days, byKm].filter((x) => x != null);
+  return all.length ? Math.floor(Math.min(...all)) : null;
+}
+
+// The services whose reminder is due today: [{ kind: 'service', bus_no, label, doc_type: 'Service', valid_until: the last service date (the cycle), days, stage, kmLeft, detail }]
+export function dueServices(buses, today, cfg = REMINDER_DEFAULTS) {
+  const out = [];
+  for (const b of buses) {
+    if (!b.bus_no || b.active === false || !b.service || b.service.state === 'unknown' || !b.last_service) continue;
+    const days = daysToService(b.service);
+    if (days == null || days > cfg.service_first_days) continue;
+    const overdue = days <= 0 && (b.service.state === 'overdue' || (b.service.kmLeft != null && b.service.kmLeft <= 0));
+    const stage = overdue ? `svc-over-${today}` : days <= cfg.service_daily_before ? `svc-day-${today}` : days <= cfg.service_second_days ? 'svc-second' : 'svc-first';
+    const bits = [b.service.kmLeft != null ? (b.service.kmLeft >= 0 ? `${Math.round(b.service.kmLeft).toLocaleString('en-IN')} km left` : `${Math.round(-b.service.kmLeft).toLocaleString('en-IN')} km over`) : '', b.service.daysLeft != null ? (b.service.daysLeft >= 0 ? `${b.service.daysLeft} days left` : `${-b.service.daysLeft} days over`) : ''].filter(Boolean);
+    out.push({ kind: 'service', bus_no: b.bus_no, label: busLabel(b), doc_type: 'Service', valid_until: b.last_service, days: overdue ? Math.min(days, -1) : Math.max(days, 0), overdue, stage, detail: bits.join(', ') });
+  }
+  return out.sort((a, z) => Number(z.overdue) - Number(a.overdue) || a.days - z.days || a.bus_no.localeCompare(z.bus_no));
+}
+
 const AUTOMATED = 'This is an automated email from JourneyHub. Please do not reply to it.';
 
-export function emailFor(school, items) {
-  const expired = items.filter((i) => i.days < 0).length;
-  const subject = `${school}: ${items.length} bus document${items.length === 1 ? '' : 's'} to renew${expired ? ` (${expired} already expired)` : ''}`;
-  const line = (i) => `${i.label}: ${i.doc_type} ${i.days < 0 ? 'expired' : 'expires'} on ${nice(i.valid_until)} (${when(i.days)})`;
-  const text = `${school}: these bus documents need renewing.\n\n${items.map((i) => `- ${line(i)}`).join('\n')}\n\nWhen the renewal is done, add the new valid-until date on the bus page (Insurance / tax) and the reminders stop.\n\n${AUTOMATED}`;
+export function emailFor(school, all) {
+  const docs = all.filter((i) => i.kind !== 'service');
+  const svcs = all.filter((i) => i.kind === 'service');
+  const expired = docs.filter((i) => i.days < 0).length;
+  const overdue = svcs.filter((i) => i.overdue).length;
+  const part = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+  const subject = `${school}: ${[docs.length ? `${part(docs.length, 'bus document')} to renew${expired ? ` (${expired} already expired)` : ''}` : '', svcs.length ? `${part(svcs.length, 'service')} due${overdue ? ` (${overdue} overdue)` : ''}` : ''].filter(Boolean).join(' and ')}`;
+  const docLine = (i) => `${i.label}: ${i.doc_type} ${i.days < 0 ? 'expired' : 'expires'} on ${nice(i.valid_until)} (${when(i.days)})`;
+  const svcLine = (i) => `${i.label}: service ${i.overdue ? 'overdue' : i.days <= 0 ? 'due now' : `due in about ${i.days} day${i.days === 1 ? '' : 's'}`} (last service ${nice(i.valid_until)}${i.detail ? `; ${i.detail}` : ''})`;
+  const docNote = 'When the renewal is done, add the new valid-until date on the bus page (Insurance / tax) and the reminders stop.';
+  const svcNote = 'When the service is done, record it on the bus page and the reminders stop.';
+  const text = [
+    docs.length ? `${school}: these bus documents need renewing.\n\n${docs.map((i) => `- ${docLine(i)}`).join('\n')}\n\n${docNote}` : '',
+    svcs.length ? `${school}: these buses need a service.\n\n${svcs.map((i) => `- ${svcLine(i)}`).join('\n')}\n\n${svcNote}` : '',
+    AUTOMATED,
+  ].filter(Boolean).join('\n\n');
   const esc = (v) => String(v).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
-  const html = `<p>${esc(school)}: these bus documents need renewing.</p><table cellpadding="6" style="border-collapse:collapse"><tr style="text-align:left"><th>Bus</th><th>Document</th><th>Valid until</th><th></th></tr>${items.map((i) => `<tr><td>${esc(i.label)}</td><td>${esc(i.doc_type)}</td><td>${esc(nice(i.valid_until))}</td><td style="color:${i.days < 0 ? '#B42318' : i.days <= 7 ? '#9A5B00' : 'inherit'};font-weight:600">${i.days < 0 ? 'Expired ' : ''}${esc(when(i.days))}</td></tr>`).join('')}</table><p>When the renewal is done, add the new valid-until date on the bus page (Insurance / tax) and the reminders stop.</p><p style="color:#667;font-size:12px">${AUTOMATED}</p>`;
+  const tone = (late, soon) => `color:${late ? '#B42318' : soon ? '#9A5B00' : 'inherit'};font-weight:600`;
+  const docHtml = docs.length ? `<p>${esc(school)}: these bus documents need renewing.</p><table cellpadding="6" style="border-collapse:collapse"><tr style="text-align:left"><th>Bus</th><th>Document</th><th>Valid until</th><th></th></tr>${docs.map((i) => `<tr><td>${esc(i.label)}</td><td>${esc(i.doc_type)}</td><td>${esc(nice(i.valid_until))}</td><td style="${tone(i.days < 0, i.days <= 7)}">${i.days < 0 ? 'Expired ' : ''}${esc(when(i.days))}</td></tr>`).join('')}</table><p>${docNote}</p>` : '';
+  const svcHtml = svcs.length ? `<p>${esc(school)}: these buses need a service.</p><table cellpadding="6" style="border-collapse:collapse"><tr style="text-align:left"><th>Bus</th><th>Last service</th><th>Left</th><th></th></tr>${svcs.map((i) => `<tr><td>${esc(i.label)}</td><td>${esc(nice(i.valid_until))}</td><td>${esc(i.detail)}</td><td style="${tone(i.overdue, i.days <= 7)}">${i.overdue ? 'Overdue' : i.days <= 0 ? 'Due now' : `Due in about ${i.days} day${i.days === 1 ? '' : 's'}`}</td></tr>`).join('')}</table><p>${svcNote}</p>` : '';
+  const html = `${docHtml}${svcHtml}<p style="color:#667;font-size:12px">${AUTOMATED}</p>`;
   return { subject, text, html };
 }
 
@@ -68,7 +110,7 @@ export async function runReminders({ storage, accounts, mailer = null, today = i
     const sentRows = await own.live.find('Reminders sent');
     const key = (r) => `${r.bus_no}|${r.doc_type}|${r.valid_until}|${r.stage}`;
     const done = new Set(sentRows.map(key));
-    const items = dueDocuments(buses, today, cfg).filter((i) => !done.has(key(i)));
+    const items = [...dueDocuments(buses, today, cfg), ...dueServices(buses, today, cfg)].filter((i) => !done.has(key(i)));
     const to = (await accounts.listSchoolUsers(school.school_id)).filter((u) => u.role === 'management' && u.active && u.approved && u.email).map((u) => u.email);
     const entry = { school_id: school.school_id, due: items.length, to, sent: false };
     result.schools.push(entry);

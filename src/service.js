@@ -2051,6 +2051,13 @@ export function createService(storage, { readBill = null, today = localToday, us
       if ('first_days' in r) { next.reminder_first_days = whole(r.first_days, 'The first reminder (days before)', 1, 365); if (Number(next.reminder_first_days) < Number(before)) throw new UserError('The first reminder must come at least as many days before as the daily reminders start.'); }
       if ('daily_before' in r) next.reminder_daily_before = before;
       if ('daily_after' in r) next.reminder_daily_after = whole(r.daily_after, 'Daily reminders until (days after)', 0, 90);
+      if ('service_first_days' in r || 'service_second_days' in r || 'service_daily_before' in r) {
+        const first = whole(r.service_first_days ?? now0.service_first_days, 'The first service reminder (days before)', 1, 365);
+        const second = whole(r.service_second_days ?? now0.service_second_days, 'The second service reminder (days before)', 0, 365);
+        const daily = whole(r.service_daily_before ?? now0.service_daily_before, 'Daily service reminders from (days before)', 0, 90);
+        if (!(Number(first) >= Number(second) && Number(second) >= Number(daily))) throw new UserError('For the service reminders: the first must come earliest, then the second, then the daily ones.');
+        next.service_first_days = first; next.service_second_days = second; next.service_daily_before = daily;
+      }
       if ('weekly' in r) next.reminder_weekly = r.weekly === false || String(r.weekly).toUpperCase() === 'FALSE' ? 'FALSE' : 'TRUE';
     }
     if ('ai_enabled' in input) next.ai_enabled = input.ai_enabled === false || String(input.ai_enabled).toUpperCase() === 'FALSE' ? 'FALSE' : 'TRUE';
@@ -3003,7 +3010,7 @@ export function createService(storage, { readBill = null, today = localToday, us
       // the latest valid-until date of each document the office watches
       const until = (type) => d.docs.filter((x) => x.bus_no === b.bus_no && x.doc_type === type && x.valid_until).map((x) => x.valid_until).sort().pop() || '';
       const m = mileageOf(b.bus_no, lowestMileage(b));
-      return { ...b, mileage: m.mileage, mileage_estimated: m.estimated, mileage_band: m.band, mileage_date: m.date, min_mileage: lowestMileage(b) || '', route: currentRoute(d, b.bus_no), fc_until: until('Fitness certificate'), puc_until: until('Pollution (PUC)'), insurance_until: until('Insurance'), tax_until: until('Road tax'), permit_until: until('Permit'), last_service: svc.last ? svc.last.date_in : '', service: { state: svc.state, progress: svc.progress, kmLeft: svc.kmLeft ?? null, daysLeft: svc.daysLeft ?? null } };
+      return { ...b, mileage: m.mileage, mileage_estimated: m.estimated, mileage_band: m.band, mileage_date: m.date, min_mileage: lowestMileage(b) || '', route: currentRoute(d, b.bus_no), fc_until: until('Fitness certificate'), puc_until: until('Pollution (PUC)'), insurance_until: until('Insurance'), tax_until: until('Road tax'), permit_until: until('Permit'), last_service: svc.last ? svc.last.date_in : '', service: { state: svc.state, progress: svc.progress, kmLeft: svc.kmLeft ?? null, daysLeft: svc.daysLeft ?? null, kmSince: svc.kmSince ?? null, daysSince: svc.daysSince ?? null } };
     });
   }
 

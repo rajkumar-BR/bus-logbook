@@ -1746,9 +1746,12 @@ test('village fees: the special fee of X and XII has its own amount for each ter
 
 test('settings: the renewal reminder days are saved for the school and checked', async () => {
   const service = createService(memoryStorage({}), { today: () => '2026-12-01', user: 'office' });
-  assert.deepEqual((await service.getSettings()).reminders, { on: true, first_days: 30, daily_before: 7, daily_after: 10, weekly: true });
+  assert.deepEqual((await service.getSettings()).reminders, { on: true, first_days: 30, daily_before: 7, daily_after: 10, weekly: true, service_first_days: 30, service_second_days: 14, service_daily_before: 7 });
   const r = (await service.saveSettings({ reminders: { on: true, first_days: 20, daily_before: 5, daily_after: 3, weekly: false } })).reminders;
-  assert.deepEqual(r, { on: true, first_days: 20, daily_before: 5, daily_after: 3, weekly: false });
+  assert.deepEqual(r, { on: true, first_days: 20, daily_before: 5, daily_after: 3, weekly: false, service_first_days: 30, service_second_days: 14, service_daily_before: 7 });
+  const sv = (await service.saveSettings({ reminders: { service_first_days: 45, service_second_days: 21, service_daily_before: 10 } })).reminders;
+  assert.deepEqual([sv.service_first_days, sv.service_second_days, sv.service_daily_before], [45, 21, 10]);
+  await assert.rejects(service.saveSettings({ reminders: { service_first_days: 10, service_second_days: 21 } }), /first must come earliest/);
   await assert.rejects(service.saveSettings({ reminders: { first_days: 4, daily_before: 5 } }), /at least as many days/);
   await assert.rejects(service.saveSettings({ reminders: { daily_after: 500 } }), /whole number from 0 to 90/);
   assert.equal((await service.saveSettings({ reminders: { on: false } })).reminders.on, false);
