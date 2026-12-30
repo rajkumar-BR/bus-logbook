@@ -65,7 +65,7 @@ Organisations you create this way are approved straight away. Ones that sign up 
 
 ## Renewal reminder emails
 
-The app emails each management user who has an email address (Users page) when a bus's insurance, road tax or permit is about to run out: once within 30 days, once within 7 days, on the day, and then weekly until the new valid-until date is added. Each reminder is sent once.
+The app emails each management user who has an email address (Users page) when a bus's insurance, road tax or permit is about to run out: once 30 days before, then every day from 7 days before to 10 days after the valid-until date, and then weekly until the new valid-until date is added. Each reminder is sent once.
 
 All schools send from one sender address of the app, for example `transportreminders@yourdomain.com`. The email shows the school's name as the sender, and a reply goes to the address the school sets under **Reminder emails** on its Users page (optional). No mailbox or password is needed for any school.
 

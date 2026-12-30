@@ -1744,6 +1744,16 @@ test('village fees: the special fee of X and XII has its own amount for each ter
   assert.deepEqual([w.special1_fee, w.special2_fee, w.special3_fee], [4800, 4800, 4800]);
 });
 
+test('settings: the renewal reminder days are saved for the school and checked', async () => {
+  const service = createService(memoryStorage({}), { today: () => '2026-12-01', user: 'office' });
+  assert.deepEqual((await service.getSettings()).reminders, { on: true, first_days: 30, daily_before: 7, daily_after: 10, weekly: true });
+  const r = (await service.saveSettings({ reminders: { on: true, first_days: 20, daily_before: 5, daily_after: 3, weekly: false } })).reminders;
+  assert.deepEqual(r, { on: true, first_days: 20, daily_before: 5, daily_after: 3, weekly: false });
+  await assert.rejects(service.saveSettings({ reminders: { first_days: 4, daily_before: 5 } }), /at least as many days/);
+  await assert.rejects(service.saveSettings({ reminders: { daily_after: 500 } }), /whole number from 0 to 90/);
+  assert.equal((await service.saveSettings({ reminders: { on: false } })).reminders.on, false);
+});
+
 test('KG bus fee: no fee by default; a share set in Settings for the year makes KG students pay that part of the village fee', async () => {
   const storage = memoryStorage({ Buses: [{ bus_no: '01', active: true, status: 'On route' }] });
   const service = createService(storage, { today: () => '2026-12-01', user: 'office' });

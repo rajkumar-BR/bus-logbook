@@ -10,6 +10,7 @@ const canon = (s) => SYSTEM_ALIASES[s] || s;
 import * as L from './logic.js';
 import { planPromotion, rungOf, LADDER } from './promotion.js';
 import { computeMovement } from './movement.js';
+import { reminderConfig } from './reminder-config.js';
 import { LATE, classOf, parseClasses, lateClassesOf, hasLateEvening, changeDays, feeDue, tripRoster, isKg } from './placement.js';
 import * as I from './importer.js';
 import { UserError } from './ai.js';
@@ -2017,6 +2018,7 @@ export function createService(storage, { readBill = null, today = localToday, us
       academic_year: String(set.academic_year || ''),
       current_academic_year: academicYearOf(today()),
       fee_terms_due: Math.min(3, Math.max(1, Number(set.fee_terms_due) || 1)),
+      reminders: reminderConfig(settingRows),
       kg_fee_years: [academicYearOf(today()), nextYearOf(academicYearOf(today()))].map((y) => ({ year: y, percent: kgPercentOf(set, y) })),
       all_classes: CLASS_ORDER.map((c) => ({ class: c, students: students.filter((x) => classOf(x.class_sec) === c).length, with_evening_bus: students.filter((x) => classOf(x.class_sec) === c && x.evening_bus_no).length })),
     };
@@ -2040,6 +2042,16 @@ export function createService(storage, { readBill = null, today = localToday, us
         if (y !== cur && y !== nextYearOf(cur)) throw new UserError('The KG fee can be set for this academic year and the next one.');
         next[`kg_fee_percent_${y}`] = whole(v === '' ? 0 : v, 'The KG share of the bus fee', 0, 100);
       }
+    }
+    if (input.reminders && typeof input.reminders === 'object') {
+      const r = input.reminders;
+      const now0 = reminderConfig(await storage.read('Settings'));
+      const before = whole(r.daily_before ?? now0.daily_before, 'Daily reminders from (days before)', 0, 90);
+      if ('on' in r) next.reminders_on = r.on === false || String(r.on).toUpperCase() === 'FALSE' ? 'FALSE' : 'TRUE';
+      if ('first_days' in r) { next.reminder_first_days = whole(r.first_days, 'The first reminder (days before)', 1, 365); if (Number(next.reminder_first_days) < Number(before)) throw new UserError('The first reminder must come at least as many days before as the daily reminders start.'); }
+      if ('daily_before' in r) next.reminder_daily_before = before;
+      if ('daily_after' in r) next.reminder_daily_after = whole(r.daily_after, 'Daily reminders until (days after)', 0, 90);
+      if ('weekly' in r) next.reminder_weekly = r.weekly === false || String(r.weekly).toUpperCase() === 'FALSE' ? 'FALSE' : 'TRUE';
     }
     if ('ai_enabled' in input) next.ai_enabled = input.ai_enabled === false || String(input.ai_enabled).toUpperCase() === 'FALSE' ? 'FALSE' : 'TRUE';
     const now = localNow();

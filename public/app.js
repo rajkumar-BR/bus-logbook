@@ -2642,7 +2642,7 @@ async function viewUsers() {
 function emailPanel(m) {
   const state = m.configured ? `<span class="pill ok"><i></i>On</span> Sent as <b>${esc(m.school_name || 'your school')}</b> from ${esc(m.sender_address)}` : '<span class="pill crit"><i></i>Off</span> The server has no email service set up yet, so no reminders are sent';
   return `<div class="panel report-panel" id="mail-panel">
-    <div class="panel-h"><h2>Reminder emails</h2><span class="hint">Management users who have an email address get a reminder 30 days and 7 days before, and on the day, insurance, road tax or a permit runs out</span></div>
+    <div class="panel-h"><h2>Reminder emails</h2><span class="hint">Management users who have an email address get reminders as insurance, road tax or a permit runs out. The days are set in Settings</span></div>
     <form id="mail-form" class="op-bar" style="flex-wrap:wrap;align-items:flex-end;gap:12px" novalidate>
       <div class="field"><label for="mail-reply">Replies go to <span class="hint">(optional)</span></label><input id="mail-reply" type="email" maxlength="120" placeholder="office@yourschool.org" value="${esc(m.reply_to)}"></div>
       <div><button class="btn" type="submit" id="mail-save">Save</button> <button class="btn ghost" type="button" id="mail-test" ${m.configured ? '' : 'disabled'}>Send a test email</button></div>
@@ -3233,6 +3233,13 @@ async function viewSettings() {
       <div class="field"><label for="set-days">Remind the office when a bus change lasts (days)</label><input id="set-days" type="number" min="1" max="365" step="1" value="${esc(s.bus_change_days)}"><span class="hint">A student who comes by another bus for this many days or more: the office is reminded to collect the extra bus fee. The fee goes under Fees collected.</span></div>
       <h2>Repair checks</h2>
       <div class="field"><label for="set-repeat">Repeat repair window (days)</label><input id="set-repeat" type="number" min="7" max="1000" step="1" value="${esc(s.repeat_window_days)}"><span class="hint">A repair is a repeat when the same system on the same bus was already repaired twice or more in this many days before it.</span></div>
+      <h2>Renewal reminder emails</h2>
+      <p class="hint">Insurance, road tax and permit: management users with an email address are reminded as each document runs out. Each reminder is sent once.</p>
+      <div class="field fu-check"><label for="set-rm-on"><input id="set-rm-on" type="checkbox" ${s.reminders.on ? 'checked' : ''}><span>Send reminder emails</span></label></div>
+      <div class="field"><label for="set-rm-first">First reminder (days before the valid-until date)</label><input id="set-rm-first" type="number" min="1" max="365" step="1" value="${esc(s.reminders.first_days)}"></div>
+      <div class="field"><label for="set-rm-before">Then a reminder every day from (days before)</label><input id="set-rm-before" type="number" min="0" max="90" step="1" value="${esc(s.reminders.daily_before)}"></div>
+      <div class="field"><label for="set-rm-after">... until (days after the valid-until date)</label><input id="set-rm-after" type="number" min="0" max="90" step="1" value="${esc(s.reminders.daily_after)}"></div>
+      <div class="field fu-check"><label for="set-rm-weekly"><input id="set-rm-weekly" type="checkbox" ${s.reminders.weekly ? 'checked' : ''}><span>After that, one reminder a week until the new date is added</span></label></div>
       <h2>Bills</h2>
       <div class="field fu-check"><label for="set-ai"><input id="set-ai" type="checkbox" ${s.ai_enabled ? 'checked' : ''}><span>Read bills with AI when a photo is added</span></label></div>
       <div class="btns"><button class="btn" type="submit">Save settings</button></div>
@@ -3290,7 +3297,7 @@ async function viewSettings() {
   $('#settings-form').addEventListener('submit', async (ev) => {
     ev.preventDefault();
     try {
-      await putJSON('/api/settings', { late_evening_classes: $$('input[name="late"]').filter((b) => b.checked).map((b) => b.value), bus_change_days: $('#set-days').value, fee_terms_due: $('#set-terms').value, kg_fee_percent: Object.fromEntries($$('.set-kg').map((i) => [i.dataset.year, i.value])), repeat_window_days: $('#set-repeat').value, ai_enabled: $('#set-ai').checked });
+      await putJSON('/api/settings', { late_evening_classes: $$('input[name="late"]').filter((b) => b.checked).map((b) => b.value), bus_change_days: $('#set-days').value, fee_terms_due: $('#set-terms').value, kg_fee_percent: Object.fromEntries($$('.set-kg').map((i) => [i.dataset.year, i.value])), repeat_window_days: $('#set-repeat').value, reminders: { on: $('#set-rm-on').checked, first_days: $('#set-rm-first').value, daily_before: $('#set-rm-before').value, daily_after: $('#set-rm-after').value, weekly: $('#set-rm-weekly').checked }, ai_enabled: $('#set-ai').checked });
       listsCache = null; listsAge = 0;
       toast('Settings saved.');
       await viewSettings();

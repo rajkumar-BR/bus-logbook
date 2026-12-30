@@ -1,10 +1,10 @@
 // Reminder emails for bus documents that are about to run out: insurance, road tax and permit.
 //
 // Each document gets a reminder at these stages, and each stage is sent once (it is written to 'Reminders sent'):
-//   '30'     within 30 days of the valid-until date
-//   '7'      within 7 days
-//   'day'    on the day itself
-//   'late-N' after it ran out, once a week (late-0 in the first week, late-1 in the second, ...) until a new date is entered
+//   'first'  once, within the first reminder days (30 by default) of the valid-until date
+//   'dN'     every day from the daily-before days (7) before the valid-until date to the daily-after days (10) after it (one stage for each day: d7 ... d0 ... d-10)
+//   'late-N' after that, once a week (late-0 the day after the daily part ends, late-1 a week later, ...) until a new date is entered
+// The days are each school's choice in Settings (src/reminder-config.js); the weekly part can be switched off, and so can the emails.
 // A stage that was missed (the server was asleep) is still sent the next time the check runs. The newest stage reached is the one sent.
 // A reminder stops by itself when the new valid-until date is added: the old date no longer counts as the latest one.
 //
@@ -13,13 +13,14 @@
 
 import { createService } from './service.js';
 import { createEmailSettings } from './email-settings.js';
+import { REMINDER_DEFAULTS, reminderConfig } from './reminder-config.js';
 
 export const REMINDED = [['Insurance', 'Insurance'], ['Road tax', 'Road tax'], ['Permit', 'Permit']];
 const FIELD = { Insurance: 'insurance_until', 'Road tax': 'tax_until', Permit: 'permit_until' };
 const DAY = 86400000;
 
 export const daysBetween = (from, to) => Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / DAY);
-export const stageOf = (days) => (days > 30 ? '' : days > 7 ? '30' : days > 0 ? '7' : days === 0 ? 'day' : `late-${Math.floor(-days / 7)}`);
+export const stageOf = (days, cfg = REMINDER_DEFAULTS) => (days > cfg.first_days ? '' : days > cfg.daily_before ? 'first' : days >= -cfg.daily_after ? `d${days}` : cfg.weekly ? `late-${Math.floor((-days - cfg.daily_after - 1) / 7)}` : '');
 export const indiaToday = (now = new Date()) => now.toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
 
 const busLabel = (b) => (b.school_trips === false ? [b.make_model || `Vehicle ${b.bus_no}`, b.reg_no].filter(Boolean).join(' ') : `Bus ${b.bus_no}${b.reg_no ? ` (${b.reg_no})` : ''}`);
@@ -27,7 +28,7 @@ const nice = (d) => { const [y, m, dd] = d.split('-'); return `${dd}-${m}-${y}`;
 const when = (days) => (days > 1 ? `in ${days} days` : days === 1 ? 'tomorrow' : days === 0 ? 'today' : days === -1 ? 'yesterday' : `${-days} days ago`);
 
 // The documents whose reminder is due: [{ bus_no, label, doc_type, valid_until, days, stage }] soonest first.
-export function dueDocuments(buses, today) {
+export function dueDocuments(buses, today, cfg = REMINDER_DEFAULTS) {
   const out = [];
   for (const b of buses) {
     if (!b.bus_no || b.active === false) continue;
@@ -35,7 +36,7 @@ export function dueDocuments(buses, today) {
       const valid_until = b[FIELD[doc_type]];
       if (!valid_until) continue;
       const days = daysBetween(today, valid_until);
-      const stage = stageOf(days);
+      const stage = stageOf(days, cfg);
       if (stage) out.push({ bus_no: b.bus_no, label: busLabel(b), doc_type, valid_until, days, stage });
     }
   }
@@ -59,11 +60,13 @@ export async function runReminders({ storage, accounts, mailer = null, today = i
   const schools = (await accounts.listSchools()).filter((s) => s.status === 'approved');
   for (const school of schools) {
     const own = storage.forSchool(school.school_id);
+    const cfg = reminderConfig(await own.read('Settings'));
+    if (!cfg.on) { result.schools.push({ school_id: school.school_id, due: 0, to: [], sent: false, note: 'reminder emails are switched off in Settings' }); continue; }
     const buses = await createService(own, { user: 'reminders' }).listBuses();
     const sentRows = await own.live.find('Reminders sent');
     const key = (r) => `${r.bus_no}|${r.doc_type}|${r.valid_until}|${r.stage}`;
     const done = new Set(sentRows.map(key));
-    const items = dueDocuments(buses, today).filter((i) => !done.has(key(i)));
+    const items = dueDocuments(buses, today, cfg).filter((i) => !done.has(key(i)));
     const to = (await accounts.listSchoolUsers(school.school_id)).filter((u) => u.role === 'management' && u.active && u.approved && u.email).map((u) => u.email);
     const entry = { school_id: school.school_id, due: items.length, to, sent: false };
     result.schools.push(entry);
