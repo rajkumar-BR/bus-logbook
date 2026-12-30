@@ -63,3 +63,17 @@ test('each school has its own reply-to address and sends under its own name; onl
     await assert.rejects(() => off.sendTest('me@y.org'), /cannot send email/);
   } finally { await storage.drop(); }
 });
+
+test('the Gmail sender connects over IPv4 and retries once after a connection timeout, but not after a refused login', async () => {
+  let opts;
+  let calls = 0;
+  const make = (o) => { opts = o; return { sendMail: async () => { calls++; if (calls === 1) { const e = new Error('Connection timeout'); e.code = 'ETIMEDOUT'; throw e; } return { ok: true }; } }; };
+  const m = createMailer({ SMTP_USER: 'a@gmail.com', SMTP_PASS: 'abcd efgh abcd efgh' }, fetch, make);
+  assert.equal(opts.family, 4);
+  assert.deepEqual(await m.send({ to: 'x@y.org', subject: 's', text: 't', html: 'h' }), { ok: true });
+  assert.equal(calls, 2);
+  calls = 0;
+  const bad = createMailer({ SMTP_USER: 'a@gmail.com', SMTP_PASS: 'abcdabcdabcdabcd' }, fetch, () => ({ sendMail: async () => { calls++; const e = new Error('Invalid login'); e.code = 'EAUTH'; throw e; } }));
+  await assert.rejects(bad.send({ to: 'x@y.org', subject: 's', text: 't', html: 'h' }), /Invalid login/);
+  assert.equal(calls, 1);
+});

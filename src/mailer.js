@@ -43,12 +43,16 @@ function createSmtpMailer(env, makeTransport) {
   if (!user || !pass) return null;
   if (!isEmail(user)) throw new Error('SMTP_USER must be the email address of the sending account.');
   const port = Number(env.SMTP_PORT) || 465;
-  const transport = makeTransport({ host: String(env.SMTP_HOST || 'smtp.gmail.com').trim(), port, secure: port === 465, auth: { user, pass }, connectionTimeout: 15000, greetingTimeout: 15000, socketTimeout: 20000 });
+  const transport = makeTransport({ host: String(env.SMTP_HOST || 'smtp.gmail.com').trim(), port, secure: port === 465, auth: { user, pass }, family: 4, connectionTimeout: 20000, greetingTimeout: 20000, socketTimeout: 30000 }); // family 4: some hosts (Render) cannot reach Gmail's IPv6 addresses, which times out when one is picked
   return {
     from: user,
     async send({ to, subject, text, html, replyTo = '', fromName = '' }) {
       const name = String(fromName).replace(/[<>"\r\n]/g, '').trim();
-      return transport.sendMail({ from: name ? { name, address: user } : user, to, subject, text, html, replyTo: replyTo || undefined });
+      const mail = { from: name ? { name, address: user } : user, to, subject, text, html, replyTo: replyTo || undefined };
+      try { return await transport.sendMail(mail); } catch (err) {
+        if (!/timeout|ETIMEDOUT|ECONNRESET|ECONNREFUSED|EAI_AGAIN/i.test(String(err.code || err.message))) throw err; // a slow connection: once more; a refused login or address is not retried
+        return transport.sendMail(mail);
+      }
     },
   };
 }
