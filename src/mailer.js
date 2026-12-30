@@ -2,7 +2,7 @@
 // Two ways, chosen by the settings of the server (the first that is complete wins):
 //   Resend (resend.com), with your own domain:   RESEND_API_KEY and MAIL_FROM (an address on the verified domain)
 //   A Gmail account made for the app:            SMTP_USER (the Gmail address) and SMTP_PASS (an app password, not the normal password)
-//                                                optional: SMTP_HOST (default smtp.gmail.com), SMTP_PORT (default 465)
+//                                                optional: SMTP_HOST (default smtp.gmail.com), SMTP_PORT (default 465; 587 uses STARTTLS), SMTP_FAMILY (4 = IPv4 only)
 // With neither, the app sends no email.
 
 import nodemailer from 'nodemailer';
@@ -43,15 +43,17 @@ function createSmtpMailer(env, makeTransport) {
   if (!user || !pass) return null;
   if (!isEmail(user)) throw new Error('SMTP_USER must be the email address of the sending account.');
   const port = Number(env.SMTP_PORT) || 465;
-  const transport = makeTransport({ host: String(env.SMTP_HOST || 'smtp.gmail.com').trim(), port, secure: port === 465, auth: { user, pass }, family: 4, connectionTimeout: 20000, greetingTimeout: 20000, socketTimeout: 30000 }); // family 4: some hosts (Render) cannot reach Gmail's IPv6 addresses, which times out when one is picked
+  const transport = makeTransport({ host: String(env.SMTP_HOST || 'smtp.gmail.com').trim(), port, secure: port === 465, auth: { user, pass }, ...(Number(env.SMTP_FAMILY) ? { family: Number(env.SMTP_FAMILY) } : {}), connectionTimeout: 20000, greetingTimeout: 20000, socketTimeout: 30000 }); // SMTP_FAMILY=4 forces IPv4 (6: IPv6) for a host that cannot reach one of them
   return {
     from: user,
     async send({ to, subject, text, html, replyTo = '', fromName = '' }) {
       const name = String(fromName).replace(/[<>"\r\n]/g, '').trim();
       const mail = { from: name ? { name, address: user } : user, to, subject, text, html, replyTo: replyTo || undefined };
-      try { return await transport.sendMail(mail); } catch (err) {
-        if (!/timeout|ETIMEDOUT|ECONNRESET|ECONNREFUSED|EAI_AGAIN/i.test(String(err.code || err.message))) throw err; // a slow connection: once more; a refused login or address is not retried
-        return transport.sendMail(mail);
+      for (let attempt = 1; ; attempt++) {
+        try { return await transport.sendMail(mail); } catch (err) {
+          const slow = /timeout|ETIMEDOUT|ECONNRESET|ECONNREFUSED|EAI_AGAIN/i.test(String(err.code || err.message));
+          if (!slow || attempt >= 3) throw err; // a slow connection is tried up to 3 times; a refused login or address is not retried
+        }
       }
     },
   };

@@ -64,14 +64,18 @@ test('each school has its own reply-to address and sends under its own name; onl
   } finally { await storage.drop(); }
 });
 
-test('the Gmail sender connects over IPv4 and retries once after a connection timeout, but not after a refused login', async () => {
+test('the Gmail sender can be told the port and the IP version, and retries a connection timeout twice, but not a refused login', async () => {
   let opts;
   let calls = 0;
-  const make = (o) => { opts = o; return { sendMail: async () => { calls++; if (calls === 1) { const e = new Error('Connection timeout'); e.code = 'ETIMEDOUT'; throw e; } return { ok: true }; } }; };
+  const make = (o) => { opts = o; return { sendMail: async () => { calls++; if (calls <= 2) { const e = new Error('Connection timeout'); e.code = 'ETIMEDOUT'; throw e; } return { ok: true }; } }; };
   const m = createMailer({ SMTP_USER: 'a@gmail.com', SMTP_PASS: 'abcd efgh abcd efgh' }, fetch, make);
-  assert.equal(opts.family, 4);
+  assert.equal(opts.family, undefined); // the default connection, unless SMTP_FAMILY is set
+  assert.equal(opts.port, 465);
+  createMailer({ SMTP_USER: 'a@gmail.com', SMTP_PASS: 'abcdabcdabcdabcd', SMTP_PORT: '587', SMTP_FAMILY: '4' }, fetch, make);
+  assert.deepEqual([opts.family, opts.port, opts.secure], [4, 587, false]);
+  createMailer({ SMTP_USER: 'a@gmail.com', SMTP_PASS: 'abcd efgh abcd efgh' }, fetch, make);
   assert.deepEqual(await m.send({ to: 'x@y.org', subject: 's', text: 't', html: 'h' }), { ok: true });
-  assert.equal(calls, 2);
+  assert.equal(calls, 3);
   calls = 0;
   const bad = createMailer({ SMTP_USER: 'a@gmail.com', SMTP_PASS: 'abcdabcdabcdabcd' }, fetch, () => ({ sendMail: async () => { calls++; const e = new Error('Invalid login'); e.code = 'EAUTH'; throw e; } }));
   await assert.rejects(bad.send({ to: 'x@y.org', subject: 's', text: 't', html: 'h' }), /Invalid login/);
