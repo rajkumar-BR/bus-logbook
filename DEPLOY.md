@@ -75,7 +75,14 @@ One-time setup, with either of these:
 
 **B. Your own domain through Resend.** In [Resend](https://resend.com) (free for about 100 emails a day) add and verify your domain, create an API key, and in Render add `RESEND_API_KEY` and `MAIL_FROM` (an address on that domain, such as `transportreminders@yourdomain.com`). If both A and B are set, B is used. To try B before you have a domain, `MAIL_FROM=onboarding@resend.dev` delivers only to the address of your own Resend account.
 
-Then, for both:
+**A2. The same Gmail account through Gmail's web API (use this on Render's free plan, which blocks the mail ports).** No domain is needed, and it works over HTTPS.
+1. Google Cloud Console (console.cloud.google.com), signed in as the sending Gmail account: create a project, then APIs & Services > Library > enable the **Gmail API**.
+2. APIs & Services > OAuth consent screen: User type **External**, fill in the app name and your email, add the scope `https://www.googleapis.com/auth/gmail.send`, and add the Gmail account as a **test user**. Then press **Publish app** (status "In production"): a token made while the app is only in "Testing" stops working after 7 days. Google may show an "unverified app" warning at sign-in; for your own account that is fine (Advanced > continue).
+3. APIs & Services > Credentials > Create credentials > **OAuth client ID**, type **Desktop app**. Copy the client id and secret.
+4. On your laptop run `node scripts/gmail-token.js`, enter the client id and secret, open the address it shows, sign in as the sending account and allow it. It prints the refresh token.
+5. In Render add `GMAIL_USER` (the address), `GMAIL_CLIENT_ID`, `GMAIL_CLIENT_SECRET` and `GMAIL_REFRESH_TOKEN`. Resend wins if it is also set, then this, then SMTP.
+
+Then, for all of them:
 
 1. In Render add `REMINDER_KEY`: a long random text (`openssl rand -hex 24` makes one).
 2. The free Render plan sleeps, so something must wake it once a day. In cron-job.org (free) add a job at about 8:00 India time: `POST https://<your-app>.onrender.com/api/reminders/run` with the header `Authorization: Bearer <REMINDER_KEY>`. It checks every school. Add `?dry=1` to the address to see what would be sent without sending.

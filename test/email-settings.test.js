@@ -81,3 +81,40 @@ test('the Gmail sender can be told the port and the IP version, and retries a co
   await assert.rejects(bad.send({ to: 'x@y.org', subject: 's', text: 't', html: 'h' }), /Invalid login/);
   assert.equal(calls, 1);
 });
+
+test('the Gmail web API sender trades the refresh token for an access token once, sends the message as base64url, and retries a busy Gmail', async () => {
+  const calls = [];
+  let sends = 0;
+  const fetchFn = async (url, init) => {
+    calls.push(url);
+    if (url.includes('oauth2')) return { ok: true, json: async () => ({ access_token: 'tok', expires_in: 3600 }) };
+    sends++;
+    if (sends === 1) return { ok: false, status: 503, json: async () => ({ error: { message: 'busy' } }) };
+    return { ok: true, status: 200, json: async () => ({ id: 'm1' }) };
+  };
+  const env = { GMAIL_USER: 'journeyhub.reminders@gmail.com', GMAIL_CLIENT_ID: 'id', GMAIL_CLIENT_SECRET: 'sec', GMAIL_REFRESH_TOKEN: 'ref' };
+  const m = createMailer(env, fetchFn);
+  assert.equal(m.from, 'journeyhub.reminders@gmail.com');
+  const r = await m.send({ to: 'boss@school.org', subject: 'Hello', text: 'Plain text', html: '<p>Hi</p>', fromName: 'Test School', replyTo: 'office@school.org' });
+  assert.equal(r.id, 'm1');
+  assert.equal(calls.filter((u) => u.includes('oauth2')).length, 1); // one access token for both tries
+  assert.equal(sends, 2);
+  await m.send({ to: 'boss@school.org', subject: 'Again', text: 't', html: 'h' });
+  assert.equal(calls.filter((u) => u.includes('oauth2')).length, 1); // and the next email reuses it
+  const bodies = [];
+  const m2 = createMailer(env, async (url, init) => { if (url.includes('oauth2')) return { ok: true, json: async () => ({ access_token: 't', expires_in: 3600 }) }; bodies.push(JSON.parse(init.body)); return { ok: true, status: 200, json: async () => ({}) }; });
+  await m2.send({ to: 'boss@school.org', subject: 'Hello', text: 'Plain text', html: '<p>Hi</p>', fromName: 'Test School', replyTo: 'office@school.org' });
+  const mime = Buffer.from(bodies[0].raw, 'base64url').toString();
+  assert.match(mime, /From: "?Test School"? <journeyhub\.reminders@gmail\.com>/);
+  assert.match(mime, /To: boss@school\.org/);
+  assert.match(mime, /Reply-To: office@school\.org/);
+  assert.match(mime, /Subject: Hello/);
+  // a refused sign-in is reported, not retried
+  let tries = 0;
+  const bad = createMailer(env, async () => { tries++; return { ok: false, status: 400, json: async () => ({ error: 'invalid_grant' }) }; });
+  await assert.rejects(bad.send({ to: 'a@b.org', subject: 's', text: 't', html: 'h' }), /run scripts\/gmail-token\.js again/);
+  assert.equal(tries, 1);
+  // Resend still wins when both are set, and nothing set means no mailer
+  assert.equal(createMailer({ ...env, RESEND_API_KEY: 'k', MAIL_FROM: 'a@b.org' }).from, 'a@b.org');
+  assert.equal(createMailer({ GMAIL_USER: 'a@gmail.com' }), null);
+});
