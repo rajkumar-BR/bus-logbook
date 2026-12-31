@@ -1623,8 +1623,8 @@ async function viewFeeStatus(arg = '') {
       <div class="fgroup"><label for="fs-find">Search</label><input id="fs-find" type="search" placeholder="Name or admission no" autocomplete="off"></div>
       <div class="fgroup"><label>&nbsp;</label><a class="btn" id="fs-dl" href="/api/reports/students.xlsx?list=1" download>Download Excel</a></div></div>
     <div class="panel cf-panel" id="fs-cf"></div>
-    <div class="panel report-panel"><div class="tbl-wrap"><table><thead><tr><th>Student</th><th>Class</th><th>Bus</th><th>Village</th><th>Stop</th><th class="num">Due so far</th><th class="num">Paid</th><th class="num">Pending this academic year</th><th class="num" title="Still unpaid from the earlier academic years, by the fee of those years">From earlier academic years</th><th class="num">Total pending</th><th>Bus fee</th><th>Comments</th></tr></thead>
-      <tbody>${r.students.map((x, i) => `<tr data-i="${i}" data-pending="${x.fee_total_pending ?? 0}" data-due="${x.fee_due ?? 0}" data-paid="${x.fee_paid ?? 0}" data-village="${esc(x.village_key)}" data-fee="${esc(x.fee)}" data-class="${esc(classOf(x))}" data-text="${esc(`${x.name} ${x.admission_no}`.toLowerCase())}"><td>${esc(x.name)} <span class="hint">${esc(x.admission_no)}</span></td><td>${esc(x.class_sec || '—')}</td><td>${x.bus_no ? esc(busName(x.bus_no)) : '—'}</td><td>${esc(x.village || '—')}</td><td>${esc(x.stop || '—')}</td><td class="num mono">${x.fee_due == null ? '—' : inr(x.fee_due)}</td><td class="num mono">${x.fee_paid == null ? '—' : inr(x.fee_paid)}</td><td class="num mono">${x.fee_pending == null ? '—' : inr(x.fee_pending)}</td><td class="num mono">${x.fee_prev_pending ? `<b>${inr(x.fee_prev_pending)}</b>` : '—'}</td><td class="num mono">${x.fee_total_pending == null ? '—' : inr(x.fee_total_pending)}</td><td><span class="pill ${feePill[x.fee] || ''}"><i></i>${esc(x.fee)}</span></td><td class="hint">${esc(x.comment)}</td></tr>`).join('') || '<tr><td colspan="12" class="hint">No students.</td></tr>'}</tbody></table></div></div>`;
+    <div class="panel report-panel"><div class="tbl-wrap"><table><thead><tr><th>Student</th><th>Class</th><th>Bus</th><th>Village</th><th>Stop</th><th title="The village the fee of Term 1 / Term 2 / Term 3 is taken from; it differs for a student who moved to another village">Village by term</th><th class="num">Due so far</th><th class="num">Paid</th><th class="num">Pending this academic year</th><th class="num" title="Still unpaid from the earlier academic years, by the fee of those years">From earlier academic years</th><th class="num">Total pending</th><th>Bus fee</th><th>Comments</th></tr></thead>
+      <tbody>${r.students.map((x, i) => `<tr data-i="${i}" data-pending="${x.fee_total_pending ?? 0}" data-due="${x.fee_due ?? 0}" data-paid="${x.fee_paid ?? 0}" data-village="${esc(x.village_key)}" data-fee="${esc(x.fee)}" data-class="${esc(classOf(x))}" data-text="${esc(`${x.name} ${x.admission_no}`.toLowerCase())}"><td>${esc(x.name)} <span class="hint">${esc(x.admission_no)}</span></td><td>${esc(x.class_sec || '—')}</td><td>${x.bus_no ? esc(busName(x.bus_no)) : '—'}</td><td>${esc(x.village || '—')}</td><td>${esc(x.stop || '—')}</td><td>${x.fee_villages ? `<b>${esc(x.fee_villages)}</b>` : '<span class="hint">—</span>'}</td><td class="num mono">${x.fee_due == null ? '—' : inr(x.fee_due)}</td><td class="num mono">${x.fee_paid == null ? '—' : inr(x.fee_paid)}</td><td class="num mono">${x.fee_pending == null ? '—' : inr(x.fee_pending)}</td><td class="num mono">${x.fee_prev_pending ? `<b>${inr(x.fee_prev_pending)}</b>` : '—'}</td><td class="num mono">${x.fee_total_pending == null ? '—' : inr(x.fee_total_pending)}</td><td><span class="pill ${feePill[x.fee] || ''}"><i></i>${esc(x.fee)}</span></td><td class="hint">${esc(x.comment)}</td></tr>`).join('') || '<tr><td colspan="13" class="hint">No students.</td></tr>'}</tbody></table></div></div>`;
   const filter = () => {
     const village = $('#fs-village').value;
     const fee = $('#fs-fee').value;
@@ -3539,24 +3539,41 @@ async function wireBusChanges(slot, data, again) {
   let bc;
   try { bc = await api('/api/bus-changes'); } catch { return; }
   const rows = bc.changes;
+  const moves = bc.moves || [];
+  const dlgData = { ...data, fee_terms_due: bc.fee_terms_due };
   const state = rows.some((c) => c.state === 'Ended') ? 'ended' : '';
   const stateName = { Now: 'Now', Coming: 'Coming', Ended: 'Ended' };
   const line = (c) => `<tr data-bc="${esc(c.change_id)}" class="${c.state === 'Ended' ? 'bc-ended' : ''}" ${c.state === 'Ended' && !c.fee_due ? 'hidden' : ''}>
-      <td>${esc(c.name)}<div class="hint">${esc(c.admission_no)} · ${esc(c.class_sec || '—')}</div></td>
+      <td>${esc(c.name)}<div class="hint">${esc(c.admission_no)} · ${esc(c.class_sec || '—')}</div>${c.history ? `<div class="hint">${esc(c.history)}</div>` : ''}</td>
       <td>Bus ${esc(c.usual_bus_no)} → <b>Bus ${esc(c.to_bus_no)}</b>${c.to_stop ? `<div class="hint">${esc(c.to_stop)}</div>` : ''}</td>
       <td>${fullDate(c.from_date)} – ${c.to_date ? fullDate(c.to_date) : '<span class="hint">no last day yet</span>'}</td>
       <td class="mono">${c.days}</td>
       <td><span class="pill ${c.state === 'Now' ? 'ok' : c.state === 'Coming' ? 'warn' : ''}"><i></i>${stateName[c.state]}</span>${c.fee_due ? '<div><span class="pill crit"><i></i>Extra bus fee due</span></div>' : c.fee_noted_at ? `<div class="hint">Fee noted by ${esc(c.fee_noted_by)}</div>` : ''}</td>
       <td class="tt-acts">${c.fee_due ? `<button type="button" class="btn ghost" data-feenoted="${esc(c.change_id)}">Fee noted</button> ` : ''}<button type="button" class="icon-btn" data-bcedit="${esc(c.change_id)}" aria-label="Edit ${esc(c.name)}'s bus change" title="Edit or extend">${ICON_EDIT}</button>${isManager ? `<button type="button" class="icon-btn danger" data-bcdel="${esc(c.change_id)}" aria-label="Remove ${esc(c.name)}'s bus change" title="Remove">${ICON_TRASH}</button>` : ''}</td>
     </tr>`;
+  const moveLine = (m) => `<tr data-bm="${esc(m.move_id)}">
+      <td>${esc(m.name)}<div class="hint">${esc(m.admission_no)} · ${esc(m.class_sec || '—')}</div></td>
+      <td>Bus ${esc(m.from_bus_no)}${m.from_village ? ` (${esc(m.from_village)})` : ''} → <b>Bus ${esc(m.to_bus_no)}${m.to_village ? ` (${esc(m.to_village)})` : ''}</b>${m.to_stop ? `<div class="hint">${esc(m.to_stop)}</div>` : ''}</td>
+      <td>${fullDate(m.move_date)}${m.state === 'Scheduled' ? '<div><span class="pill warn" title="The move takes effect by itself on this day"><i></i>Scheduled</span></div>' : ''}</td>
+      <td>Term ${m.fee_term}: ${m.term_fee_amount === '' ? '<span class="hint">for management to decide (old village fee until then)</span>' : `<b>${inr(m.term_fee_amount)}</b> set by management`}<div class="hint">Term ${m.fee_term < 3 ? `${m.fee_term + 1} onwards` : 'of the next academic year'}: the fee of ${esc(m.to_village || 'the new village')}</div></td>
+      <td class="hint">${esc(m.history || '')}</td>
+      <td class="tt-acts"><button type="button" class="icon-btn" data-bmedit="${esc(m.move_id)}" aria-label="Edit ${esc(m.name)}'s move" title="Set the fee of that term, or change the notes">${ICON_EDIT}</button>${isManager && m.state === 'Scheduled' ? `<button type="button" class="icon-btn danger" data-bmcancel="${esc(m.move_id)}" aria-label="Cancel ${esc(m.name)}'s scheduled move" title="Cancel the scheduled move">${ICON_TRASH}</button>` : ''}</td>
+    </tr>`;
   slot.innerHTML = `${bc.due ? `<div class="notice-warn bc-due" role="status"><b>${bc.due} bus change${bc.due === 1 ? ' has' : 's have'} lasted ${bc.limit} days or more.</b> Collect the extra bus fee (under Fees collected on the bus page), then press “Fee noted”.</div>` : ''}
-    <details class="panel report-panel bus-changes" ${bc.due ? 'open' : ''}><summary><b>Bus changes</b> <span class="hint">· a student on another bus for some days · ${rows.filter((c) => c.state !== 'Ended').length} now or coming</span></summary>
+    <details class="panel report-panel bus-changes" ${bc.due ? 'open' : ''}><summary><b>Bus changes</b> <span class="hint">· a student on another bus for some days, or moved for good · ${rows.filter((c) => c.state !== 'Ended').length} now or coming${moves.length ? ` · ${moves.length} permanent move${moves.length === 1 ? '' : 's'}` : ''}</span></summary>
       <div class="bc-bar"><button class="btn" type="button" id="bc-add">+ Add a bus change</button> ${state ? '<label class="chip"><input type="checkbox" id="bc-ended"> Show ended</label>' : ''}</div>
       ${rows.length ? `<div class="tbl-wrap"><table><thead><tr><th>Student</th><th>Bus</th><th>Dates</th><th>Days</th><th>Status</th><th></th></tr></thead><tbody>${rows.map(line).join('')}</tbody></table></div>` : '<p class="hint" style="padding:0 14px 14px">No bus changes yet.</p>'}
+      ${moves.length ? `<h3 style="padding:6px 14px 0">Permanent moves</h3><div class="tbl-wrap"><table><thead><tr><th>Student</th><th>Moved</th><th>On</th><th>Fee</th><th>Bus history this academic year</th><th></th></tr></thead><tbody>${moves.map(moveLine).join('')}</tbody></table></div>` : ''}
     </details>`;
   $('#bc-ended')?.addEventListener('change', (e) => { $$('tr.bc-ended', slot).forEach((tr) => { tr.hidden = !e.target.checked && !rows.find((c) => c.change_id === tr.dataset.bc)?.fee_due; }); });
-  $('#bc-add', slot).addEventListener('click', () => busChangeDialog(null, data, again));
-  $$('[data-bcedit]', slot).forEach((b) => b.addEventListener('click', () => busChangeDialog(rows.find((c) => c.change_id === b.dataset.bcedit), data, again)));
+  $('#bc-add', slot).addEventListener('click', () => busChangeDialog(null, dlgData, again));
+  $$('[data-bcedit]', slot).forEach((b) => b.addEventListener('click', () => busChangeDialog(rows.find((c) => c.change_id === b.dataset.bcedit), dlgData, again)));
+  $$('[data-bmedit]', slot).forEach((b) => b.addEventListener('click', () => busChangeDialog(moves.find((m) => m.move_id === b.dataset.bmedit), dlgData, again)));
+  $$('[data-bmcancel]', slot).forEach((b) => b.addEventListener('click', async () => {
+    const m = moves.find((x) => x.move_id === b.dataset.bmcancel);
+    if (!confirm(`Cancel ${m.name}'s move to Bus ${m.to_bus_no} on ${fullDate(m.move_date)}?`)) return;
+    try { await api(`/api/bus-changes/${encodeURIComponent(m.move_id)}`, { method: 'DELETE' }); toast('Cancelled.'); await again(); } catch (err) { toast(err.message); }
+  }));
   $$('[data-feenoted]', slot).forEach((b) => b.addEventListener('click', async () => { try { await postJSON(`/api/bus-changes/${encodeURIComponent(b.dataset.feenoted)}/fee-noted`, {}); toast('Noted.'); await again(); } catch (err) { toast(err.message); } }));
   $$('[data-bcdel]', slot).forEach((b) => b.addEventListener('click', async () => {
     const c = rows.find((x) => x.change_id === b.dataset.bcdel);
@@ -3569,51 +3586,83 @@ function busChangeDialog(c, data, again) {
   dlg.className = 'dlg';
   const onBus = data.students.filter((s) => s.bus_no && s.bus_no !== 'Outbus' && s.bus_no !== 'Hostel');
   const today = new Date().toLocaleDateString('en-CA');
-  dlg.innerHTML = `<form id="bc-form" novalidate><h2>${c ? 'Edit the bus change' : 'Add a bus change'}</h2>
+  const move = Boolean(c && c.permanent); // editing a permanent move: only the fee of its term and the notes can change
+  const term = data.fee_terms_due || 1;
+  const villages = [...new Set(data.students.map((s) => s.village).filter(Boolean))].sort();
+  dlg.innerHTML = `<form id="bc-form" novalidate><h2>${move ? 'Edit the permanent move' : c ? 'Edit the bus change' : 'Add a bus change'}</h2>
     <div class="error" id="bc-error" hidden></div>
     <div class="dlg-grid">
-      <div class="field full"><label for="bc-student">Student</label>${c ? `<b>${esc(c.name)}</b> <span class="hint">${esc(c.admission_no)} · ${esc(c.class_sec || '')} · usual bus ${esc(c.usual_bus_no)}</span>` : `<input id="bc-student" list="bc-students" autocomplete="off" placeholder="Type a name or admission number"><datalist id="bc-students">${onBus.map((s) => `<option value="${esc(`${s.name} · ${s.admission_no} · ${s.class_sec || ''} · Bus ${s.bus_no}`)}"></option>`).join('')}</datalist>`}</div>
-      <div class="field"><label for="bc-bus">Bus to be changed to</label><select id="bc-bus"><option value="">Choose a bus</option>${data.buses.map((b) => `<option value="${esc(b.bus_no)}" ${c && b.bus_no === c.to_bus_no ? 'selected' : ''}>${esc(busName(b.bus_no))}</option>`).join('')}</select></div>
+      <div class="field full"><label for="bc-student">Student</label>${c ? `<b>${esc(c.name)}</b> <span class="hint">${esc(c.admission_no)} · ${esc(c.class_sec || '')} · ${move ? `moved from Bus ${esc(c.from_bus_no)} to Bus ${esc(c.to_bus_no)} on ${esc(fullDate(c.move_date))}` : `usual bus ${esc(c.usual_bus_no)}`}</span>` : `<input id="bc-student" list="bc-students" autocomplete="off" placeholder="Type a name or admission number"><datalist id="bc-students">${onBus.map((s) => `<option value="${esc(`${s.name} · ${s.admission_no} · ${s.class_sec || ''} · Bus ${s.bus_no}`)}"></option>`).join('')}</datalist>`}</div>
+      ${c ? '' : '<div class="field full fu-check"><label for="bc-perm"><input id="bc-perm" type="checkbox"><span>Is it a permanent move? <span class="hint">(the student\'s usual bus, stop and village change for good)</span></span></label></div>'}
+      ${move ? '' : `<div class="field"><label for="bc-bus">Bus to be changed to</label><select id="bc-bus"><option value="">Choose a bus</option>${data.buses.map((b) => `<option value="${esc(b.bus_no)}" ${c && b.bus_no === c.to_bus_no ? 'selected' : ''}>${esc(busName(b.bus_no))}</option>`).join('')}</select></div>
       <div class="field"><label for="bc-stop">Stop on that bus</label><select id="bc-stop"></select></div>
-      <div class="field"><label for="bc-from">First day</label><input id="bc-from" type="date" value="${esc(c ? c.from_date : today)}"></div>
-      <div class="field"><label for="bc-to">Last day <span class="hint">(blank if not known yet)</span></label><input id="bc-to" type="date" value="${esc(c ? c.to_date : '')}"></div>
+      <div class="field"><label for="bc-from" id="bc-from-label">First day</label><input id="bc-from" type="date" value="${esc(c ? c.from_date : today)}"></div>
+      <div class="field bc-temp"><label for="bc-to">Last day <span class="hint">(blank if not known yet)</span></label><input id="bc-to" type="date" value="${esc(c ? c.to_date : '')}"></div>`}
+      ${move ? '' : `<div class="field bc-perm" hidden><label for="bc-village">Village the student moves to</label><input id="bc-village" list="bc-villages" autocomplete="off" placeholder="The bus fee follows the village"><datalist id="bc-villages">${villages.map((v) => `<option value="${esc(v)}"></option>`).join('')}</datalist></div>`}
+      <div class="field bc-perm" ${move ? '' : 'hidden'}><label for="bc-term">Term the move is made in</label><select id="bc-term">${[1, 2, 3].map((t) => `<option value="${t}" ${(move ? c.fee_term : term) === t ? 'selected' : ''}>Term ${t}</option>`).join('')}</select></div>
+      <div class="field bc-perm" ${move ? '' : 'hidden'}><label for="bc-termfee">Fee for that term (₹) <span class="hint">(blank = the old village's fee)</span></label><input id="bc-termfee" type="number" min="0" step="1" inputmode="numeric" value="${esc(move ? c.term_fee_amount : '')}"></div>
+      <p class="hint full bc-perm" ${move ? '' : 'hidden'}>${move ? '' : 'A later day is fine: the move is recorded now and takes effect by itself on that day. '}The terms before and including that term are for management to decide: leave the fee blank to use the old village's fee, or enter what the student should pay for that term. The terms after it use the new village's fee.</p>
       <div class="field full"><label for="bc-reason">Reason</label><input id="bc-reason" maxlength="200" value="${esc(c ? c.reason : '')}"></div>
       <div class="field full"><label for="bc-by">Who told the office</label><input id="bc-by" maxlength="80" placeholder="Parent's name" value="${esc(c ? c.informed_by : '')}"></div>
-      <p class="hint full" id="bc-days"></p>
+      <p class="hint full bc-temp" id="bc-days"></p>
     </div>
-    <div class="btns"><button class="btn ghost" type="button" id="bc-close">Close</button><button class="btn" type="submit">${c ? 'Save changes' : 'Add bus change'}</button></div></form>`;
+    <div class="btns"><button class="btn ghost" type="button" id="bc-close">Close</button><button class="btn" type="submit" id="bc-submit">${c ? 'Save changes' : 'Add bus change'}</button></div></form>`;
   document.body.append(dlg);
   dlg.addEventListener('close', () => dlg.remove());
   const q = (id) => dlg.querySelector(`#${id}`);
-  const fillStops = (keep) => { const stops = (data.buses.find((b) => b.bus_no === q('bc-bus').value) || { stops: [] }).stops; q('bc-stop').innerHTML = `<option value="">No stop yet</option>${stops.map((x) => `<option value="${esc(x)}" ${x === keep ? 'selected' : ''}>${esc(x)}</option>`).join('')}`; };
-  q('bc-bus').addEventListener('change', () => fillStops(''));
-  fillStops(c ? c.to_stop : '');
-  // the days so far, worked out as the dates are typed
-  const days = () => {
-    const f = q('bc-from').value, t = q('bc-to').value;
-    if (!f) { q('bc-days').textContent = ''; return; }
-    const n = Math.floor((Date.parse(`${t || new Date().toLocaleDateString('en-CA')}T00:00:00Z`) - Date.parse(`${f}T00:00:00Z`)) / 86400000) + 1;
-    q('bc-days').textContent = n > 0 ? `${n} day${n === 1 ? '' : 's'}${t ? '' : ' so far (no last day yet)'}` : '';
-  };
-  q('bc-from').addEventListener('input', days); q('bc-to').addEventListener('input', days); days();
   q('bc-close').addEventListener('click', () => dlg.close());
+  if (!move) {
+    const fillStops = (keep) => { const stops = (data.buses.find((b) => b.bus_no === q('bc-bus').value) || { stops: [] }).stops; q('bc-stop').innerHTML = `<option value="">No stop yet</option>${stops.map((x) => `<option value="${esc(x)}" ${x === keep ? 'selected' : ''}>${esc(x)}</option>`).join('')}`; };
+    q('bc-bus').addEventListener('change', () => fillStops(''));
+    fillStops(c ? c.to_stop : '');
+    // the days so far, worked out as the dates are typed
+    const days = () => {
+      const f = q('bc-from').value, t = q('bc-to').value;
+      if (!f) { q('bc-days').textContent = ''; return; }
+      const n = Math.floor((Date.parse(`${t || new Date().toLocaleDateString('en-CA')}T00:00:00Z`) - Date.parse(`${f}T00:00:00Z`)) / 86400000) + 1;
+      q('bc-days').textContent = n > 0 ? `${n} day${n === 1 ? '' : 's'}${t ? '' : ' so far (no last day yet)'}` : '';
+    };
+    q('bc-from').addEventListener('input', days); q('bc-to').addEventListener('input', days); days();
+    // a permanent move has no last day, but it has a village and the term it is made in
+    const perm = () => {
+      const on = Boolean(q('bc-perm')?.checked);
+      dlg.querySelectorAll('.bc-temp').forEach((el) => { el.hidden = on; });
+      dlg.querySelectorAll('.bc-perm').forEach((el) => { el.hidden = !on; });
+      q('bc-from-label').textContent = on ? 'Moves on' : 'First day';
+      q('bc-submit').textContent = on ? 'Move the student' : 'Add bus change';
+    };
+    q('bc-perm')?.addEventListener('change', perm); perm();
+    // suggest the student's own village to start from once the student is chosen
+    q('bc-student')?.addEventListener('change', () => { const picked = onBus.find((x) => `${x.name} · ${x.admission_no} · ${x.class_sec || ''} · Bus ${x.bus_no}` === q('bc-student').value); if (picked && q('bc-village') && !q('bc-village').value) q('bc-village').placeholder = `Now: ${picked.village || 'no village'}`; });
+  }
   q('bc-form').addEventListener('submit', async (ev) => {
     ev.preventDefault();
     try {
-      const body = { to_bus_no: q('bc-bus').value, to_stop: q('bc-stop').value, from_date: q('bc-from').value, to_date: q('bc-to').value, reason: q('bc-reason').value, informed_by: q('bc-by').value };
-      if (c) { const r = await putJSON(`/api/bus-changes/${encodeURIComponent(c.change_id)}`, body); toast(r.fee_due ? `Saved: ${r.days} days. Extra bus fee due.` : 'Saved.'); }
-      else {
-        const picked = onBus.find((s) => `${s.name} · ${s.admission_no} · ${s.class_sec || ''} · Bus ${s.bus_no}` === q('bc-student').value);
-        if (!picked) throw new Error('Choose the student from the list.');
-        const r = await postJSON('/api/bus-changes', { ...body, student_id: picked.student_id });
-        toast(r.fee_due ? `Added: ${r.days} days. Extra bus fee due.` : 'Bus change added.');
+      if (move) {
+        const r = await putJSON(`/api/bus-changes/${encodeURIComponent(c.move_id)}`, { fee_term: q('bc-term').value, term_fee_amount: q('bc-termfee').value, reason: q('bc-reason').value, informed_by: q('bc-by').value });
+        toast(r.changed ? 'Saved.' : 'Nothing changed.');
+      } else {
+        const permanent = Boolean(q('bc-perm')?.checked);
+        const body = { to_bus_no: q('bc-bus').value, to_stop: q('bc-stop').value, from_date: q('bc-from').value, to_date: q('bc-to').value, reason: q('bc-reason').value, informed_by: q('bc-by').value };
+        if (c) { const r = await putJSON(`/api/bus-changes/${encodeURIComponent(c.change_id)}`, body); toast(r.fee_due ? `Saved: ${r.days} days. Extra bus fee due.` : 'Saved.'); }
+        else {
+          const picked = onBus.find((x) => `${x.name} · ${x.admission_no} · ${x.class_sec || ''} · Bus ${x.bus_no}` === q('bc-student').value);
+          if (!picked) throw new Error('Choose the student from the list.');
+          if (permanent) {
+            const r = await postJSON('/api/bus-changes', { permanent: true, student_id: picked.student_id, to_bus_no: body.to_bus_no, to_stop: body.to_stop, move_date: body.from_date, village: q('bc-village').value, fee_term: q('bc-term').value, term_fee_amount: q('bc-termfee').value, reason: body.reason, informed_by: body.informed_by });
+            toast(r.state === 'Scheduled' ? `${r.name} will move to Bus ${r.to_bus_no}, ${r.to_village}, on ${fullDate(r.move_date)}.` : `${r.name} moved to Bus ${r.to_bus_no}, ${r.to_village}.`);
+          } else {
+            const r = await postJSON('/api/bus-changes', { ...body, student_id: picked.student_id });
+            toast(r.fee_due ? `Added: ${r.days} days. Extra bus fee due.` : 'Bus change added.');
+          }
+        }
       }
       dlg.close();
       await again();
     } catch (err) { q('bc-error').textContent = err.message; q('bc-error').hidden = false; }
   });
   dlg.showModal();
-  (q('bc-student') || q('bc-bus')).focus();
+  (q('bc-student') || q('bc-bus') || q('bc-termfee')).focus();
 }
 
 // Add a student, or edit one (the office assigns the bus and stop here).

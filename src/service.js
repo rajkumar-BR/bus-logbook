@@ -11,6 +11,7 @@ import * as L from './logic.js';
 import { planPromotion, rungOf, LADDER } from './promotion.js';
 import { computeMovement } from './movement.js';
 import { reminderConfig } from './reminder-config.js';
+import { yearStartOf, movesInYear, termVillages, busPeriods, historyText, isPending } from './bus-history.js';
 import { LATE, classOf, parseClasses, lateClassesOf, hasLateEvening, changeDays, feeDue, tripRoster, isKg } from './placement.js';
 import * as I from './importer.js';
 import { UserError } from './ai.js';
@@ -2238,6 +2239,12 @@ export function createService(storage, { readBill = null, today = localToday, us
   // both counted; one that lasts the number of days in Settings (15) or more reminds the office to collect the extra bus fee.
   const isDay = (v) => /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(`${v}T00:00:00`));
   const liveChanges = (rows) => rows.filter((c) => c.change_id && c.record_status !== 'Removed');
+  const liveMoves = (rows) => rows.filter((m) => m.move_id && m.record_status !== 'Removed');
+  const publicMove = (m, student) => ({
+    move_id: m.move_id, permanent: true, student_id: m.student_id, name: student?.name || '(student removed)', admission_no: student?.admission_no || '', class_sec: student?.class_sec || '',
+    move_date: m.move_date, from_bus_no: m.from_bus_no || '', from_stop: m.from_stop || '', from_village: titleCase(m.from_village || ''), to_bus_no: m.to_bus_no || '', to_stop: m.to_stop || '', to_village: titleCase(m.to_village || ''),
+    state: isPending(m) ? 'Scheduled' : 'Done', applied_on: m.applied_on || '', fee_term: Number(m.fee_term) || 1, term_fee_amount: m.term_fee_amount === '' || m.term_fee_amount == null ? '' : Number(m.term_fee_amount), reason: m.reason || '', informed_by: m.informed_by || '', entered_by: m.entered_by || '',
+  });
   const publicChange = (c, student, t, limit) => ({
     change_id: c.change_id, student_id: c.student_id, name: student?.name || '(student removed)', admission_no: student?.admission_no || '', class_sec: student?.class_sec || '',
     usual_bus_no: student?.bus_no || '', to_bus_no: c.to_bus_no, to_stop: c.to_stop || '', from_date: c.from_date, to_date: c.to_date || '', reason: c.reason || '', informed_by: c.informed_by || '',
@@ -2245,13 +2252,17 @@ export function createService(storage, { readBill = null, today = localToday, us
     state: c.to_date && c.to_date < t ? 'Ended' : c.from_date > t ? 'Coming' : 'Now',
   });
   async function listBusChanges() {
-    const [changeRows, studentRows, settingRows] = await (storage.readMany ? storage.readMany(['Bus changes', 'Students', 'Settings']) : Promise.all(['Bus changes', 'Students', 'Settings'].map((x) => storage.read(x))));
+    const [changeRows, studentRows, settingRows, moveRows] = await (storage.readMany ? storage.readMany(['Bus changes', 'Students', 'Settings', 'Bus moves']) : Promise.all(['Bus changes', 'Students', 'Settings', 'Bus moves'].map((x) => storage.read(x))));
     const t = today();
     const limit = Number(settingsOf(settingRows).bus_change_days) || 15;
     const byId = new Map(liveStudents(studentRows).map((x) => [x.student_id, x]));
-    const rows = liveChanges(changeRows).map((c) => publicChange(c, byId.get(c.student_id), t, limit))
+    const start = yearStartOf(t);
+    const historyOf = (studentId) => { const s = byId.get(studentId); return s ? historyText(busPeriods(s, movesInYear(moveRows, studentId, start), changeRows, start, t)) : ''; };
+    const rows = liveChanges(changeRows).map((c) => ({ ...publicChange(c, byId.get(c.student_id), t, limit), history: historyOf(c.student_id) }))
       .sort((a, b) => (b.fee_due - a.fee_due) || b.from_date.localeCompare(a.from_date));
-    return { changes: rows, limit, due: rows.filter((x) => x.fee_due).length };
+    const moves = liveMoves(moveRows).map((m) => ({ ...publicMove(m, byId.get(m.student_id)), history: historyOf(m.student_id) }))
+      .sort((a, b) => b.move_date.localeCompare(a.move_date));
+    return { changes: rows, moves, limit, due: rows.filter((x) => x.fee_due).length, fee_terms_due: Math.min(3, Math.max(1, Number(settingsOf(settingRows).fee_terms_due) || 1)) };
   }
   function changeFields(tx, input, cur = null) {
     const get = (k) => (k in input ? input[k] : cur?.[k]);
@@ -2271,7 +2282,82 @@ export function createService(storage, { readBill = null, today = localToday, us
     if (clash) throw new UserError(`${student.name} already has a bus change from ${clash.from_date}${clash.to_date ? ` to ${clash.to_date}` : ' with no last day'}. Change that one instead.`);
     return { student, fields: { student_id, to_bus_no: place.bus_no, to_stop: place.stop, from_date, to_date, reason: text(get('reason'), 200), informed_by: text(get('informed_by'), 80) } };
   }
+  // A permanent move: the student's usual bus, stop and village change from the move date; the old place stays in the history.
+  const currentTerm = (settingRows) => Math.min(3, Math.max(1, Number(settingsOf(settingRows).fee_terms_due) || 1));
+  const termAmount = (v) => { const raw = String(v ?? '').trim(); if (raw === '') return ''; const n = Number(raw); if (!Number.isFinite(n) || n <= 0 || n > 1000000) throw new UserError('The fee for that term must be an amount in rupees, or blank.'); return Math.round(n * 100) / 100; };
+  const feeTermOf = (v, fallback) => { if (v === undefined || v === null || v === '') return fallback; const n = Number(v); if (!Number.isInteger(n) || n < 1 || n > 3) throw new UserError('Choose Term 1, 2 or 3 for the move.'); return n; };
+  // Puts a move into force: the student's usual bus, stop and village change, and the move keeps the place the student came from.
+  function applyMoveTx(tx, row, now) {
+    const student = liveStudents(tx.read('Students')).find((x) => x.student_id === row.student_id);
+    if (!student) return false;
+    const log = (field, oldValue, newValue) => tx.append('Change log', [{ timestamp: now, user, action: 'Changed', tab: 'Students', record_id: student.admission_no, field, old_value: oldValue, new_value: newValue }]);
+    const from = { from_bus_no: student.bus_no || '', from_stop: student.stop || '', from_village: student.village || '' }; // where the student is on the day, which may differ from when the move was planned
+    tx.update('Students', (r) => r.student_id === row.student_id, { bus_no: row.to_bus_no, stop: row.to_stop, village: row.to_village, evening_bus_no: '', evening_stop: '' });
+    tx.update('Bus moves', (m) => m.move_id === row.move_id, { ...from, applied_on: today() });
+    Object.assign(row, from, { applied_on: today() });
+    if ((student.bus_no || '') !== row.to_bus_no) log('bus_no', student.bus_no || '', row.to_bus_no);
+    if ((student.stop || '') !== row.to_stop) log('stop', student.stop || '', row.to_stop);
+    if ((student.village || '') !== row.to_village) log('village', student.village || '', row.to_village);
+    return true;
+  }
+  // Applies the moves whose day has come (the server calls this once a day for each school).
+  async function applyDueBusMoves() {
+    const now = localNow();
+    return storage.transact((tx) => {
+      const due = liveMoves(tx.read('Bus moves')).filter((m) => isPending(m) && m.move_date <= today()).sort((a, b) => a.move_date.localeCompare(b.move_date));
+      let applied = 0;
+      for (const m of due) if (applyMoveTx(tx, { ...m }, now)) applied++;
+      return { applied };
+    });
+  }
+  async function addBusMove(input = {}) {
+    const now = localNow();
+    return storage.transact((tx) => {
+      const student_id = String(input.student_id || '').trim();
+      const student = liveStudents(tx.read('Students')).find((x) => x.student_id === student_id);
+      if (!student) throw new UserError('Choose a student.');
+      if (!student.bus_no || noBus(student.bus_no)) throw new UserError(`${student.name} is not on a school bus, so there is no bus to move from.`);
+      if (liveMoves(tx.read('Bus moves')).some((m) => m.student_id === student_id && isPending(m))) throw new UserError(`${student.name} already has a move waiting for its day. Cancel that one first.`);
+      const place = placement(tx, input.to_bus_no, input.to_stop);
+      if (!place.bus_no || noBus(place.bus_no)) throw new UserError('Choose the bus the student moves to.');
+      if (place.bus_no === student.bus_no) throw new UserError(`${student.name} is already on Bus ${place.bus_no}. Choose a different bus.`);
+      const village = titleCase(text(input.village, 60));
+      if (!village) throw new UserError('Enter the village the student moves to: the bus fee follows the village.');
+      const move_date = String(input.move_date ?? input.from_date ?? '').trim();
+      if (!isDay(move_date)) throw new UserError('Enter the day the student moves.');
+      const fee_term = feeTermOf(input.fee_term, currentTerm(tx.read('Settings')));
+      const term_fee_amount = termAmount(input.term_fee_amount);
+      const row = {
+        move_id: `BM-${randomUUID().slice(0, 8)}`, student_id, move_date, from_bus_no: student.bus_no, from_stop: student.stop || '', from_village: student.village || '', to_bus_no: place.bus_no, to_stop: place.stop, to_village: village,
+        fee_term, term_fee_amount, reason: text(input.reason, 200), informed_by: text(input.informed_by, 80), record_status: 'Active', entered_by: user, entered_at: now,
+      };
+      row.applied_on = '';
+      tx.append('Bus moves', [row]);
+      tx.append('Change log', [{ timestamp: now, user, action: 'Added', tab: 'Bus moves', record_id: student.admission_no, field: move_date > today() ? 'permanent move (scheduled)' : 'permanent move', old_value: `Bus ${student.bus_no}${student.village ? `, ${titleCase(student.village)}` : ''}`, new_value: `Bus ${place.bus_no}, ${village} from ${move_date}` }]);
+      if (move_date <= today()) applyMoveTx(tx, row, now); // a move for today or an earlier day is applied at once; one for a later day waits for its day
+      return publicMove(row, { ...student, bus_no: move_date <= today() ? place.bus_no : student.bus_no });
+    });
+  }
+  async function updateBusMove(moveId, input = {}) {
+    const now = localNow();
+    return storage.transact((tx) => {
+      const cur = liveMoves(tx.read('Bus moves')).find((m) => m.move_id === moveId);
+      if (!cur) throw new UserError('That move was not found.', 404);
+      const student = liveStudents(tx.read('Students')).find((x) => x.student_id === cur.student_id);
+      const fields = {
+        fee_term: 'fee_term' in input ? feeTermOf(input.fee_term, Number(cur.fee_term) || 1) : Number(cur.fee_term) || 1,
+        term_fee_amount: 'term_fee_amount' in input ? termAmount(input.term_fee_amount) : (cur.term_fee_amount ?? ''),
+        reason: 'reason' in input ? text(input.reason, 200) : cur.reason || '',
+        informed_by: 'informed_by' in input ? text(input.informed_by, 80) : cur.informed_by || '',
+      };
+      const changed = Object.keys(fields).filter((k) => String(cur[k] ?? '') !== String(fields[k] ?? ''));
+      if (changed.length) tx.update('Bus moves', (m) => m.move_id === moveId, fields);
+      for (const k of changed) tx.append('Change log', [{ timestamp: now, user, action: 'Edited', tab: 'Bus moves', record_id: student?.admission_no || cur.student_id, field: k, old_value: String(cur[k] ?? ''), new_value: String(fields[k] ?? '') }]);
+      return { ...publicMove({ ...cur, ...fields }, student), changed: changed.length > 0 };
+    });
+  }
   async function addBusChange(input = {}) {
+    if (input.permanent === true || String(input.permanent).toLowerCase() === 'true') return addBusMove(input);
     const now = localNow();
     return storage.transact((tx) => {
       const { student, fields } = changeFields(tx, input);
@@ -2284,6 +2370,7 @@ export function createService(storage, { readBill = null, today = localToday, us
   }
   // change the bus, the dates (extending the last day works out the days again) or the notes
   async function updateBusChange(changeId, input = {}) {
+    if (String(changeId).startsWith('BM-')) return updateBusMove(changeId, input);
     const now = localNow();
     return storage.transact((tx) => {
       const cur = liveChanges(tx.read('Bus changes')).find((c) => c.change_id === changeId);
@@ -2309,6 +2396,18 @@ export function createService(storage, { readBill = null, today = localToday, us
     });
   }
   async function removeBusChange(changeId) {
+    if (String(changeId).startsWith('BM-')) { // a move that has not happened yet can be cancelled; one that has is part of the student's history
+      const nowM = localNow();
+      return storage.transact((tx) => {
+        const m = liveMoves(tx.read('Bus moves')).find((x) => x.move_id === changeId);
+        if (!m) throw new UserError('That move was not found.', 404);
+        if (!isPending(m)) throw new UserError('A permanent move that has happened is part of the student\'s history and cannot be removed. If it was a mistake, move the student back.');
+        tx.update('Bus moves', (x) => x.move_id === changeId, { record_status: 'Removed' });
+        const st = liveStudents(tx.read('Students')).find((x) => x.student_id === m.student_id);
+        tx.append('Change log', [{ timestamp: nowM, user, action: 'Removed', tab: 'Bus moves', record_id: st?.admission_no || m.student_id, field: 'permanent move (scheduled)', old_value: `Bus ${m.to_bus_no} from ${m.move_date}`, new_value: '' }]);
+        return { removed: 1 };
+      });
+    }
     const now = localNow();
     return storage.transact((tx) => {
       const cur = liveChanges(tx.read('Bus changes')).find((c) => c.change_id === changeId);
@@ -2494,8 +2593,9 @@ export function createService(storage, { readBill = null, today = localToday, us
   // Fees: a student on a bus (not KG) is "paid" when every term due so far (a setting) has a bus fee payment, else "pending"; the list of students
   // carries who is pending which term.
   async function getStudentReport(opts = {}) {
-    const [studentRows, settingRows, allFeeRows, allRateRows, stopRows, tripRows, rollRows] = await (storage.readMany ? storage.readMany(['Students', 'Settings', 'Student fees', 'Village fees', 'Bus stops', 'Bus trips', 'Student roll']) : Promise.all([storage.read('Students'), storage.read('Settings'), storage.read('Student fees'), storage.read('Village fees'), storage.read('Bus stops'), storage.read('Bus trips'), storage.read('Student roll')]));
+    const [studentRows, settingRows, allFeeRows, allRateRows, stopRows, tripRows, rollRows, moveRows, changeRowsAll] = await (storage.readMany ? storage.readMany(['Students', 'Settings', 'Student fees', 'Village fees', 'Bus stops', 'Bus trips', 'Student roll', 'Bus moves', 'Bus changes']) : Promise.all([storage.read('Students'), storage.read('Settings'), storage.read('Student fees'), storage.read('Village fees'), storage.read('Bus stops'), storage.read('Bus trips'), storage.read('Student roll'), storage.read('Bus moves'), storage.read('Bus changes')]));
     const thisYear = academicYearOf(today());
+    const startYear = Number(thisYear.slice(0, 4));
     const feeRows = allFeeRows.filter((f) => yearOfRow(f) === thisYear); // the payments of this academic year; the earlier years are the arrears below
     const rateRows = allRateRows;
     const rows = liveStudents(studentRows);
@@ -2548,7 +2648,15 @@ export function createService(storage, { readBill = null, today = localToday, us
       const share = feeShareOf(s.class_sec, set, thisYear);
       if (!share) return { fee: 'No fee', comment: 'KG: no bus fee', ...none };
       const paid = paidBy.get(String(s.admission_no).toLowerCase()) || {};
-      const rate = termFeeFor(s, rates, share); // the village's fee for this student, when it has been set
+      // a student who moved to another village this academic year: the fee of each term comes from the village of that term (the term of the move is for management to decide)
+      const mv = movesInYear(moveRows, s.student_id, startYear);
+      let rate;
+      if (mv.length) {
+        const tv = termVillages(s, mv);
+        const rung = rungOf(s.class_sec);
+        const terms = [0, 1, 2].map((i) => tv.overrides[i] || termFeesOf(rates.get(villageKey(tv.villages[i])), rung, share)?.terms[i] || 0);
+        rate = terms.some(Boolean) ? { terms, source: 'Village fee (moved)' } : null;
+      } else rate = termFeeFor(s, rates, share); // the village's fee for this student, when it has been set
       const paidTotal = STUDENT_TERMS.reduce((a, t) => a + (paid[t]?.fee || 0), 0);
       if (rate) {
         const dueAmount = rate.terms.slice(0, termsDue).reduce((a, x) => a + x, 0);
@@ -2564,7 +2672,20 @@ export function createService(storage, { readBill = null, today = localToday, us
       if (!pending.length) return { fee: 'Paid', comment: `${paidText ? `Paid: ${paidText}` : ''} · the village fee is not set`.replace(/^ · /, ''), ...unset };
       return { fee: 'Pending', comment: `${pending.join(', ')} pending${paidText ? ` · paid: ${paidText}` : ' · nothing paid yet'} · the village fee is not set`, ...unset };
     };
+    // what to say about a student who moved to another village this academic year
+    const movedInfo = (s) => {
+      const mv = movesInYear(moveRows, s.student_id, startYear);
+      if (!mv.length) return null;
+      const tv = termVillages(s, mv);
+      const note = mv.map((m) => `Moved from ${titleCase(m.from_village || '')} (Bus ${m.from_bus_no}) to ${titleCase(m.to_village || '')} (Bus ${m.to_bus_no}) on ${m.move_date}: Term ${m.fee_term} ${Number(m.term_fee_amount) > 0 ? `fee set by management at ${money(m.term_fee_amount)}` : 'fee for management to decide (the old village\'s fee until then)'}; the next terms use the new village`).join('; ');
+      return { villages: tv.villages.map((v) => titleCase(v || '')).join(' / '), note };
+    };
     const feeOf = (s) => {
+      const f = feeOf0(s);
+      const mi = movedInfo(s);
+      return mi ? { ...f, fee_villages: mi.villages, comment: `${f.comment ? `${f.comment} · ` : ''}${mi.note}` } : { ...f, fee_villages: '' };
+    };
+    const feeOf0 = (s) => {
       const f = feeNow(s);
       const a = arrears.get(String(s.admission_no).toLowerCase());
       const prev = a ? Math.round(a.total * 100) / 100 : 0;
@@ -2661,6 +2782,8 @@ export function createService(storage, { readBill = null, today = localToday, us
           fee_due: fee.fee_due, fee_paid: STUDENT_TERMS.reduce((a, t) => a + (paid[t]?.fee || 0), 0), fee_pending: left ? null : fee.fee_pending, fee_prev_pending: left ? arrears.get(k)?.total || 0 : fee.fee_prev_pending, fee_prev_detail: left ? arrears.get(k)?.parts.map((p) => `${p.year}: ${money(p.pending)}`).join('; ') || '' : fee.fee_prev_detail, fee_total_pending: left ? arrears.get(k)?.total || 0 : fee.fee_total_pending, fee_status: left ? 'Left' : fee.fee, fee_comment: left ? `Left the school${arrears.get(k) ? ` · ${money(arrears.get(k).total)} pending from earlier years` : ''}` : fee.comment,
           last_payment_date: lp?.date || '', last_receipt_no: lp?.receipt || '', left_date: left ? String(s.left_date).slice(0, 10) : '', left_year: left ? s.left_year || '' : '', left_reason: left ? s.left_reason || '' : '',
           added_on: String(s.entered_at || '').slice(0, 10),
+          fee_villages: fee.fee_villages || '',
+          bus_history: onBus && !left ? (() => { const mv = movesInYear(moveRows, s.student_id, startYear); const has = mv.length || liveChanges(changeRowsAll).some((c) => c.student_id === s.student_id); return has ? historyText(busPeriods(s, mv, changeRowsAll, startYear, today())) : ''; })() : '',
         };
       };
       const gone = studentRows.filter((r) => r.student_id && r.record_status === 'Removed' && r.left_date);
@@ -3182,5 +3305,5 @@ export function createService(storage, { readBill = null, today = localToday, us
     return I.buildTemplate({ kinds: lists.entry_kinds, systems: lists.systems });
   }
 
-  return { markStudentsLeft, getLeftStudents, getLists, getFleet, getBus, getBusBasic, getEntry, getRepeats, getDailyReport, getMonthlyExpenses, getExpenseDetail, getFees, addFee, updateFee, removeFee, listOutpasses, addOutpass, updateOutpass, returnOutpass, removeOutpass, getFuel, getFuelReport, addFuel, updateFuel, removeFuel, addDieselPrice, removeDieselPrice, getStudents, getStudentReport, getSettings, saveSettings, listBusChanges, addBusChange, updateBusChange, noteBusChangeFee, removeBusChange, addLateTrip, addStudent, updateStudent, removeStudent, addStudents, startAcademicYear, saveStrength, getAdmissionReport, getMovementReport, getVillageFees, setVillageFee, copyVillageFees, loadStudentFees, applySpecialSplit, assignVillage, getTimetable, loadTimetable, addStop, updateStop, updateStopLocation, removeStop, setTripKm, removeTrip, saveDailyReport, saveExpense, addExpenseCategory, setTripTimes, updateTrip, getTyres, addTyres, moveTyres, returnRetread, updateTyreCosts, getTripPlans, checkRepeat, readBillFields, addBusDocument, removeBusDocument, saveEntry, voidEntry, addBus, updateBus, listBuses, listBusRoutes, getChangeLog, importWorkbook, importTemplate };
+  return { applyDueBusMoves, markStudentsLeft, getLeftStudents, getLists, getFleet, getBus, getBusBasic, getEntry, getRepeats, getDailyReport, getMonthlyExpenses, getExpenseDetail, getFees, addFee, updateFee, removeFee, listOutpasses, addOutpass, updateOutpass, returnOutpass, removeOutpass, getFuel, getFuelReport, addFuel, updateFuel, removeFuel, addDieselPrice, removeDieselPrice, getStudents, getStudentReport, getSettings, saveSettings, listBusChanges, addBusChange, updateBusChange, noteBusChangeFee, removeBusChange, addLateTrip, addStudent, updateStudent, removeStudent, addStudents, startAcademicYear, saveStrength, getAdmissionReport, getMovementReport, getVillageFees, setVillageFee, copyVillageFees, loadStudentFees, applySpecialSplit, assignVillage, getTimetable, loadTimetable, addStop, updateStop, updateStopLocation, removeStop, setTripKm, removeTrip, saveDailyReport, saveExpense, addExpenseCategory, setTripTimes, updateTrip, getTyres, addTyres, moveTyres, returnRetread, updateTyreCosts, getTripPlans, checkRepeat, readBillFields, addBusDocument, removeBusDocument, saveEntry, voidEntry, addBus, updateBus, listBuses, listBusRoutes, getChangeLog, importWorkbook, importTemplate };
 }

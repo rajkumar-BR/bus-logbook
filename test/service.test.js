@@ -5,7 +5,7 @@ import { createService } from '../src/service.js';
 function memoryStorage(initial = {}) {
   const tables = Object.fromEntries([
     'Buses', 'Routes', 'Route assignments', 'Daily reports', 'Trips', 'Entries', 'Parts changed',
-    'Workshops', 'Lists', 'Settings', 'Bus documents', 'Change log', 'Tyres', 'Tyre fitments', 'Tyre retreads', 'Trip settings', 'Expense items', 'Bill lines', 'Bus stops', 'Bus trips', 'Fuel records', 'Diesel prices', 'Outpasses', 'Fee collections', 'Student fees', 'Student strength', 'Student roll', 'Village fees', 'Expense categories', 'Students', 'Bus changes',
+    'Workshops', 'Lists', 'Settings', 'Bus documents', 'Change log', 'Tyres', 'Tyre fitments', 'Tyre retreads', 'Trip settings', 'Expense items', 'Bill lines', 'Bus stops', 'Bus trips', 'Fuel records', 'Diesel prices', 'Outpasses', 'Fee collections', 'Student fees', 'Student strength', 'Student roll', 'Village fees', 'Expense categories', 'Students', 'Bus changes', 'Bus moves',
   ].map((tab) => [tab, initial[tab] || []]));
   return {
     tables,
@@ -1773,6 +1773,70 @@ test('the academic year runs April to March, and the fleet spending is added up 
   const fleet = await svc.getFleet();
   assert.deepEqual([fleet.summary.year, fleet.summary.spendYear, fleet.buses[0].spent_year], ['2026-27', 2500, 2500]);
   assert.equal((await at('2027-04-02').getFleet()).summary.spendYear, 0); // a new academic year starts at zero
+});
+
+test('a permanent move: the usual bus, stop and village change, the history is kept, and the fee follows the village term by term', async () => {
+  const storage = memoryStorage({ Buses: [{ bus_no: '01', active: true, status: 'On route' }, { bus_no: '02', active: true, status: 'On route' }] });
+  const service = createService(storage, { today: () => '2026-12-01', user: 'office' });
+  await service.saveSettings({ fee_terms_due: 2 });
+  await service.addStudents([{ name: 'Anu', admission_no: 'M1', class_sec: 'V - A', village: 'Kurur', bus_no: '01' }, { name: 'Babu', admission_no: 'M2', class_sec: 'V - A', village: 'Kurur', bus_no: '01' }, { name: 'Chitra', admission_no: 'M3', class_sec: 'V - A', village: 'Kurur', bus_no: '01' }]);
+  await service.setVillageFee({ village_key: 'kurur', term1_fee: 3000, term2_fee: 3000, term3_fee: 3000 });
+  const { students } = await service.getStudents();
+  const id = (adm) => students.find((x) => x.admission_no === adm).student_id;
+  const detail = async (adm) => (await service.getStudentReport({ detail: true })).detail.find((x) => x.admission_no === adm);
+  // Thenur has its own fee, but only once it is set
+  await assert.rejects(service.addBusChange({ permanent: true, student_id: id('M1'), to_bus_no: '02', move_date: '2026-10-10', village: '' }), /village/);
+  await assert.rejects(service.addBusChange({ permanent: true, student_id: id('M1'), to_bus_no: '01', move_date: '2026-10-10', village: 'Thenur' }), /already on Bus 01/);
+  const mv = await service.addBusChange({ permanent: true, student_id: id('M1'), to_bus_no: '02', move_date: '2026-10-10', village: 'thenur', fee_term: 2, reason: 'Family moved' });
+  assert.deepEqual([mv.permanent, mv.from_bus_no, mv.to_bus_no, mv.from_village, mv.to_village, mv.fee_term, mv.term_fee_amount], [true, '01', '02', 'Kurur', 'Thenur', 2, '']);
+  const now = (await service.getStudents()).students.find((x) => x.admission_no === 'M1');
+  assert.deepEqual([now.bus_no, now.village], ['02', 'Thenur']); // the usual bus and village changed
+  await service.setVillageFee({ village_key: 'thenur', term1_fee: 5000, term2_fee: 5000, term3_fee: 5000 });
+  let a = await detail('M1');
+  assert.deepEqual([a.term1_fee, a.term2_fee, a.term3_fee], [3000, 3000, 5000]); // Term 1 and the move's own term: the old village; Term 3: the new village
+  assert.equal(a.fee_villages, 'Kurur / Kurur / Thenur');
+  assert.equal(a.fee_due, 6000);
+  assert.equal(a.bus_history, 'Bus 01 (Kurur): 1 Apr 2026 – 9 Oct 2026; Bus 02 (Thenur): 10 Oct 2026 – now');
+  assert.match(a.comment || (await service.getStudentReport()).students.find((x) => x.admission_no === 'M1').comment, /Moved from Kurur \(Bus 01\) to Thenur \(Bus 02\) on 2026-10-10: Term 2 fee for management to decide/);
+  // management decides the fee of the term of the move
+  const edited = await service.updateBusChange(mv.move_id, { term_fee_amount: 4000 });
+  assert.deepEqual([edited.changed, edited.term_fee_amount], [true, 4000]);
+  a = await detail('M1');
+  assert.deepEqual([a.term1_fee, a.term2_fee, a.term3_fee, a.fee_due], [3000, 4000, 5000, 7000]);
+  // a move in Term 1: Terms 2 and 3 use the new village
+  await service.addBusChange({ permanent: true, student_id: id('M2'), to_bus_no: '02', move_date: '2026-07-01', village: 'Thenur', fee_term: 1 });
+  const b = await detail('M2');
+  assert.deepEqual([b.term1_fee, b.term2_fee, b.term3_fee], [3000, 5000, 5000]);
+  // a student who did not move is as before, with no history to show
+  const c = await detail('M3');
+  assert.deepEqual([c.term1_fee, c.fee_villages, c.bus_history], [3000, '', '']);
+  // the list on the bus change page shows the moves, newest first, with each student's history; a move is never removed
+  const list = await service.listBusChanges();
+  assert.deepEqual(list.moves.map((x) => [x.admission_no, x.move_date]), [['M1', '2026-10-10'], ['M2', '2026-07-01']]);
+  assert.match(list.moves[0].history, /Bus 01 \(Kurur\)/);
+  assert.equal(list.fee_terms_due, 2);
+  await assert.rejects(service.removeBusChange(mv.move_id), /cannot be removed/);
+  // a move planned for a later day waits for its day: nothing changes until then, and it can be cancelled
+  const plan = await service.addBusChange({ permanent: true, student_id: id('M3'), to_bus_no: '02', move_date: '2026-12-15', village: 'Thenur', fee_term: 2 });
+  assert.deepEqual([plan.state, plan.applied_on], ['Scheduled', '']);
+  assert.deepEqual((await service.getStudents()).students.find((x) => x.admission_no === 'M3').bus_no, '01'); // still on Bus 01
+  assert.equal((await detail('M3')).fee_villages, ''); // and the fee is unchanged
+  await assert.rejects(service.addBusChange({ permanent: true, student_id: id('M3'), to_bus_no: '02', move_date: '2026-12-20', village: 'Thenur' }), /already has a move waiting/);
+  assert.equal((await service.applyDueBusMoves()).applied, 0); // today is 1 December
+  await service.removeBusChange(plan.move_id); // cancelled before its day
+  assert.equal((await service.listBusChanges()).moves.length, 2);
+  const again = await service.addBusChange({ permanent: true, student_id: id('M3'), to_bus_no: '02', move_date: '2026-12-15', village: 'Thenur', fee_term: 2 });
+  const later = createService(storage, { today: () => '2026-12-15', user: 'office' }); // the day comes
+  assert.equal((await later.applyDueBusMoves()).applied, 1);
+  assert.equal((await later.applyDueBusMoves()).applied, 0); // once only
+  const moved = (await later.getStudents()).students.find((x) => x.admission_no === 'M3');
+  assert.deepEqual([moved.bus_no, moved.village], ['02', 'Thenur']);
+  const afterMove = (await later.listBusChanges()).moves.find((x) => x.move_id === again.move_id);
+  assert.deepEqual([afterMove.state, afterMove.from_bus_no, afterMove.applied_on], ['Done', '01', '2026-12-15']);
+  await assert.rejects(later.removeBusChange(again.move_id), /cannot be removed/);
+  // a temporary change is still shown in the history, as temporary
+  await later.addBusChange({ student_id: id('M3'), to_bus_no: '01', from_date: '2026-12-20', to_date: '2026-12-22' });
+  assert.match((await later.getStudentReport({ detail: true })).detail.find((x) => x.admission_no === 'M3').bus_history, /Bus 02 \(Thenur\): 15 Dec 2026 – now; temporarily Bus 01: 20 Dec 2026 – 22 Dec 2026/);
 });
 
 test('KG bus fee: no fee by default; a share set in Settings for the year makes KG students pay that part of the village fee', async () => {

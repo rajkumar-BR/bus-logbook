@@ -54,6 +54,7 @@ const readBill = createBillReader(process.env.ANTHROPIC_API_KEY);
 // Renewal reminder emails (insurance, road tax, permit): one sender address for the whole app (a Gmail account: SMTP_USER and SMTP_PASS; or Resend: RESEND_API_KEY and MAIL_FROM), each school's
 // name shown as the sender and its own reply-to address set on the Users page. REMINDER_KEY lets a daily scheduler start the check.
 const mailer = createMailer(process.env);
+const movesAppliedOn = new Map(); // school id -> the day its due bus moves were last applied
 const REMINDER_KEY = (process.env.REMINDER_KEY || '').trim();
 
 const upload = multer({
@@ -269,6 +270,11 @@ app.use(async (req, res, next) => {
     }
     // every request gets a service that can only see its own organisation's data
     req.service = createService(storage.forSchool(req.user.school_id), { readBill, user: req.user.identifier });
+    // a permanent bus move planned for a later day takes effect on its day: the first request of the day applies the moves that are due
+    const day = indiaToday();
+    if (movesAppliedOn.get(req.user.school_id) !== day) {
+      try { await req.service.applyDueBusMoves(); movesAppliedOn.set(req.user.school_id, day); } catch (err) { console.error('Bus moves due today could not be applied:', err.message); }
+    }
     req.attendance = createAttendance(storage.forSchool(req.user.school_id), { user: req.user.identifier }); // who was on a bus on a trip
     req.savedFilters = createSavedFilters(storage.forSchool(req.user.school_id), { user: req.user.identifier }); // filters saved on a report
     req.staff = createStaff(storage.forSchool(req.user.school_id), { user: req.user.identifier }); // drivers and cleaners: buses, attendance, weekly beta

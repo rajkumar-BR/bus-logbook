@@ -92,6 +92,14 @@ export const TABS = {
     ['from_date', 'date'], ['to_date', 'date'], ['reason', 'text'], ['informed_by', 'text'], ['fee_noted_at', 'datetime'], ['fee_noted_by', 'text'],
     ['record_status', 'text'], ['entered_by', 'text'], ['entered_at', 'datetime'],
   ],
+  // A permanent move of a student to another bus, stop and village (the student's usual bus changes from move_date; the old place is kept, so the history can be read back).
+  // fee_term: the term the move was made in; term_fee_amount: what management decided for that term (blank = the old village's fee). The terms after it use the new village.
+  'Bus moves': [
+    ['school_id', 'text'], ['move_id', 'text'], ['student_id', 'text'], ['move_date', 'date'],
+    ['from_bus_no', 'text'], ['from_stop', 'text'], ['from_village', 'text'], ['to_bus_no', 'text'], ['to_stop', 'text'], ['to_village', 'text'],
+    ['fee_term', 'number'], ['term_fee_amount', 'number'], ['reason', 'text'], ['informed_by', 'text'], ['applied_on', 'date'], // applied_on blank: a move for a later day, not applied yet
+    ['record_status', 'text'], ['entered_by', 'text'], ['entered_at', 'datetime'],
+  ],
   'Fuel records': [
     ['school_id', 'text'], ['fuel_id', 'text'], ['bus_no', 'text'], ['record_type', 'text'], ['full_tank', 'bool'], ['fuel_date', 'date'],
     ['litres', 'number'], ['odometer_km', 'number'], ['fuel_type', 'text'], ['bill_no', 'text'], ['price_per_litre', 'number'], ['amount', 'number'], ['station', 'text'],

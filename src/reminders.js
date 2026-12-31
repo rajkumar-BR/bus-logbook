@@ -104,6 +104,7 @@ export async function runReminders({ storage, accounts, mailer = null, today = i
   const schools = (await accounts.listSchools()).filter((s) => s.status === 'approved');
   for (const school of schools) {
     const own = storage.forSchool(school.school_id);
+    try { await createService(own, { user: 'reminders' }).applyDueBusMoves(); } catch (err) { log(`Bus moves due today for ${school.school_id} could not be applied: ${err.message}`); } // the daily call also puts the permanent bus moves of the day into force
     const cfg = reminderConfig(await own.read('Settings'));
     if (!cfg.on) { result.schools.push({ school_id: school.school_id, due: 0, to: [], sent: false, note: 'reminder emails are switched off in Settings' }); continue; }
     const buses = await createService(own, { user: 'reminders' }).listBuses();
