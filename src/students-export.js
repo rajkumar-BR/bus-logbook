@@ -19,7 +19,7 @@ export async function studentReportWorkbook(report, { village = '', fee = '', cl
     const note = [fee && `bus fee: ${fee}`, source && `fee from: ${source}`, cls && `class ${cls}`, q && `search "${q}"`].filter(Boolean).join(', ');
     ws.addRow([`${v?.village || 'All villages'}: students and bus fee${note ? ` (${note})` : ''} · terms due so far: ${report.fee_terms_due}`]).font = { bold: true, size: 13 };
     ws.addRow([]);
-    ws.addRow(['Student', 'Admission no', 'Class', 'Bus', 'Village', 'Stop', 'Term 1 fee', 'Term 2 fee', 'Term 3 fee', 'Fee from', 'Due so far', 'Paid', 'Pending this year', 'From earlier years', 'Total pending', 'Bus fee', 'Comments']).font = { bold: true };
+    ws.addRow(['Student', 'Admission no', 'Class', 'Bus', 'Village', 'Stop', 'Term 1 fee', 'Term 2 fee', 'Term 3 fee', 'Fee from', 'Due so far', 'Paid', 'Pending this academic year', 'From earlier academic years', 'Total pending', 'Bus fee', 'Comments']).font = { bold: true };
     const students = filterVillageStudents(report, { village, fee, class: cls, q, source, filters });
     for (const x of students) ws.addRow([x.name, x.admission_no, x.class_sec, x.bus_no ? busName(x.bus_no) : '', x.village, x.stop, x.fee_terms?.[0] ?? '', x.fee_terms?.[1] ?? '', x.fee_terms?.[2] ?? '', x.rate_source || 'No fee', x.fee_due ?? '', x.fee_paid ?? '', x.fee_pending ?? '', x.fee_prev_pending || '', x.fee_total_pending ?? '', x.fee, x.comment]);
     const total = (k) => students.reduce((a, x) => a + (Number(x[k]) || 0), 0);

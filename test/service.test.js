@@ -724,17 +724,21 @@ test('monthly expenses are totalled per bus and month, split by category', async
       { expense_id: 'X1', expense_date: '2026-10-09', bus_no: '01', category: 'Diesel / petrol', amount: 2000 },
       { expense_id: 'X2', expense_date: '2026-11-02', bus_no: '02', category: 'Diesel / petrol', amount: 700 },
       { expense_id: 'X3', expense_date: '2025-10-02', bus_no: '02', category: 'Diesel / petrol', amount: 900 },
+      { expense_id: 'X4', expense_date: '2027-02-14', bus_no: '01', category: 'Diesel / petrol', amount: 100 }, // February 2027 is in the academic year 2026-27
+      { expense_id: 'X5', expense_date: '2026-03-31', bus_no: '02', category: 'Diesel / petrol', amount: 50 }, // and 31 March 2026 in 2025-26
     ],
   });
   const service = createService(storage, { today: () => '2026-11-19', user: 'test' });
   const r = await service.getMonthlyExpenses('2026');
   assert.equal(r.months.length, 12);
-  assert.equal(r.months[9].buses['01'].total, 2500);
-  assert.equal(r.months[9].buses['01'].by_category['Diesel / petrol'], 2000);
-  assert.equal(r.months[10].buses['02'].total, 700);
-  assert.equal(r.months[9].buses['02'], undefined);
+  assert.deepEqual([r.months[0].month, r.months[8].month, r.months[9].month, r.months[11].month], ['2026-04', '2026-12', '2027-01', '2027-03']); // April first, March last
+  assert.equal(r.months[6].buses['01'].total, 2500); // October
+  assert.equal(r.months[6].buses['01'].by_category['Diesel / petrol'], 2000);
+  assert.equal(r.months[7].buses['02'].total, 700); // November
+  assert.equal(r.months[6].buses['02'], undefined);
   assert.deepEqual(r.years, ['2026', '2025']);
-  assert.deepEqual(r.yearly.map((y) => [y.year, y.buses['01']?.total, y.buses['02']?.total]), [['2025', undefined, 900], ['2026', 2500, 700]]);
+  assert.equal(r.months[10].buses['01'].total, 100); // February
+  assert.deepEqual(r.yearly.map((y) => [y.year, y.buses['01']?.total, y.buses['02']?.total]), [['2025', undefined, 950], ['2026', 2600, 700]]);
 });
 
 test('expense detail lists every expense of a bus in a period', async () => {
@@ -1120,7 +1124,7 @@ test('fees collected are saved per bus with the date, listed newest first, and c
   assert.deepEqual([a.amount, a.note, a.term, b.amount], [40000, 'first term', 'Term 1', 38000.46]);
   const f = await service.getFees('01');
   assert.deepEqual(f.records.map((r) => r.collected_date), ['2026-09-15', '2026-06-02', '2025-06-05']);
-  assert.deepEqual([f.summary.year, f.summary.year_total, f.summary.total, f.summary.count], ['2026', 78000.46, 178000.46, 3]); // this year's total counts the dates in this year only
+  assert.deepEqual([f.summary.year, f.summary.year_total, f.summary.total, f.summary.count], ['2026-27', 78000.46, 178000.46, 3]); // this academic year's total counts the dates from 1 April 2026 to 31 March 2027 only
   assert.equal((await service.getFees('02')).records.length, 1);
   const edit = await service.updateFee(a.fee_id, { collected_date: '2026-06-02', term: 'Term 1', amount: 42000, note: 'first term' });
   assert.deepEqual([edit.changed, edit.amount], [true, 42000]);
@@ -1315,7 +1319,7 @@ test('every kind of expense lands in the reports, the charts, the expense detail
   const total = 50 + 100 + 200 + 300 + 400 + 500 + 600 + 700 + 800 + 900 + 1000 + 1100 + 1200 + 1300 + 1400 + 1500 + 1600 + 1700;
   const names = ['Driver weekly salary', 'Driver beta', 'Cleaner weekly salary', 'Cleaner beta', 'Daily running', 'Parking fee', 'Insurance', 'F.C - expense', 'Road tax', 'Green tax', 'Broker expense', 'Permit fee', 'Permit', 'Diesel / petrol', 'Engine oil', 'Brake oil', 'Toll pass', 'Brakes'];
   const report = await service.getDailyReport('2026-11-01', '2026-11-30', '01');
-  const month = (await service.getMonthlyExpenses('2026')).months[10].buses['01'];
+  const month = (await service.getMonthlyExpenses('2026')).months[7].buses['01'];
   const detail = await service.getExpenseDetail('01', '2026-11-01', '2026-11-30');
   const fleet = (await service.getFleet()).buses[0];
   assert.deepEqual(Object.keys(report.summary.by_category).sort(), [...names].sort());
@@ -1755,6 +1759,20 @@ test('settings: the renewal reminder days are saved for the school and checked',
   await assert.rejects(service.saveSettings({ reminders: { first_days: 4, daily_before: 5 } }), /at least as many days/);
   await assert.rejects(service.saveSettings({ reminders: { daily_after: 500 } }), /whole number from 0 to 90/);
   assert.equal((await service.saveSettings({ reminders: { on: false } })).reminders.on, false);
+});
+
+test('the academic year runs April to March, and the fleet spending is added up for it', async () => {
+  const storage = memoryStorage({ Buses: [{ bus_no: '01', active: true, status: 'On route' }] });
+  const at = (day) => createService(storage, { today: () => day, user: 'office' });
+  for (const [day, year] of [['2027-03-31', '2026-27'], ['2027-04-01', '2027-28'], ['2026-04-01', '2026-27'], ['2026-03-31', '2025-26']]) {
+    assert.equal((await at(day).getSettings()).current_academic_year, year, day);
+  }
+  const svc = at('2026-12-01');
+  await svc.saveEntry({ bus_no: '01', kind: 'Repair', date_in: '2026-02-10', date_out: '2026-02-10', problem_reported: 'x', total_cost: 1000, lines: [{ category: 'Brakes' }] }); // January to March 2026: last academic year
+  await svc.saveEntry({ bus_no: '01', kind: 'Repair', date_in: '2026-05-10', date_out: '2026-05-10', problem_reported: 'x', total_cost: 2500, lines: [{ category: 'Brakes' }] });
+  const fleet = await svc.getFleet();
+  assert.deepEqual([fleet.summary.year, fleet.summary.spendYear, fleet.buses[0].spent_year], ['2026-27', 2500, 2500]);
+  assert.equal((await at('2027-04-02').getFleet()).summary.spendYear, 0); // a new academic year starts at zero
 });
 
 test('KG bus fee: no fee by default; a share set in Settings for the year makes KG students pay that part of the village fee', async () => {

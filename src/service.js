@@ -186,8 +186,10 @@ export function createService(storage, { readBill = null, today = localToday, us
   }
 
   // Everything spent on a bus in a year: bills (repairs, services, tyres) plus what was added as expenses (diesel, salary, insurance…) and typed in daily reports
+  // (the year is an academic year like 2026-27: 1 April 2026 to 31 March 2027)
+  const inAcademicYear = (date, year) => { const a = Number(String(year).slice(0, 4)); const x = String(date || '').slice(0, 10); return x >= `${a}-04-01` && x <= `${a + 1}-03-31`; };
   const spendInYear = (d, busNo, year) => {
-    const sum = (rows, dateKey, amountKey) => rows.filter((r) => (!busNo || r.bus_no === busNo) && String(r[dateKey] || '').startsWith(year)).reduce((a, r) => a + (Number(r[amountKey]) || 0), 0);
+    const sum = (rows, dateKey, amountKey) => rows.filter((r) => (!busNo || r.bus_no === busNo) && inAcademicYear(r[dateKey], year)).reduce((a, r) => a + (Number(r[amountKey]) || 0), 0);
     return sum(d.entries, 'date_in', 'total_cost') + sum(d.expenseItems, 'expense_date', 'amount') + sum(d.dailyReports, 'report_date', 'expenses');
   };
 
@@ -207,7 +209,7 @@ export function createService(storage, { readBill = null, today = localToday, us
   async function getFleet() {
     const d = await load();
     const t = today();
-    const year = t.slice(0, 4);
+    const year = academicYearOf(t); // spending is added up for the academic year, 1 April to 31 March
     // a tyre change is a tyre taken off the bus for repair, retreading or scrap (moving it to another wheel is not one)
     const [fitments, stopRows, fuelRows] = await (storage.readMany ? storage.readMany(['Tyre fitments', 'Bus stops', 'Fuel records']) : Promise.all([storage.read('Tyre fitments'), storage.read('Bus stops'), storage.read('Fuel records')]));
     // each bus's mileage at its last full-tank fill: km since the previous full tank / litres put in since then (the interval that ended at the latest
@@ -222,7 +224,7 @@ export function createService(storage, { readBill = null, today = localToday, us
     const driverOf = {};
     const customKind = (busNo, name) => d.customCategories.find((c) => c.bus_no === busNo && c.name === name)?.kind;
     for (const a of expenseAtoms(d)) {
-      if (!String(a.date || '').startsWith(year)) continue;
+      if (!inAcademicYear(a.date, year)) continue;
       const amount = Number(a.amount) || 0;
       const kind = customKind(a.bus_no, a.category);
       if (FUEL_EXPENSE_CATEGORIES.includes(a.category) || kind === 'fuel') fuelOf[a.bus_no] = (fuelOf[a.bus_no] || 0) + amount;
@@ -333,7 +335,7 @@ export function createService(storage, { readBill = null, today = localToday, us
         service: { state: svc.state, kmLeft: svc.kmLeft ?? null, daysLeft: svc.daysLeft ?? null },
         spent_since_service: spent.total,
         spent_since_date: spent.since ? spent.since.date_in : null,
-        spent_year: spendInYear(d, busNo, t.slice(0, 4)),
+        spent_year: spendInYear(d, busNo, academicYearOf(t)),
         repairs12: L.repairsInLastYear(be, t).length,
         fitness_until: docDate('Fitness certificate'),
         insurance_until: docDate('Insurance'),
@@ -494,14 +496,15 @@ export function createService(storage, { readBill = null, today = localToday, us
     for (const r of d.dailyReports) yield { bus_no: r.bus_no, date: r.report_date, category: DAILY_EXPENSE, amount: r.expenses };
   }
 
-  // Expenses per bus per month of a year, split by category: bills (by their lines), added expenses and the plain daily running total.
+  // Expenses per bus per month of an academic year (April to March; the year is the year it starts in, 2026 for 2026-27), split by category: bills (by their lines), added expenses and the plain daily running total.
   async function getMonthlyExpenses(yearInput = '') {
     const d = await load();
-    const year = /^\d{4}$/.test(String(yearInput)) ? String(yearInput) : today().slice(0, 4);
+    const startOf = (date) => { const y = Number(String(date).slice(0, 4)); return String(Number(String(date).slice(5, 7)) >= 4 ? y : y - 1); }; // the academic year a date is in
+    const year = /^\d{4}$/.test(String(yearInput)) ? String(yearInput) : startOf(today());
     const buses = activeBuses(d);
     const known = new Set(buses.map((b) => b.bus_no));
-    const years = new Set([today().slice(0, 4)]);
-    const months = Array.from({ length: 12 }, (_, i) => ({ month: `${year}-${String(i + 1).padStart(2, '0')}`, buses: {} }));
+    const years = new Set([startOf(today())]);
+    const months = Array.from({ length: 12 }, (_, i) => { const m = ((3 + i) % 12) + 1; return { month: `${Number(year) + (m >= 4 ? 0 : 1)}-${String(m).padStart(2, '0')}`, buses: {} }; }); // April first, March last
     const yearly = {};
     const tally = (slot, busNo, category, value) => {
       const bus = slot[busNo] || (slot[busNo] = { total: 0, by_category: {} });
@@ -512,10 +515,10 @@ export function createService(storage, { readBill = null, today = localToday, us
       const value = Number(amount) || 0;
       const text = String(date || '');
       if (!known.has(busNo) || !value || !/^\d{4}-\d{2}/.test(text)) return;
-      const y = text.slice(0, 4);
+      const y = startOf(text);
       years.add(y);
       tally(yearly[y] || (yearly[y] = {}), busNo, category, value);
-      if (y === year) tally(months[Number(text.slice(5, 7)) - 1].buses, busNo, category, value);
+      if (y === year) tally(months[(Number(text.slice(5, 7)) + 8) % 12].buses, busNo, category, value);
     };
     for (const a of expenseAtoms(d)) add(a.bus_no, a.date, a.category, a.amount);
     return { year, years: [...years].sort().reverse(), yearly: [...years].sort().map((y) => ({ year: y, buses: yearly[y] || {} })), buses: buses.map((b) => ({ bus_no: b.bus_no, label: busLabel(d, b) })), months };
@@ -1689,10 +1692,10 @@ export function createService(storage, { readBill = null, today = localToday, us
     const records = liveFees(await storage.read('Fee collections')).filter((r) => r.bus_no === bus.bus_no)
       .map((r) => ({ ...publicFee(r), student_name: byAdm.get(String(r.admission_no))?.name || '', class_sec: byAdm.get(String(r.admission_no))?.class_sec || '', kind: kinds.get(r.fee_id) || '', fee_year: feeYears.get(r.fee_id) || '' }))
       .sort((a, b) => b.collected_date.localeCompare(a.collected_date) || b.fee_id.localeCompare(a.fee_id)); // newest first
-    const year = today().slice(0, 4);
+    const year = academicYearOf(today());
     const sum = (rows) => Math.round(rows.reduce((a, r) => a + r.amount, 0) * 100) / 100;
     const students = allStudents.filter((s) => s.bus_no === bus.bus_no && s.admission_no).map((s) => ({ admission_no: String(s.admission_no), name: s.name, class_sec: s.class_sec || '' })).sort((a, b) => a.name.localeCompare(b.name));
-    return { bus_no: bus.bus_no, records, students, terms: FEE_TERMS, fee_years: [...new Set([academicYearOf(today()), previousYear(academicYearOf(today())), ...feeYears.values()])].sort().reverse(), current_fee_year: academicYearOf(today()), summary: { year, year_total: sum(records.filter((r) => r.collected_date.startsWith(year))), total: sum(records), count: records.length }, today: today() };
+    return { bus_no: bus.bus_no, records, students, terms: FEE_TERMS, fee_years: [...new Set([academicYearOf(today()), previousYear(academicYearOf(today())), ...feeYears.values()])].sort().reverse(), current_fee_year: academicYearOf(today()), summary: { year, year_total: sum(records.filter((r) => inAcademicYear(r.collected_date, year))), total: sum(records), count: records.length }, today: today() };
   }
 
   async function addFee(busNo, input) {
@@ -2090,8 +2093,8 @@ export function createService(storage, { readBill = null, today = localToday, us
   };
   const YEAR = /^(\d{4})-(\d{2})$/;
   const checkYear = (year) => { const m = String(year || '').match(YEAR); if (!m || (Number(m[1]) + 1) % 100 !== Number(m[2])) throw new UserError('Write the academic year like 2026-27.'); return String(year); };
-  // the academic year runs from June to May: today's date says which one it is (June 2026 to May 2027 is 2026-27)
-  const academicYearOf = (date) => { const [y, m] = String(date).split('-').map(Number); const start = m >= 6 ? y : y - 1; return `${start}-${String(start + 1).slice(2)}`; };
+  // the academic year runs from April to March: today's date says which one it is (April 2026 to March 2027 is 2026-27)
+  const academicYearOf = (date) => { const [y, m] = String(date).split('-').map(Number); const start = m >= 4 ? y : y - 1; return `${start}-${String(start + 1).slice(2)}`; };
   const previousYear = (year) => { const y = Number(year.slice(0, 4)) - 1; return `${y}-${String(y + 1).slice(2)}`; };
   const saveStrengthRows = (tx, year, students, now) => {
     tx.update('Student strength', (r) => r.academic_year === year && r.record_status !== 'Removed', { record_status: 'Removed' }); // a year saved again replaces the earlier figures
@@ -2190,7 +2193,7 @@ export function createService(storage, { readBill = null, today = localToday, us
     const describe = (settingRows, studentRows) => {
       const set = settingsOf(settingRows);
       const plan = planPromotion(liveStudents(studentRows), lateClassesOf(set));
-      if (year && String(set.academic_year || '') === year) throw new UserError(`The academic year ${year} has already been started. Students move up only once a year.`);
+      if (year && String(set.academic_year || '') === year) throw new UserError(`The academic year ${year} has already been started. Students move up only once an academic year.`);
       return { plan, current_year: String(set.academic_year || ''), late_classes: lateClassesOf(set) };
     };
     const brief = (s) => ({ student_id: s.student_id, name: s.name, admission_no: s.admission_no, class_sec: s.class_sec, bus_no: s.bus_no || '' });
@@ -2338,7 +2341,7 @@ export function createService(storage, { readBill = null, today = localToday, us
   // The bus fee of each village for one term (and the special fee of classes X and XII). A student is linked to it by their village.
   // the fee of each of the 3 terms (a village saved before the terms had their own fee has the same fee for all three)
   const rateTerms = (r) => [1, 2, 3].map((i) => Number(r[`term${i}_fee`]) || Number(r.term_fee) || 0);
-  // Fees are kept for each academic year (June to May). What was saved before the years were kept belongs to the year the fees were first entered.
+  // Fees are kept for each academic year (April to March). What was saved before the years were kept belongs to the year the fees were first entered.
   const FIRST_FEE_YEAR = '2026-27';
   const yearOfRow = (r) => r.academic_year || FIRST_FEE_YEAR;
   // the special fee of classes X and XII for each term (a village saved with one special fee has it for all three terms)
@@ -2420,7 +2423,7 @@ export function createService(storage, { readBill = null, today = localToday, us
   async function copyVillageFees(input = {}) {
     const from = checkYear(input.from);
     const to = checkYear(input.to);
-    if (from === to) throw new UserError('Choose two different years.');
+    if (from === to) throw new UserError('Choose two different academic years.');
     const now = localNow();
     return storage.transact((tx) => {
       const rows = tx.read('Village fees').filter((r) => r.record_status !== 'Removed' && r.village_key);
@@ -2975,7 +2978,7 @@ export function createService(storage, { readBill = null, today = localToday, us
     };
     const routeNameIn = String(input.route_name || '').trim();
     if (!/^[A-Za-z0-9-]{1,10}$/.test(b.bus_no)) throw new UserError('Bus number should be short, like 04 or 11A.');
-    if (b.year && !(b.year > 1980 && b.year <= Number(today().slice(0, 4)) + 1)) throw new UserError('Check the year.');
+    if (b.year && !(b.year > 1980 && b.year <= Number(today().slice(0, 4)) + 1)) throw new UserError('Check the model year.');
     const now = localNow();
     return storage.transact((tx) => {
       if (tx.read('Buses').some((x) => x.bus_no === b.bus_no)) throw new UserError(`Bus ${b.bus_no} already exists.`);

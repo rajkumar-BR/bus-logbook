@@ -7,6 +7,21 @@ const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const main = $('#main');
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+// The academic year runs from April to March. It is named by the year it starts in (2026 is the academic year 2026-27, 1 April 2026 to 31 March 2027).
+const acadStart = (date) => { const y = Number(String(date).slice(0, 4)); return Number(String(date).slice(5, 7)) >= 4 ? y : y - 1; }; // the academic year a date is in
+const acadLabel = (start) => `${Number(start)}-${String(Number(start) + 1).slice(2)}`;
+const ACAD_MONTHS = [4, 5, 6, 7, 8, 9, 10, 11, 12, 1, 2, 3]; // April first, March last
+const acadMonthYear = (start, month) => (Number(month) >= 4 ? Number(start) : Number(start) + 1); // the calendar year of a month of the academic year
+const acadMonthOptions = () => ACAD_MONTHS.map((m) => [m, MONTH_FULL[m - 1]]);
+const acadYearOptions = (current) => Array.from({ length: 6 }, (_, i) => [current - i, acadLabel(current - i)]);
+// the first and last day of one month of an academic year, or of the whole academic year
+const acadRange = (start, month, whole) => {
+  const pad = (n) => String(n).padStart(2, '0');
+  if (whole) return { from: `${start}-04-01`, to: `${Number(start) + 1}-03-31` };
+  const y = acadMonthYear(start, month);
+  return { from: `${y}-${pad(month)}-01`, to: `${y}-${pad(month)}-${pad(new Date(y, month, 0).getDate())}` };
+};
+const acadName = (start, month, whole) => (whole ? `Academic year ${acadLabel(start)}` : `${MONTH_FULL[month - 1]} ${acadMonthYear(start, month)}`);
 
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const inr = (n) => '₹' + Number(n || 0).toLocaleString('en-IN');
@@ -231,12 +246,12 @@ async function viewFleet() {
       <div><div class="n" style="color:var(--crit)">${s.inWorkshop}</div><div class="d">In workshop</div></div>
       <div><div class="n" style="color:var(--warn)">${s.dueSoon}</div><div class="d">Service due or overdue</div></div>
       <div><div class="n">${s.repairs12}</div><div class="d">Repairs in last 12 months</div></div>
-      <div><div class="n">${inr(s.spendYear)}</div><div class="d" title="Current year: ${esc(s.year)}">Total spent in the current year, all expenses</div></div>
+      <div><div class="n">${inr(s.spendYear)}</div><div class="d" title="Academic year ${esc(s.year)}: 1 April to 31 March">Total spent this academic year, all expenses</div></div>
     </div>
     <div class="panel">
-      <div class="panel-h"><h2>All buses</h2><span class="hint" title="Current year: ${esc(s.year)}">Current year spending: Fuel = diesel and petrol · Driver = driver and cleaner salary and beta · Bus = everything else · Mileage = km per litre at the last full-tank fill (red below the bus's lowest mileage) · last and next service are on the Buses page</span></div>
+      <div class="panel-h"><h2>All buses</h2><span class="hint" title="Academic year ${esc(s.year)}: 1 April to 31 March">This academic year's spending: Fuel = diesel and petrol · Driver = driver and cleaner salary and beta · Bus = everything else · Mileage = km per litre at the last full-tank fill (red below the bus's lowest mileage) · last and next service are on the Buses page</span></div>
       <div class="tbl-wrap"><table class="fleet">
-        <thead><tr><th>Bus</th><th>Route</th><th>Tyre changes</th><th title="Diesel and petrol bought in the current year (${esc(s.year)})">Fuel expense</th><th title="Kilometres per litre at the bus's last full-tank fill (the km since the previous full tank ÷ the litres put in), from the odometer readings on the fuel records. Green: ${esc(d.mileage_bands.good)} or more · orange: ${esc(d.mileage_bands.average)} to ${esc(d.mileage_bands.good)} · red: under ${esc(d.mileage_bands.average)}">Mileage</th><th title="Everything else spent on the bus in the current year (${esc(s.year)}): repairs, services, tyres, insurance, tax, tolls and other costs">Bus expense</th><th title="Driver and cleaner salary and beta in the current year (${esc(s.year)})">Driver expense</th><th title="Yearly: everything spent on the bus in the current year (${esc(s.year)}) ÷ the students on the bus (from its timetable)">Cost / student · current year</th><th>Repairs · 12 mo</th><th>Watch</th></tr></thead>
+        <thead><tr><th>Bus</th><th>Route</th><th>Tyre changes</th><th title="Diesel and petrol bought in the academic year ${esc(s.year)} (1 April to 31 March)">Fuel expense</th><th title="Kilometres per litre at the bus's last full-tank fill (the km since the previous full tank ÷ the litres put in), from the odometer readings on the fuel records. Green: ${esc(d.mileage_bands.good)} or more · orange: ${esc(d.mileage_bands.average)} to ${esc(d.mileage_bands.good)} · red: under ${esc(d.mileage_bands.average)}">Mileage</th><th title="Everything else spent on the bus in the academic year ${esc(s.year)} (1 April to 31 March): repairs, services, tyres, insurance, tax, tolls and other costs">Bus expense</th><th title="Driver and cleaner salary and beta in the academic year ${esc(s.year)} (1 April to 31 March)">Driver expense</th><th title="Academic year: everything spent on the bus in the academic year ${esc(s.year)} (1 April to 31 March) ÷ the students on the bus (from its timetable)">Cost / student · current academic year</th><th>Repairs · 12 mo</th><th>Watch</th></tr></thead>
         <tbody>${d.buses.map((b) => `
           <tr data-go="#bus/${encodeURIComponent(b.bus_no)}" tabindex="0">
             <td><span class="busno">${esc(busShort(b.bus_no))}</span></td>
@@ -584,12 +599,12 @@ async function viewCharts(arg = '') {
   const yearlyView = viewPart === 'yearly';
   const todayDate = new Date().toLocaleDateString('en-CA');
   const month = /^(0?[1-9]|1[0-2])$/.test(monthPart) ? Number(monthPart) : Number(todayDate.slice(5, 7));
-  const data = await api(`/api/reports/monthly-expenses?year=${encodeURIComponent(yearPart || todayDate.slice(0, 4))}`);
+  const data = await api(`/api/reports/monthly-expenses?year=${encodeURIComponent(yearPart || acadStart(todayDate))}`);
   const busNos = data.buses.map((b) => b.bus_no);
   const colorOf = (busNo) => CHART_COLORS[busNos.indexOf(busNo) % CHART_COLORS.length];
   const selBus = busNos.includes(busPart) ? busPart : '';
-  const periodBuses = yearlyView ? (data.yearly.find((y) => y.year === data.year)?.buses || {}) : data.months[month - 1].buses;
-  const periodName = yearlyView ? data.year : `${MONTH_FULL[month - 1]} ${data.year}`;
+  const periodBuses = yearlyView ? (data.yearly.find((y) => y.year === data.year)?.buses || {}) : (data.months.find((m) => Number(m.month.slice(5, 7)) === month)?.buses || {});
+  const periodName = acadName(data.year, month, yearlyView);
   const go = (over = {}) => {
     const v = { view: yearlyView ? 'yearly' : 'monthly', year: data.year, month, bus: '', ...over };
     location.hash = `#charts/${encodeURIComponent(`${v.view}!${v.year}!${v.month}!${v.bus}`)}`;
@@ -634,13 +649,13 @@ async function viewCharts(arg = '') {
     <div class="topbar"><div><h1>Charts</h1><p class="sub">Expenses of every bus, bills included · click a bar to see that bus's expenses by category</p></div></div>
     <form class="report-filter" id="chart-filter">
       ${sel('chart-kind', 'Chart', [['expenses', 'Expenses'], ['fuel', 'Fuel & mileage']], 'expenses')}
-      ${sel('chart-view', 'View', [['monthly', 'Monthly'], ['yearly', 'Yearly']], yearlyView ? 'yearly' : 'monthly')}
-      ${yearlyView ? '' : sel('chart-month', 'Month', MONTH_FULL.map((n, i) => [i + 1, n]), month)}
-      ${sel('chart-year', 'Year', data.years.map((y) => [y, y]), data.year)}
+      ${sel('chart-view', 'View', [['monthly', 'Monthly'], ['yearly', 'Academic year']], yearlyView ? 'yearly' : 'monthly')}
+      ${yearlyView ? '' : sel('chart-month', 'Month', acadMonthOptions(), month)}
+      ${sel('chart-year', 'Academic year', data.years.map((y) => [y, acadLabel(y)]), data.year)}
     </form>
     <div class="panel report-panel">
-      <div class="panel-h"><h2>${yearlyView ? 'Yearly' : 'Monthly'} expenses by bus · ${esc(periodName)}</h2><span class="hint">All buses together: ${inr(grand)}</span></div>
-      <div class="chart-scroll"><svg viewBox="0 0 ${W} ${H}" class="barchart" role="group" aria-label="${yearlyView ? 'Yearly' : 'Monthly'} expenses of each bus">${axis}${bars}</svg></div>
+      <div class="panel-h"><h2>${yearlyView ? 'Academic year' : 'Monthly'} expenses by bus · ${esc(periodName)}</h2><span class="hint">All buses together: ${inr(grand)}</span></div>
+      <div class="chart-scroll"><svg viewBox="0 0 ${W} ${H}" class="barchart" role="group" aria-label="${yearlyView ? 'Academic year' : 'Monthly'} expenses of each bus">${axis}${bars}</svg></div>
     </div>
     <div class="panel report-panel" id="pie-panel">${pie}</div>`;
 
@@ -660,20 +675,18 @@ async function viewFuelChart(parts) {
   const [viewPart = '', yearPart = '', monthPart = '', busPart = '', , metricPart = ''] = parts;
   const yearly = viewPart === 'yearly';
   const todayDate = new Date().toLocaleDateString('en-CA');
-  const thisYear = Number(todayDate.slice(0, 4));
+  const thisYear = acadStart(todayDate);
   const year = /^\d{4}$/.test(yearPart) ? Number(yearPart) : thisYear;
   const month = /^(0?[1-9]|1[0-2])$/.test(monthPart) ? Number(monthPart) : Number(todayDate.slice(5, 7));
   const METRICS = { mileage: { label: 'Mileage (km per litre)', short: 'Mileage', unit: 'km/L' }, litres: { label: 'Diesel / petrol bought (litres)', short: 'Diesel / petrol bought', unit: 'L' }, cost: { label: 'Fuel cost (₹)', short: 'Fuel cost', unit: '₹' } };
   const metric = METRICS[metricPart] ? metricPart : 'mileage';
-  const pad = (n) => String(n).padStart(2, '0');
-  const from = yearly ? `${year}-01-01` : `${year}-${pad(month)}-01`;
-  const to = yearly ? `${year}-12-31` : `${year}-${pad(month)}-${pad(new Date(year, month, 0).getDate())}`;
+  const { from, to } = acadRange(year, month, yearly);
   const report = await api(`/api/reports/fuel?start_date=${from}&end_date=${to}`);
   const rows = report.buses;
   const busNos = rows.map((b) => b.bus_no);
   const colorOf = (busNo) => CHART_COLORS[busNos.indexOf(busNo) % CHART_COLORS.length];
   const selBus = busNos.includes(busPart) ? busPart : '';
-  const periodName = yearly ? String(year) : `${MONTH_FULL[month - 1]} ${year}`;
+  const periodName = acadName(year, month, yearly);
   const valueOf = (b) => (metric === 'mileage' ? Number(b.mileage) || 0 : metric === 'litres' ? b.litres : b.amount);
   const go = (over = {}) => {
     const v = { view: yearly ? 'yearly' : 'monthly', year, month, bus: '', metric, ...over };
@@ -723,9 +736,9 @@ async function viewFuelChart(parts) {
     <form class="report-filter" id="chart-filter">
       ${sel('chart-kind', 'Chart', [['expenses', 'Expenses'], ['fuel', 'Fuel & mileage']], 'fuel')}
       ${sel('chart-metric', 'Show', Object.entries(METRICS).map(([k, m]) => [k, m.label]), metric)}
-      ${sel('chart-view', 'View', [['monthly', 'Monthly'], ['yearly', 'Yearly']], yearly ? 'yearly' : 'monthly')}
-      ${yearly ? '' : sel('chart-month', 'Month', MONTH_FULL.map((n, i) => [i + 1, n]), month)}
-      ${sel('chart-year', 'Year', Array.from({ length: 6 }, (_, i) => [thisYear - i, thisYear - i]), year)}
+      ${sel('chart-view', 'View', [['monthly', 'Monthly'], ['yearly', 'Academic year']], yearly ? 'yearly' : 'monthly')}
+      ${yearly ? '' : sel('chart-month', 'Month', acadMonthOptions(), month)}
+      ${sel('chart-year', 'Academic year', acadYearOptions(thisYear), year)}
     </form>
     <div class="panel report-panel">
       <div class="panel-h"><h2>${esc(METRICS[metric].short)} by bus · ${esc(periodName)}</h2><span class="hint">${metric === 'mileage' ? 'km per litre, higher is better · ≈ is an estimate (tank not marked full)' : 'All buses together: ' + (metric === 'cost' ? inr(report.totals.amount) : `${Number(report.totals.litres).toLocaleString('en-IN')} L`)}</span></div>
@@ -788,21 +801,22 @@ function deltaHtml(cur, prev, { good = false, money = true, unit = '', title = '
   return `<div class="delta${tone}" title="${esc(title)}">${d > 0 ? '▲' : '▼'} ${size}${pct}</div>`;
 }
 function rangeFilterHtml(p, view, range, lists, selectedBus) {
-  const thisYear = Number(new Date().toLocaleDateString('en-CA').slice(0, 4));
+  const thisYear = acadStart(new Date().toLocaleDateString('en-CA'));
   const one = (id, label, ym) => {
     const [y, m] = ym.split('-').map(Number);
-    const years = [...new Set([...Array.from({ length: 6 }, (_, i) => thisYear - i), y])].sort((a, b) => b - a);
-    return `<div class="fgroup"><label for="${id}-m">${label}</label><select id="${id}-m">${MONTH_FULL.map((n, i) => `<option value="${i + 1}" ${i + 1 === m ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
-      <div class="fgroup"><label for="${id}-y">${label} year</label><select id="${id}-y">${years.map((yy) => `<option ${yy === y ? 'selected' : ''}>${yy}</option>`).join('')}</select></div>`;
+    const start = m >= 4 ? y : y - 1; // the academic year of this month
+    const years = [...new Set([...Array.from({ length: 6 }, (_, i) => thisYear - i), start])].sort((a, b) => b - a);
+    return `<div class="fgroup"><label for="${id}-m">${label}</label><select id="${id}-m">${ACAD_MONTHS.map((mm) => `<option value="${mm}" ${mm === m ? 'selected' : ''}>${MONTH_FULL[mm - 1]}</option>`).join('')}</select></div>
+      <div class="fgroup"><label for="${id}-y">${label} academic year</label><select id="${id}-y">${years.map((yy) => `<option value="${yy}" ${yy === start ? 'selected' : ''}>${acadLabel(yy)}</option>`).join('')}</select></div>`;
   };
   return `<form class="report-filter" id="${p}-filter">
-    <div class="fgroup"><label for="${p}-view">View</label><select id="${p}-view"><option value="monthly">Monthly</option><option value="yearly">Yearly</option><option value="between" selected>Between months</option></select></div>
+    <div class="fgroup"><label for="${p}-view">View</label><select id="${p}-view"><option value="monthly">Monthly</option><option value="yearly">Academic year</option><option value="between" selected>Between months</option></select></div>
     ${one(`${p}-from`, 'From', range.from)}${one(`${p}-to`, 'To', range.to)}
     <div class="fgroup"><label for="${p}-bus">Bus</label><select id="${p}-bus"><option value="">All buses</option>${lists.buses.map((bus) => `<option value="${esc(bus.bus_no)}" ${bus.bus_no === selectedBus ? 'selected' : ''}>${esc(bus.label)}</option>`).join('')}</select></div>
   </form>`;
 }
 function wireRangeFilter(p, base) {
-  const ym = (id) => ymOf($(`#${id}-y`).value, $(`#${id}-m`).value);
+  const ym = (id) => ymOf(acadMonthYear($(`#${id}-y`).value, $(`#${id}-m`).value), $(`#${id}-m`).value); // the academic year and the month give the calendar year
   const go = () => { location.hash = `#${base}/${encodeURIComponent(`between!${ym(`${p}-from`)}!${ym(`${p}-to`)}!${$(`#${p}-bus`).value}`)}`; };
   for (const id of ['from-m', 'from-y', 'to-m', 'to-y', 'bus']) $(`#${p}-${id}`).addEventListener('change', go);
   $(`#${p}-view`).addEventListener('change', (e) => { location.hash = `#${base}/${encodeURIComponent(`${e.target.value}!!!${$(`#${p}-bus`).value}`)}`; });
@@ -943,16 +957,14 @@ async function viewMonthlyYearlyReport(arg = '') {
   if (viewPart === 'between') return viewIncomeBetween(yearPart, monthPart, busPart);
   const yearly = viewPart === 'yearly';
   const todayDate = new Date().toLocaleDateString('en-CA');
-  const thisYear = Number(todayDate.slice(0, 4));
+  const thisYear = acadStart(todayDate);
   const year = /^\d{4}$/.test(yearPart) ? Number(yearPart) : thisYear;
   const month = /^(0?[1-9]|1[0-2])$/.test(monthPart) ? Number(monthPart) : Number(todayDate.slice(5, 7));
-  const pad = (n) => String(n).padStart(2, '0');
-  const from = yearly ? `${year}-01-01` : `${year}-${pad(month)}-01`;
-  const to = yearly ? `${year}-12-31` : `${year}-${pad(month)}-${pad(new Date(year, month, 0).getDate())}`;
+  const { from, to } = acadRange(year, month, yearly);
   const lists = await getLists(true);
   const selectedBus = lists.buses.some((b) => b.bus_no === busPart) ? busPart : '';
   const report = await api(`/api/reports/daily?start_date=${from}&end_date=${to}&bus_no=${encodeURIComponent(selectedBus)}`);
-  const periodName = yearly ? String(year) : `${MONTH_FULL[month - 1]} ${year}`;
+  const periodName = acadName(year, month, yearly);
 
   const split = (cats) => Object.entries(cats).reduce((acc, [k, v]) => { acc[groupOf(k)] += v; return acc; }, { running: 0, compliance: 0, repair: 0 });
   // one row per bus: add up that bus's days
@@ -974,11 +986,11 @@ async function viewMonthlyYearlyReport(arg = '') {
   const sel = (id, label, options, current) => `<div class="fgroup"><label for="${id}">${label}</label><select id="${id}">${options.map(([v, l]) => `<option value="${esc(v)}" ${String(v) === String(current) ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></div>`;
 
   main.innerHTML = `
-    ${reportTabs('monthlyyearlyreport')}<div class="topbar"><div><h1>Income / Expense report</h1><p class="sub">Income and expenses per bus for one month or one year, in three expense groups · to record a bus day or add an expense, open the bus</p></div></div>
+    ${reportTabs('monthlyyearlyreport')}<div class="topbar"><div><h1>Income / Expense report</h1><p class="sub">Income and expenses per bus for one month or one academic year (April to March), in three expense groups · to record a bus day or add an expense, open the bus</p></div></div>
     <form class="report-filter" id="myreport-filter">
-      ${sel('my-view', 'View', [['monthly', 'Monthly'], ['yearly', 'Yearly'], ['between', 'Between months']], yearly ? 'yearly' : 'monthly')}
-      ${yearly ? '' : sel('my-month', 'Month', MONTH_FULL.map((n, i) => [i + 1, n]), month)}
-      ${sel('my-year', 'Year', Array.from({ length: 6 }, (_, i) => [thisYear - i, thisYear - i]), year)}
+      ${sel('my-view', 'View', [['monthly', 'Monthly'], ['yearly', 'Academic year'], ['between', 'Between months']], yearly ? 'yearly' : 'monthly')}
+      ${yearly ? '' : sel('my-month', 'Month', acadMonthOptions(), month)}
+      ${sel('my-year', 'Academic year', acadYearOptions(thisYear), year)}
       <div class="fgroup"><label for="my-bus">Bus</label><select id="my-bus"><option value="">All buses</option>${lists.buses.map((bus) => `<option value="${esc(bus.bus_no)}" ${bus.bus_no === selectedBus ? 'selected' : ''}>${esc(bus.label)}</option>`).join('')}</select></div>
     </form>
     <div class="strip">
@@ -1021,13 +1033,11 @@ async function viewExpenseDetail(arg = '') {
   const [viewPart = '', yearPart = '', monthPart = '', busPart = ''] = arg ? arg.split('!') : [];
   const yearly = viewPart === 'yearly';
   const todayDate = new Date().toLocaleDateString('en-CA');
-  const year = /^\d{4}$/.test(yearPart) ? Number(yearPart) : Number(todayDate.slice(0, 4));
+  const year = /^\d{4}$/.test(yearPart) ? Number(yearPart) : acadStart(todayDate);
   const month = /^(0?[1-9]|1[0-2])$/.test(monthPart) ? Number(monthPart) : Number(todayDate.slice(5, 7));
-  const pad = (n) => String(n).padStart(2, '0');
-  const from = yearly ? `${year}-01-01` : `${year}-${pad(month)}-01`;
-  const to = yearly ? `${year}-12-31` : `${year}-${pad(month)}-${pad(new Date(year, month, 0).getDate())}`;
+  const { from, to } = acadRange(year, month, yearly);
   const data = await api(`/api/reports/expense-detail?bus_no=${encodeURIComponent(busPart)}&start_date=${from}&end_date=${to}`);
-  const periodName = yearly ? String(year) : `${MONTH_FULL[month - 1]} ${year}`;
+  const periodName = acadName(year, month, yearly);
   const who = data.bus_no ? `${busName(data.bus_no)}` : 'All buses';
   const totals = Object.fromEntries(GROUPS.map((g) => [g.key, data.items.filter((i) => groupOf(i.category) === g.key).reduce((a, i) => a + i.amount, 0)]));
   const back = `#monthlyyearlyreport/${encodeURIComponent(`${yearly ? 'yearly' : 'monthly'}!${year}!${month}!${data.bus_no}`)}`;
@@ -1129,24 +1139,23 @@ async function viewFuelReport(arg = '') {
   if (viewPart === 'between') return viewFuelBetween(yearPart, monthPart, busPart);
   const yearly = viewPart === 'yearly';
   const todayDate = new Date().toLocaleDateString('en-CA');
-  const thisYear = Number(todayDate.slice(0, 4));
+  const thisYear = acadStart(todayDate);
   const year = /^\d{4}$/.test(yearPart) ? Number(yearPart) : thisYear;
   const month = /^(0?[1-9]|1[0-2])$/.test(monthPart) ? Number(monthPart) : Number(todayDate.slice(5, 7));
-  const pad = (n) => String(n).padStart(2, '0');
-  const from = yearly ? `${year}-01-01` : `${year}-${pad(month)}-01`;
-  const to = yearly ? `${year}-12-31` : `${year}-${pad(month)}-${pad(new Date(year, month, 0).getDate())}`;
+  const { from, to } = acadRange(year, month, yearly);
   const lists = await getLists(true);
   const selectedBus = lists.buses.some((b) => b.bus_no === busPart) ? busPart : '';
   // the period before (the month before, or the year before), to show how the mileage changed
-  const prevFrom = yearly ? `${year - 1}-01-01` : `${addMonths(ymOf(year, month), -1)}-01`;
-  const prevTo = yearly ? `${year - 1}-12-31` : monthEnd(addMonths(ymOf(year, month), -1));
+  const prevMonth = addMonths(ymOf(acadMonthYear(year, month), month), -1);
+  const prevFrom = yearly ? acadRange(year - 1, 4, true).from : `${prevMonth}-01`;
+  const prevTo = yearly ? acadRange(year - 1, 4, true).to : monthEnd(prevMonth);
   const [report, prevReport] = await Promise.all([
     api(`/api/reports/fuel?start_date=${from}&end_date=${to}&bus_no=${encodeURIComponent(selectedBus)}`),
     api(`/api/reports/fuel?start_date=${prevFrom}&end_date=${prevTo}&bus_no=${encodeURIComponent(selectedBus)}`),
   ]);
   const prevOf = new Map(prevReport.buses.map((b) => [b.bus_no, b]));
   const mileChange = (cur, prev) => deltaHtml(cur, prev, { good: true, money: false, unit: ' km/L' }) || '<span class="hint">—</span>';
-  const periodName = yearly ? String(year) : `${MONTH_FULL[month - 1]} ${year}`;
+  const periodName = acadName(year, month, yearly);
   const km = (v) => (v === '' ? '—' : `${Number(v).toLocaleString('en-IN')} km`);
   const kmpl = (v, est) => (v === '' ? '—' : `${est ? '≈ ' : ''}${v} km/L`);
   const rupee = (v) => (v === '' ? '—' : `₹${Number(v).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`);
@@ -1157,11 +1166,11 @@ async function viewFuelReport(arg = '') {
   const busNos = lists.buses.map((b) => b.bus_no);
 
   main.innerHTML = `
-    ${reportTabs('fuelreport')}<div class="topbar"><div><h1>Fuel &amp; mileage report</h1><p class="sub">Diesel and petrol bought and spent, and the mileage worked out from the odometer readings, for one month or one year · record fuel on each bus's Fuel expense tab</p></div></div>
+    ${reportTabs('fuelreport')}<div class="topbar"><div><h1>Fuel &amp; mileage report</h1><p class="sub">Diesel and petrol bought and spent, and the mileage worked out from the odometer readings, for one month or one academic year · record fuel on each bus's Fuel expense tab</p></div></div>
     <form class="report-filter" id="fuelreport-filter">
-      ${sel('fr-view', 'View', [['monthly', 'Monthly'], ['yearly', 'Yearly'], ['between', 'Between months']], yearly ? 'yearly' : 'monthly')}
-      ${yearly ? '' : sel('fr-month', 'Month', MONTH_FULL.map((n, i) => [i + 1, n]), month)}
-      ${sel('fr-year', 'Year', Array.from({ length: 6 }, (_, i) => [thisYear - i, thisYear - i]), year)}
+      ${sel('fr-view', 'View', [['monthly', 'Monthly'], ['yearly', 'Academic year'], ['between', 'Between months']], yearly ? 'yearly' : 'monthly')}
+      ${yearly ? '' : sel('fr-month', 'Month', acadMonthOptions(), month)}
+      ${sel('fr-year', 'Academic year', acadYearOptions(thisYear), year)}
       <div class="fgroup"><label for="fr-bus">Bus</label><select id="fr-bus"><option value="">All buses</option>${lists.buses.map((bus) => `<option value="${esc(bus.bus_no)}" ${bus.bus_no === selectedBus ? 'selected' : ''}>${esc(bus.label)}</option>`).join('')}</select></div>
     </form>
     <div class="strip">
@@ -1256,10 +1265,10 @@ async function viewDrivers(arg = '') {
   if (tab === 'salary') {
     const s = await api(`/api/staff/salary?year=${encodeURIComponent(weekArg)}`);
     main.innerHTML = `${tabs}<div class="topbar"><div><h1>Monthly salary</h1><p class="sub">What each driver and cleaner was paid every month, from the salary file (load or update it under <a href="#import">Import</a> → Driver and cleaner salary) · each bus's month is also in the Income / Expense report</p></div></div>
-      <div class="panel tt-head"><div class="fgroup"><label for="sal-year">Year</label><select id="sal-year">${(s.years.length ? s.years : [s.year]).map((y) => `<option value="${y}" ${y === s.year ? 'selected' : ''}>${y}-${String(y + 1).slice(2)} (April to March)</option>`).join('')}</select></div></div>
+      <div class="panel tt-head"><div class="fgroup"><label for="sal-year">Academic year</label><select id="sal-year">${(s.years.length ? s.years : [s.year]).map((y) => `<option value="${y}" ${y === s.year ? 'selected' : ''}>${y}-${String(y + 1).slice(2)} (April to March)</option>`).join('')}</select></div></div>
       <div class="strip"><div><div class="n">${inr(s.total)}</div><div class="d">Paid in ${s.year}-${String(s.year + 1).slice(2)}</div></div><div><div class="n">${s.rows.length}</div><div class="d">People</div></div></div>
       <div class="panel report-panel"><div class="tbl-wrap"><table><thead><tr><th>Role</th><th>Name</th><th>Bus</th>${s.months.map((m) => `<th class="num">${esc(m.label.split(' ')[0].slice(0, 3))}</th>`).join('')}<th class="num">Total</th></tr></thead>
-        <tbody>${s.rows.map((r) => `<tr><td>${esc(r.role)}</td><td><b>${esc(r.name)}</b></td><td>${esc(r.buses.map((b) => busName(b)).join(', ') || '—')}</td>${s.months.map((m) => `<td class="num mono">${r.months[m.key] ? inr(r.months[m.key]) : '—'}</td>`).join('')}<td class="num mono"><b>${inr(r.total)}</b></td></tr>`).join('') || `<tr><td colspan="${4 + s.months.length}" class="hint">No salary loaded for this year yet. Use Import → Driver and cleaner salary.</td></tr>`}</tbody>
+        <tbody>${s.rows.map((r) => `<tr><td>${esc(r.role)}</td><td><b>${esc(r.name)}</b></td><td>${esc(r.buses.map((b) => busName(b)).join(', ') || '—')}</td>${s.months.map((m) => `<td class="num mono">${r.months[m.key] ? inr(r.months[m.key]) : '—'}</td>`).join('')}<td class="num mono"><b>${inr(r.total)}</b></td></tr>`).join('') || `<tr><td colspan="${4 + s.months.length}" class="hint">No salary loaded for this academic year yet. Use Import → Driver and cleaner salary.</td></tr>`}</tbody>
         ${s.rows.length ? `<tfoot><tr><th colspan="3">Total</th>${s.months.map((m) => `<th class="num mono">${s.month_totals[m.key] ? inr(s.month_totals[m.key]) : '—'}</th>`).join('')}<th class="num mono">${inr(s.total)}</th></tr></tfoot>` : ''}</table></div></div>`;
     $('#sal-year').addEventListener('change', (e) => { location.hash = `#drivers/salary!${e.target.value}`; });
     return;
@@ -1459,11 +1468,11 @@ async function viewVillageFees(arg = '') {
     const past = d.year !== d.current_year;
     const nothingSet = d.villages.every((v) => v.term1_fee === '');
     const source = d.years.find((y) => y !== d.year && y < d.year);
-    main.innerHTML = `${tabs}<div class="topbar"><div><h1>Village fees ${esc(d.year)}</h1><p class="sub">${past ? `The fees of the academic year ${esc(d.year)} (the current year is ${esc(d.current_year)}). Students who still owe this year's fee show it as pending from earlier years in the Students report. ` : ''}The bus fee of each village for each of the three terms. Classes X and XII can have a special fee (the same for every term): a village without one uses its term fees. A village with no fee set is left out of the amounts pending. KG, hostel and outbus students pay nothing.</p></div></div>
+    main.innerHTML = `${tabs}<div class="topbar"><div><h1>Village fees ${esc(d.year)}</h1><p class="sub">${past ? `The fees of the academic year ${esc(d.year)} (the current academic year is ${esc(d.current_year)}). Students who still owe this academic year's fee show it as pending from earlier academic years in the Students report. ` : ''}The bus fee of each village for each of the three terms. Classes X and XII can have a special fee (the same for every term): a village without one uses its term fees. A village with no fee set is left out of the amounts pending. KG, hostel and outbus students pay nothing.</p></div></div>
       <div class="panel tt-head"><div class="fgroup"><label for="vf-year">Academic year</label><select id="vf-year">${d.years.map((y) => `<option ${y === d.year ? 'selected' : ''}>${esc(y)}</option>`).join('')}</select></div>
         <div class="fgroup"><label for="vf-find">Search</label><input id="vf-find" type="search" placeholder="Village" autocomplete="off"></div>
         <div class="fgroup"><label for="vf-show">Show</label><select id="vf-show"><option value="">All villages</option><option value="missing">Fee not set</option><option value="set">Fee set</option></select></div>
-        <div class="fgroup"><label>&nbsp;</label><a class="btn" id="vf-dl" href="/api/village-fees.xlsx?year=${encodeURIComponent(d.year)}" download>Download Excel</a>${nothingSet && source ? ` <button class="btn ghost" type="button" id="vf-copy" title="Fills this year with the fees of ${esc(source)}; you can then change them">Copy the fees of ${esc(source)}</button>` : ''}</div></div>
+        <div class="fgroup"><label>&nbsp;</label><a class="btn" id="vf-dl" href="/api/village-fees.xlsx?year=${encodeURIComponent(d.year)}" download>Download Excel</a>${nothingSet && source ? ` <button class="btn ghost" type="button" id="vf-copy" title="Fills this academic year with the fees of ${esc(source)}; you can then change them">Copy the fees of ${esc(source)}</button>` : ''}</div></div>
       <div class="panel report-panel"><div class="tbl-wrap"><table><thead><tr><th>Village</th><th class="num">Students paying</th><th class="num">in X and XII</th><th class="num">Term 1 fee (₹)</th><th class="num">Term 2 fee (₹)</th><th class="num">Term 3 fee (₹)</th><th class="num">Special term 1 (₹)</th><th class="num">Special term 2 (₹)</th><th class="num">Special term 3 (₹)</th><th>Last entered by</th><th></th></tr></thead>
       <tbody>${d.villages.map((v) => `<tr data-text="${esc(v.village.toLowerCase())}" data-set="${v.term_fee === '' ? 'missing' : 'set'}" data-key="${esc(v.key)}"><td><b>${esc(v.village)}</b></td><td class="num mono">${n(v.students)}</td><td class="num mono">${n(v.special_students)}</td>
         <td class="num"><input class="vf-t1" type="number" min="0" step="1" inputmode="numeric" value="${esc(v.term1_fee)}" aria-label="Term 1 fee for ${esc(v.village)}" style="width:90px"></td>
@@ -1614,7 +1623,7 @@ async function viewFeeStatus(arg = '') {
       <div class="fgroup"><label for="fs-find">Search</label><input id="fs-find" type="search" placeholder="Name or admission no" autocomplete="off"></div>
       <div class="fgroup"><label>&nbsp;</label><a class="btn" id="fs-dl" href="/api/reports/students.xlsx?list=1" download>Download Excel</a></div></div>
     <div class="panel cf-panel" id="fs-cf"></div>
-    <div class="panel report-panel"><div class="tbl-wrap"><table><thead><tr><th>Student</th><th>Class</th><th>Bus</th><th>Village</th><th>Stop</th><th class="num">Due so far</th><th class="num">Paid</th><th class="num">Pending this year</th><th class="num" title="Still unpaid from the earlier academic years, by the fee of those years">From earlier years</th><th class="num">Total pending</th><th>Bus fee</th><th>Comments</th></tr></thead>
+    <div class="panel report-panel"><div class="tbl-wrap"><table><thead><tr><th>Student</th><th>Class</th><th>Bus</th><th>Village</th><th>Stop</th><th class="num">Due so far</th><th class="num">Paid</th><th class="num">Pending this academic year</th><th class="num" title="Still unpaid from the earlier academic years, by the fee of those years">From earlier academic years</th><th class="num">Total pending</th><th>Bus fee</th><th>Comments</th></tr></thead>
       <tbody>${r.students.map((x, i) => `<tr data-i="${i}" data-pending="${x.fee_total_pending ?? 0}" data-due="${x.fee_due ?? 0}" data-paid="${x.fee_paid ?? 0}" data-village="${esc(x.village_key)}" data-fee="${esc(x.fee)}" data-class="${esc(classOf(x))}" data-text="${esc(`${x.name} ${x.admission_no}`.toLowerCase())}"><td>${esc(x.name)} <span class="hint">${esc(x.admission_no)}</span></td><td>${esc(x.class_sec || '—')}</td><td>${x.bus_no ? esc(busName(x.bus_no)) : '—'}</td><td>${esc(x.village || '—')}</td><td>${esc(x.stop || '—')}</td><td class="num mono">${x.fee_due == null ? '—' : inr(x.fee_due)}</td><td class="num mono">${x.fee_paid == null ? '—' : inr(x.fee_paid)}</td><td class="num mono">${x.fee_pending == null ? '—' : inr(x.fee_pending)}</td><td class="num mono">${x.fee_prev_pending ? `<b>${inr(x.fee_prev_pending)}</b>` : '—'}</td><td class="num mono">${x.fee_total_pending == null ? '—' : inr(x.fee_total_pending)}</td><td><span class="pill ${feePill[x.fee] || ''}"><i></i>${esc(x.fee)}</span></td><td class="hint">${esc(x.comment)}</td></tr>`).join('') || '<tr><td colspan="12" class="hint">No students.</td></tr>'}</tbody></table></div></div>`;
   const filter = () => {
     const village = $('#fs-village').value;
@@ -1647,8 +1656,8 @@ async function viewFeeStatus(arg = '') {
       { key: 'stop', label: 'Stop', type: 'text', get: (x) => x.stop },
       { key: 'fee_due', label: 'Due so far', type: 'number', get: (x) => x.fee_due },
       { key: 'fee_paid', label: 'Paid', type: 'number', get: (x) => x.fee_paid },
-      { key: 'fee_pending', label: 'Pending this year', type: 'number', get: (x) => x.fee_pending },
-      { key: 'fee_prev_pending', label: 'Pending from earlier years', type: 'number', get: (x) => x.fee_prev_pending },
+      { key: 'fee_pending', label: 'Pending this academic year', type: 'number', get: (x) => x.fee_pending },
+      { key: 'fee_prev_pending', label: 'Pending from earlier academic years', type: 'number', get: (x) => x.fee_prev_pending },
       { key: 'fee_total_pending', label: 'Total pending', type: 'number', get: (x) => x.fee_total_pending },
       { key: 'fee', label: 'Bus fee status', type: 'select', get: (x) => x.fee, options: ['Pending', 'Paid', 'No fee', 'No bus'].map((v) => ({ value: v, label: v })) },
       { key: 'rate_source', label: 'Fee from', type: 'select', get: (x) => x.rate_source || 'No fee', options: ['Village fee', 'Special fee', 'Not set', 'No fee'].map((v) => ({ value: v, label: v })) },
@@ -1671,18 +1680,18 @@ async function viewAdmissionReport(arg = '') {
   const rows = r.villages.map((v) => `<tr class="sr-row" data-text="${esc(v.village.toLowerCase())}" data-key="${esc(v.key)}" tabindex="0" title="Open the Movement report for this village"><td><b>${esc(v.village || 'No village')}</b></td>${r.classes.map((c) => cell(v.classes[c])).join('')}${cell(v.total)}</tr>`).join('');
   const foot = `<tr><th>Total</th>${r.classes.map((c) => cell(r.totals.classes[c])).join('')}${cell(r.totals.total)}</tr>`;
   main.innerHTML = `
-    ${reportTabs('admissionreport')}<div class="topbar"><div><h1>Admission report</h1><p class="sub">The students of each class in each village · choose a year and the year to compare it with, to see where the numbers went up or down</p></div></div>
-    <div class="panel tt-head"><div class="fgroup"><label for="ad-year">Year</label><select id="ad-year">${r.years.map((y) => opt(y, r.year)).join('')}</select></div>
+    ${reportTabs('admissionreport')}<div class="topbar"><div><h1>Admission report</h1><p class="sub">The students of each class in each village · choose an academic year and the academic academic year to compare it with, to see where the numbers went up or down</p></div></div>
+    <div class="panel tt-head"><div class="fgroup"><label for="ad-year">Academic year</label><select id="ad-year">${r.years.map((y) => opt(y, r.year)).join('')}</select></div>
       <div class="fgroup"><label for="ad-cmp">Compare with</label><select id="ad-cmp"><option value="none" ${r.compare ? '' : 'selected'}>No comparison</option>${r.years.filter((y) => y !== r.year).map((y) => opt(y, r.compare)).join('')}</select></div></div>
-    ${r.years.length > 1 ? '' : `<p class="hint">Only the numbers of ${esc(label('now'))} are here so far, and no earlier year (${esc(r.previous_year)}) has been saved. The numbers of this year are kept by themselves when the next academic year is started.</p>`}
+    ${r.years.length > 1 ? '' : `<p class="hint">Only the numbers of ${esc(label('now'))} are here so far, and no earlier academic year (${esc(r.previous_year)}) has been saved. The numbers of this academic year are kept by themselves when the next academic year is started.</p>`}
     <div class="panel report-panel">
       <div class="panel-h"><h2>${esc(label(r.year))}${cmp ? ` compared with ${esc(label(r.compare))}` : ''}</h2><input type="search" id="ad-search" placeholder="Search villages…" aria-label="Search villages"></div>
       <div class="tbl-wrap"><table><thead>${head}</thead><tbody>${rows || `<tr><td colspan="${r.classes.length + 2}" class="hint">No students yet.</td></tr>`}</tbody><tfoot>${foot}</tfoot></table></div>
-      ${cmp ? '<p class="hint" style="padding:0 16px 12px">The line under each number is the change since the year compared with (▲ more students, in green; ▼ fewer, in red). Hover a number to see the earlier figure. Click a village to open its Movement report. Students whose class is not LKG, UKG or I to XII are under Other.</p>' : ''}
+      ${cmp ? '<p class="hint" style="padding:0 16px 12px">The line under each number is the change since the academic year compared with (▲ more students, in green; ▼ fewer, in red). Hover a number to see the earlier figure. Click a village to open its Movement report. Students whose class is not LKG, UKG or I to XII are under Other.</p>' : ''}
     </div>
     <div class="panel set-form" style="padding:14px 16px">
       <h2>Save today's numbers</h2>
-      <p class="hint">Keeps the numbers of today's students as the figures of an academic year. This is done by itself when you start a new academic year (under Settings), so use it only to save the current year now. Saving a year again replaces its earlier figures.</p>
+      <p class="hint">Keeps the numbers of today's students as the figures of an academic year. This is done by itself when you start a new academic year (under Settings), so use it only to save the current academic year now. Saving an academic year again replaces its earlier figures.</p>
       <div class="field" style="max-width:260px"><label for="ad-save-year">Academic year</label><input id="ad-save-year" placeholder="${esc(r.current_year || '2026-27')}" value="${esc(r.current_year)}" autocomplete="off"></div>
       <div class="btns"><button class="btn ghost" type="button" id="ad-save">Save today's numbers</button></div><div class="error" id="ad-error" hidden></div>
     </div>`;
@@ -1733,20 +1742,20 @@ async function viewMovementReport(arg = '') {
   const ready = true; // always shown: with no earlier list saved, the earlier year's figures are dashes
   main.innerHTML = `
     ${reportTabs('movementreport')}<div class="topbar"><div><h1>Movement report</h1><p class="sub">Between two years: the students newly enrolled, the students who left and the students who continued, for each village and class · download it as an Excel file</p></div></div>
-    <div class="panel tt-head"><div class="fgroup"><label for="mv-year">Year</label><select id="mv-year">${r.years.map((y) => opt(y, r.year)).join('')}</select></div>
-      <div class="fgroup"><label for="mv-cmp">Compare with</label><select id="mv-cmp"><option value="">Choose a year</option>${r.saved_years.filter((y) => y !== r.year && y !== r.current_year).map((y) => opt(y, r.compare)).join('')}</select></div>
+    <div class="panel tt-head"><div class="fgroup"><label for="mv-year">Academic year</label><select id="mv-year">${r.years.map((y) => opt(y, r.year)).join('')}</select></div>
+      <div class="fgroup"><label for="mv-cmp">Compare with</label><select id="mv-cmp"><option value="">Choose an academic year</option>${r.saved_years.filter((y) => y !== r.year && y !== r.current_year).map((y) => opt(y, r.compare)).join('')}</select></div>
       <div class="fgroup"><label for="mv-group">Group by</label><select id="mv-group">${[['village-class', 'Class and village'], ['village', 'Village'], ['class', 'Class']].map(([v, l]) => `<option value="${v}" ${v === r.group ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
       ${ready ? `<div class="fgroup"><label for="mv-class">Class</label><select id="mv-class"><option value="">All classes</option>${r.class_options.map((c) => `<option value="${esc(c)}" ${c === r.class ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></div>
       <div class="fgroup"><label for="mv-village">Village</label><select id="mv-village"><option value="">All villages</option>${r.village_options.map((v) => `<option value="${esc(v.key)}" ${v.key === r.village ? 'selected' : ''}>${esc(v.village)}</option>`).join('')}</select></div>` : ''}
       <div class="fgroup"><label>&nbsp;</label>${ready ? `<a class="btn" href="/api/reports/movement.xlsx?${q}" download>Download Excel</a>` : '<button class="btn" type="button" disabled>Download Excel</button>'}</div></div>
-    ${ready ? '' : `<div class="panel empty"><b>${r.years.length > 1 ? 'Choose the year to compare with' : `No earlier year is saved yet (the year before ${esc(r.current_year)} is ${esc(r.previous_year)})`}</b><span>${r.years.length > 1 ? '' : 'The list of students is saved by hand under Admission report (Save today\'s numbers) and by itself when a new academic year is started. Once a year is saved, choose it here.'}</span></div>`}
+    ${ready ? '' : `<div class="panel empty"><b>${r.years.length > 1 ? 'Choose the academic academic year to compare with' : `No earlier academic year is saved yet (the academic year before ${esc(r.current_year)} is ${esc(r.previous_year)})`}</b><span>${r.years.length > 1 ? '' : 'The list of students is saved by hand under Admission report (Save today\'s numbers) and by itself when a new academic year is started. Once an academic year is saved, choose it here.'}</span></div>`}
     ${ready ? `<div class="panel report-panel">
       <div class="panel-h"><h2>${esc(label(r.year))} compared with ${esc(earlier)}</h2>${byVillage ? '<input type="search" id="mv-search" placeholder="Search villages…" aria-label="Search villages">' : ''}</div>
-      <div class="tbl-wrap"><table><thead><tr>${byClass ? '<th rowspan="2">Class</th>' : ''}${byVillage ? '<th rowspan="2">Village</th>' : ''}<th class="num mv-last" colspan="2">Last year (${esc(earlier)})</th><th class="num" colspan="2">Now (${esc(label(r.year))})</th><th class="num" rowspan="2" title="Of last year's students: no longer in the school">Left</th><th class="num" rowspan="2" title="Of last year's students: still here (counted under last year's class, even if they moved up)">Continued</th><th class="num" rowspan="2" title="Students with no record last year, in this year's village and class">Newly enrolled</th></tr>
-      <tr><th class="num mv-last" title="Students of that village and class last year">Students</th><th class="num mv-last" title="Of last year's students, how many were on a school bus (not Outbus, hostel or without a bus)">Using bus</th><th class="num" title="Students of that village and class now">Students</th><th class="num" title="Of the students now, how many are on a school bus (not Outbus, hostel or without a bus)">Using bus</th></tr></thead>
+      <div class="tbl-wrap"><table><thead><tr>${byClass ? '<th rowspan="2">Class</th>' : ''}${byVillage ? '<th rowspan="2">Village</th>' : ''}<th class="num mv-last" colspan="2">Last academic year (${esc(earlier)})</th><th class="num" colspan="2">Now (${esc(label(r.year))})</th><th class="num" rowspan="2" title="Of last academic year's students: no longer in the school">Left</th><th class="num" rowspan="2" title="Of last academic year's students: still here (counted under last academic year's class, even if they moved up)">Continued</th><th class="num" rowspan="2" title="Students with no record last academic year, in this academic year's village and class">Newly enrolled</th></tr>
+      <tr><th class="num mv-last" title="Students of that village and class last academic year">Students</th><th class="num mv-last" title="Of last academic year's students, how many were on a school bus (not Outbus, hostel or without a bus)">Using bus</th><th class="num" title="Students of that village and class now">Students</th><th class="num" title="Of the students now, how many are on a school bus (not Outbus, hostel or without a bus)">Using bus</th></tr></thead>
       <tbody>${body || `<tr><td colspan="${lead + 7}" class="hint">No students.</td></tr>`}</tbody>
       <tfoot><tr><th colspan="${lead}">Total</th>${ORDER.map((k) => `<th class="num mono${shade(k)}">${noCmp && DASHED.includes(k) ? '-' : n(t[k])}</th>`).join('')}</tr></tfoot></table></div>
-      <p class="hint" style="padding:0 16px 12px">${noCmp ? `<b>No student list is saved for ${esc(earlier)} yet,</b> so the figures that need it show "-". Now and Using bus (now) are today's. ` : ''}Last year = Left + Continued. "Using bus" counts the students on a school bus, not those on Outbus, in the hostel or with no bus. A student who moved up a class is counted as Continued under last year's class and in Now under this year's. A student who changed village counts as Continued in the old village and in Now in the new one. Click a Left, Continued, Newly enrolled or Using bus number to see the students. The Excel file has this table and a second sheet with every student.</p>
+      <p class="hint" style="padding:0 16px 12px">${noCmp ? `<b>No student list is saved for ${esc(earlier)} yet,</b> so the figures that need it show "-". Now and Using bus (now) are today's. ` : ''}Last academic year = Left + Continued. "Using bus" counts the students on a school bus, not those on Outbus, in the hostel or with no bus. A student who moved up a class is counted as Continued under last academic year's class and in Now under this academic year's. A student who changed village counts as Continued in the old village and in Now in the new one. Click a Left, Continued, Newly enrolled or Using bus number to see the students. The Excel file has this table and a second sheet with every student.</p>
     </div>` : ''}`;
   const go = (keepFilters = true) => { location.hash = `#movementreport/${encodeURIComponent(`${$('#mv-year').value}!${$('#mv-cmp').value}!${$('#mv-group').value}!${keepFilters && $('#mv-village') ? $('#mv-village').value : ''}!${keepFilters && $('#mv-class') ? $('#mv-class').value : ''}`)}`; };
   ['mv-year', 'mv-cmp', 'mv-group', 'mv-village', 'mv-class'].forEach((id) => $(`#${id}`)?.addEventListener('change', () => go()));
@@ -1754,7 +1763,7 @@ async function viewMovementReport(arg = '') {
   $$('.mv-names').forEach((b) => b.addEventListener('click', () => {
     const row = r.rows[Number(b.dataset.row)];
     const names = row.names[b.dataset.k] || [];
-    const what = { left: 'Left', continued: 'Continued', added: 'Newly enrolled', last_bus: `Using the bus last year (${earlier})`, now_bus: `Using the bus now (${label(r.year)})` }[b.dataset.k];
+    const what = { left: 'Left', continued: 'Continued', added: 'Newly enrolled', last_bus: `Using the bus last academic year (${earlier})`, now_bus: `Using the bus now (${label(r.year)})` }[b.dataset.k];
     const dlg = document.createElement('dialog');
     dlg.className = 'dlg';
     dlg.innerHTML = `<h2>${what}: ${esc([row.class && `class ${row.class}`, row.village].filter(Boolean).join(' · ') || 'all')}</h2><ol style="margin:8px 0 12px;padding-left:22px">${names.map((x) => `<li>${esc(x)}</li>`).join('')}</ol><div class="btns"><button class="btn ghost" type="button" id="mv-close">Close</button></div>`;
@@ -2043,7 +2052,7 @@ function wireExpenseForm(lists, p) {
     try {
       const saved = await postJSON('/api/reports/expense', { bus_no: $(`#${p}-bus`).value, report_date: date, category: $(`#${p}-category`).value, valid_until: $(`#${p}-valid`).value, doc_number: $(`#${p}-docno`).value, amount: $(`#${p}-amount`).value, discount: $(`#${p}-discount`)?.value || '', note: $(`#${p}-note`)?.value || '', mode: 'add' });
       toast(`${busName(saved.bus_no)}: ${saved.category && saved.category !== 'Daily running' ? saved.category : 'daily running expenses'} for ${date} are now ${inr(saved.expenses)}.${saved.valid_until ? ` ${saved.doc_type} is now valid until ${fullDate(saved.valid_until)}.` : ''}`);
-      const target = isManager ? `#monthlyyearlyreport/${encodeURIComponent(`monthly!${date.slice(0, 4)}!${Number(date.slice(5, 7))}!${$(`#${p}-bus`).value}`)}` : `#bus/${encodeURIComponent($(`#${p}-bus`).value)}`;
+      const target = isManager ? `#monthlyyearlyreport/${encodeURIComponent(`monthly!${acadStart(date)}!${Number(date.slice(5, 7))}!${$(`#${p}-bus`).value}`)}` : `#bus/${encodeURIComponent($(`#${p}-bus`).value)}`;
       if (location.hash === target) router(); else location.hash = target;
     } catch (err) {
       error.textContent = err.message;
@@ -2059,16 +2068,16 @@ async function showExpenseRecords(lists, tab, year) {
   const slot = $(`#${p}-list`);
   if (!slot) return; // a driver's bus page has no expense tabs
   const busNo = $(`#${p}-bus`).value;
-  const thisYear = Number(lists.today.slice(0, 4));
+  const thisYear = acadStart(lists.today);
   year = year || thisYear;
   try {
-    const data = await api(`/api/reports/expense-detail?bus_no=${encodeURIComponent(busNo)}&start_date=${year}-01-01&end_date=${year}-12-31`);
+    const data = await api(`/api/reports/expense-detail?bus_no=${encodeURIComponent(busNo)}&start_date=${year}-04-01&end_date=${year + 1}-03-31`);
     const key = GROUP_OF_TAB[tab];
     const names = new Set([...((lists.expense_groups || []).find((g) => g.key === key)?.categories || []), ...(lists.custom_expense_categories || []).filter((c) => c.bus_no === busNo && c.kind === key).map((c) => c.name)]);
     const items = data.items.filter((i) => names.has(i.category)).reverse();
     const total = items.reduce((a, i) => a + i.amount, 0);
-    slot.innerHTML = `<div class="fgroup" style="padding:8px 12px"><label for="${p}-year">Year</label><select id="${p}-year">${[thisYear, thisYear - 1, thisYear - 2].map((y) => `<option ${y === year ? 'selected' : ''}>${y}</option>`).join('')}</select></div>
-      <div class="tbl-wrap"><table><thead><tr><th>Date</th><th>Category</th><th>Details</th><th>Amount</th></tr></thead><tbody>${items.map((i) => `<tr><td>${fullDate(i.date)}</td><td>${esc(i.category)}</td><td>${esc(i.detail || '—')}</td><td class="mono">${inr(i.amount)}</td></tr>`).join('') || '<tr><td colspan="4" class="hint">No entries in this year.</td></tr>'}
+    slot.innerHTML = `<div class="fgroup" style="padding:8px 12px"><label for="${p}-year">Academic year</label><select id="${p}-year">${[thisYear, thisYear - 1, thisYear - 2].map((y) => `<option value="${y}" ${y === year ? 'selected' : ''}>${acadLabel(y)}</option>`).join('')}</select></div>
+      <div class="tbl-wrap"><table><thead><tr><th>Date</th><th>Category</th><th>Details</th><th>Amount</th></tr></thead><tbody>${items.map((i) => `<tr><td>${fullDate(i.date)}</td><td>${esc(i.category)}</td><td>${esc(i.detail || '—')}</td><td class="mono">${inr(i.amount)}</td></tr>`).join('') || '<tr><td colspan="4" class="hint">No entries in this academic year.</td></tr>'}
       ${items.length ? `<tr><td colspan="3"><b>Total · ${items.length} entries</b></td><td class="mono"><b>${inr(total)}</b></td></tr>` : ''}</tbody></table></div>`;
     $(`#${p}-year`).addEventListener('change', (e) => showExpenseRecords(lists, tab, Number(e.target.value)));
   } catch (err) { slot.innerHTML = `<p class="hint" style="padding:12px">${esc(err.message)}</p>`; }
@@ -2359,7 +2368,7 @@ async function renderFeesTab(busNo, slot) {
   const s = data.summary;
   slot.innerHTML = `
     <div class="strip">
-      <div><div class="n">${inr(s.year_total)}</div><div class="d" title="Current year: ${esc(s.year)}">Fees collected in the current year</div></div>
+      <div><div class="n">${inr(s.year_total)}</div><div class="d" title="Academic year ${esc(s.year)}: 1 April to 31 March">Fees collected this academic year</div></div>
       <div><div class="n">${inr(s.total)}</div><div class="d">Collected in all, ${s.count} payment${s.count === 1 ? '' : 's'}</div></div>
     </div>
     <div class="panel report-panel">
@@ -2780,7 +2789,7 @@ async function viewBus(arg) {
     ['Odometer', kmText(f.odometer)],
     ['Last service', fullDate(f.last_service)],
     ['Spent since last service', inr(f.spent_since_service)],
-    ['Total spent in the current year, all expenses', inr(f.spent_year)],
+    ['Total spent this academic year, all expenses', inr(f.spent_year)],
     ['Repairs · 12 mo', f.repairs12],
     ['Fitness certificate', f.fitness_until ? `Valid till ${fullDate(f.fitness_until)}` : 'Not recorded'],
     ['Insurance', f.insurance_until ? `Valid till ${fullDate(f.insurance_until)}` : 'Not recorded'],
@@ -3250,7 +3259,7 @@ async function viewSettings() {
     </form>
     <div class="panel set-form" id="year-panel">
       <h2>New academic year</h2>
-      <p class="hint">Moves every student up one class: LKG to UKG, UKG to I, I to II … XI to XII, and class XII leaves the school (kept in the history, not deleted). Do it once a year, before school reopens, then add the new admissions with <a href="#import">Import → New students</a>. ${s.academic_year ? `The last year started was <b>${esc(s.academic_year)}</b>.` : 'No year has been started yet.'}</p>
+      <p class="hint">Moves every student up one class: LKG to UKG, UKG to I, I to II … XI to XII, and class XII leaves the school (kept in the history, not deleted). Do it once an academic year, before school reopens, then add the new admissions with <a href="#import">Import → New students</a>. ${s.academic_year ? `The last academic year started was <b>${esc(s.academic_year)}</b>.` : 'No academic year has been started yet.'}</p>
       <div class="field" style="max-width:260px"><label for="yr-year">The new academic year</label><input id="yr-year" placeholder="${esc(s.current_academic_year)}" value="${s.current_academic_year !== s.academic_year ? esc(s.current_academic_year) : ''}" autocomplete="off"></div>
       <div class="btns"><button class="btn ghost" type="button" id="yr-preview">Show what will change</button> <button class="btn ghost" type="button" id="yr-backup">Download the student list first (CSV)</button></div>
       <div id="yr-result"></div>
@@ -3264,7 +3273,7 @@ async function viewSettings() {
     const text = ['Admission no,Student,Class,Village,Bus,Stop,Evening bus,Evening stop', ...d.students.map((x) => [x.admission_no, x.name, x.class_sec, x.village, x.bus_no, x.stop, x.evening_bus_no, x.evening_stop].map(q).join(','))].join('\n');
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([text], { type: 'text/csv' }));
-    a.download = `Students before the new year ${new Date().toLocaleDateString('en-CA')}.csv`;
+    a.download = `Students before the new academic year ${new Date().toLocaleDateString('en-CA')}.csv`;
     a.click();
   });
   $('#yr-preview').addEventListener('click', async () => {
@@ -3277,10 +3286,10 @@ async function viewSettings() {
         ${p.unreadable.length ? `<p class="hint" style="color:var(--warn)"><b>${plural(p.unreadable.length, 'student has', 'students have')} a class the app cannot move</b> (for example just "KG"). They stay as they are: change their class by hand.<br>${nameList(p.unreadable)}</p>` : ''}
         ${p.entering_late.length ? `<p class="hint"><b>${plural(p.entering_late.length, 'student', 'students')} move into a late evening class.</b> Set their late evening bus afterwards on the Attendance page.</p>` : ''}
         ${p.losing_late.length ? `<p class="hint"><b>${plural(p.losing_late.length, 'student', 'students')} leave a late evening class</b>, so their late evening bus is cleared.</p>` : ''}
-        <div class="btns"><button class="btn" type="button" id="yr-go"${year ? '' : ' disabled'}>Start ${esc(year || 'the new year')}: move everyone up</button></div>
+        <div class="btns"><button class="btn" type="button" id="yr-go"${year ? '' : ' disabled'}>Start ${esc(year || 'the new academic year')}: move everyone up</button></div>
         ${year ? '' : '<p class="hint">Write the new academic year above (like 2027-28) to start it.</p>'}</div>`;
       $('#yr-go')?.addEventListener('click', async (ev) => {
-        if (!confirm(`Move ${p.students - p.unreadable.length} students up a class and let ${p.leaving} leave, for ${year}? This is done once a year. Download the student list first if you have not.`)) return;
+        if (!confirm(`Move ${p.students - p.unreadable.length} students up a class and let ${p.leaving} leave, for ${year}? This is done once an academic year. Download the student list first if you have not.`)) return;
         ev.target.disabled = true;
         try {
           const r = await postJSON('/api/academic-year', { year });
@@ -4249,7 +4258,7 @@ async function viewImportLeft() {
           <span class="hint" id="lft-name">Nothing is saved until you confirm in step 2.</span>
         </div>
         <div style="grid-column:1/-1"><b>Sample template</b> <a href="/api/import/left/template" download>Download the sample file (.xlsx)</a></div>
-        <p class="hint" style="grid-column:1/-1;margin:0">The columns are: <b>Sl, Student Name, Admn No, Class - Sec, Left Date, Reason</b>. The student is found by the <b>admission number</b>. Left Date (like 15/08/2026, day first) and Reason are optional: without a date, today is used. The academic year the student left in (June to May) is worked out from the date.</p>
+        <p class="hint" style="grid-column:1/-1;margin:0">The columns are: <b>Sl, Student Name, Admn No, Class - Sec, Left Date, Reason</b>. The student is found by the <b>admission number</b>. Left Date (like 15/08/2026, day first) and Reason are optional: without a date, today is used. The academic year the student left in (April to March) is worked out from the date.</p>
       </div>
     </div>
     <div id="lft-result"></div>

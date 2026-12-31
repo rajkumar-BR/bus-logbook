@@ -215,15 +215,15 @@ test('the Movement report from saved student lists: a year saved by hand, and ag
   assert.deepEqual(after.students.filter((x) => x.status === 'Left').map((x) => x.name), ['Esha']);
 });
 
-test('the academic year follows the date (June to May); "now" is that year and the year before it is the default to compare with', async () => {
+test('the academic year follows the date (April to March); "now" is that year and the year before it is the default to compare with', async () => {
   const run = async (day) => {
     const storage = memoryStorage({ Buses: [{ bus_no: '01', active: true }] });
     const service = createService(storage, { today: () => day, user: 'office' });
     await service.addStudents([{ name: 'Anu', admission_no: 'D1', class_sec: 'I - A', village: 'Kurur' }]);
     return { storage, service };
   };
-  const may = await run('2027-05-31');
-  const june = await run('2027-06-01');
+  const may = await run('2027-03-31');
+  const june = await run('2027-04-01');
   assert.deepEqual([(await may.service.getAdmissionReport({})).current_year, (await june.service.getAdmissionReport({})).current_year, (await june.service.getSettings()).current_academic_year], ['2026-27', '2027-28', '2027-28']);
   assert.equal((await may.service.getAdmissionReport({})).previous_year, '2025-26');
   // this year's own saved numbers are not a year to compare with; the year before is the default once it is saved

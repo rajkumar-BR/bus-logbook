@@ -1,6 +1,6 @@
 // Students who left the school, from an Excel file: Sl, Student Name, Admn No, Class - Sec, Left Date, Reason.
 // Each student is found by admission number. A student who left is taken off the bus lists and counts (so the fee, strength and movement figures follow), and is kept with the
-// date, the academic year (June to May) and the reason, so the detailed student report still shows them and what they paid. Left Date is optional (today when empty).
+// date, the academic year (April to March) and the reason, so the detailed student report still shows them and what they paid. Left Date is optional (today when empty).
 
 import ExcelJS from 'exceljs';
 

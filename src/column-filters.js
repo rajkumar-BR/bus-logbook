@@ -13,8 +13,8 @@ export const STUDENT_COLUMNS = [
   { key: 'stop', label: 'Stop', type: 'text', get: (x) => x.stop },
   { key: 'fee_due', label: 'Due so far', type: 'number', get: (x) => x.fee_due },
   { key: 'fee_paid', label: 'Paid', type: 'number', get: (x) => x.fee_paid },
-  { key: 'fee_pending', label: 'Pending this year', type: 'number', get: (x) => x.fee_pending },
-  { key: 'fee_prev_pending', label: 'Pending from earlier years', type: 'number', get: (x) => x.fee_prev_pending },
+  { key: 'fee_pending', label: 'Pending this academic year', type: 'number', get: (x) => x.fee_pending },
+  { key: 'fee_prev_pending', label: 'Pending from earlier academic years', type: 'number', get: (x) => x.fee_prev_pending },
   { key: 'fee_total_pending', label: 'Total pending', type: 'number', get: (x) => x.fee_total_pending },
   { key: 'fee', label: 'Bus fee status', type: 'select', get: (x) => x.fee },
   { key: 'rate_source', label: 'Fee from', type: 'select', get: (x) => x.rate_source || 'No fee' },
@@ -30,9 +30,9 @@ export const DETAIL_COLUMNS = [
   D('late_trip_no', 'Late evening trip', 'number', 'text', 10), D('village', 'Village', 'select', 'text', 20),
   D('term1_fee', 'Term 1 fee', 'number', 'money'), D('term2_fee', 'Term 2 fee', 'number', 'money'), D('term3_fee', 'Term 3 fee', 'number', 'money'), D('term1', 'Term 1 paid', 'number', 'money'), D('term2', 'Term 2 paid', 'number', 'money'), D('term3', 'Term 3 paid', 'number', 'money'),
   D('special_paid', 'Special bus fee paid', 'number', 'money'), D('extra_paid', 'Extra bus fee paid', 'number', 'money'),
-  D('fee_due', 'Fee due so far', 'number', 'money'), D('fee_paid', 'Fee paid', 'number', 'money'), D('fee_pending', 'Fee pending (this year)', 'number', 'money'), D('fee_prev_pending', 'Pending from earlier years', 'number', 'money'), D('fee_total_pending', 'Total pending', 'number', 'money'), D('fee_prev_detail', 'Earlier years (by year)', 'text'), D('fee_status', 'Fee status', 'select'),
+  D('fee_due', 'Fee due so far', 'number', 'money'), D('fee_paid', 'Fee paid', 'number', 'money'), D('fee_pending', 'Fee pending (this academic year)', 'number', 'money'), D('fee_prev_pending', 'Pending from earlier academic years', 'number', 'money'), D('fee_total_pending', 'Total pending', 'number', 'money'), D('fee_prev_detail', 'Earlier academic years (by academic year)', 'text'), D('fee_status', 'Fee status', 'select'),
   D('last_payment_date', 'Last payment', 'text', 'date', 13), D('last_receipt_no', 'Last receipt no', 'text', 'text', 14),
-  D('left_date', 'Left on', 'text', 'date', 13), D('left_year', 'Year left', 'select', 'text', 10), D('left_reason', 'Reason for leaving', 'text', 'text', 28), D('added_on', 'Added on', 'text', 'date', 13),
+  D('left_date', 'Left on', 'text', 'date', 13), D('left_year', 'Academic year left', 'select', 'text', 10), D('left_reason', 'Reason for leaving', 'text', 'text', 28), D('added_on', 'Added on', 'text', 'date', 13),
 ];
 // the columns of the By village report
 export const VILLAGE_COLUMNS = [

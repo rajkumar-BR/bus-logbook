@@ -61,7 +61,7 @@ export async function movementWorkbook(report, { year, compare, group, filter = 
   const ws = wb.addWorksheet('Movement');
   ws.addRow([`Movement report: ${year} compared with ${compare}${filter ? ` · ${filter}` : ''}`]).font = { bold: true, size: 13 };
   ws.addRow([]);
-  const cols = [...(group === 'village' ? [] : ['Class']), ...(group === 'class' ? [] : ['Village']), `Last year (${compare})`, 'Using bus (last year)', `Now (${year})`, 'Using bus (now)', 'Left', 'Continued', 'Newly enrolled'];
+  const cols = [...(group === 'village' ? [] : ['Class']), ...(group === 'class' ? [] : ['Village']), `Last academic year (${compare})`, 'Using bus (last academic year)', `Now (${year})`, 'Using bus (now)', 'Left', 'Continued', 'Newly enrolled'];
   ws.addRow(cols).font = { bold: true };
   const line = (r) => [...(group === 'village' ? [] : [r.class]), ...(group === 'class' ? [] : [r.village]), dash(r.last), dash(r.last_bus), r.now, r.now_bus, dash(r.left), dash(r.continued), dash(r.added)];
   for (const r of report.rows) ws.addRow(line(r));
