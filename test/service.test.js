@@ -1834,6 +1834,14 @@ test('a permanent move: the usual bus, stop and village change, the history is k
   const afterMove = (await later.listBusChanges()).moves.find((x) => x.move_id === again.move_id);
   assert.deepEqual([afterMove.state, afterMove.from_bus_no, afterMove.applied_on], ['Done', '01', '2026-12-15']);
   await assert.rejects(later.removeBusChange(again.move_id), /cannot be removed/);
+  // a temporary change can be turned into a permanent move: the temporary change goes, the move stays
+  await service.addStudents([{ name: 'Devi', admission_no: 'M4', class_sec: 'V - A', village: 'Kurur', bus_no: '01' }]);
+  const devi = (await service.getStudents()).students.find((x) => x.admission_no === 'M4').student_id;
+  const tmp = await service.addBusChange({ student_id: devi, to_bus_no: '02', from_date: '2026-11-25', to_date: '' });
+  assert.equal((await service.listBusChanges()).changes.length, 1);
+  const conv = await service.addBusChange({ permanent: true, convert_change_id: tmp.change_id, student_id: devi, to_bus_no: '02', move_date: '2026-11-25', village: 'Thenur', fee_term: 2 });
+  assert.deepEqual([conv.state, (await service.listBusChanges()).changes.length], ['Done', 0]);
+  assert.equal((await service.getStudents()).students.find((x) => x.admission_no === 'M4').bus_no, '02');
   // a temporary change is still shown in the history, as temporary
   await later.addBusChange({ student_id: id('M3'), to_bus_no: '01', from_date: '2026-12-20', to_date: '2026-12-22' });
   assert.match((await later.getStudentReport({ detail: true })).detail.find((x) => x.admission_no === 'M3').bus_history, /Bus 02 \(Thenur\): 15 Dec 2026 – now; temporarily Bus 01: 20 Dec 2026 – 22 Dec 2026/);

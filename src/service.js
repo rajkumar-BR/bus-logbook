@@ -2332,6 +2332,14 @@ export function createService(storage, { readBill = null, today = localToday, us
         fee_term, term_fee_amount, reason: text(input.reason, 200), informed_by: text(input.informed_by, 80), record_status: 'Active', entered_by: user, entered_at: now,
       };
       row.applied_on = '';
+      // turning an existing temporary change into a permanent move: the temporary change is replaced by the move
+      const convert = String(input.convert_change_id || '').trim();
+      if (convert) {
+        const old = liveChanges(tx.read('Bus changes')).find((c) => c.change_id === convert && c.student_id === student_id);
+        if (!old) throw new UserError('That bus change was not found.', 404);
+        tx.update('Bus changes', (c) => c.change_id === convert, { record_status: 'Removed' });
+        tx.append('Change log', [{ timestamp: now, user, action: 'Edited', tab: 'Bus changes', record_id: student.admission_no, field: 'bus change', old_value: `Bus ${old.to_bus_no} from ${old.from_date}${old.to_date ? ` to ${old.to_date}` : ''}`, new_value: 'made a permanent move' }]);
+      }
       tx.append('Bus moves', [row]);
       tx.append('Change log', [{ timestamp: now, user, action: 'Added', tab: 'Bus moves', record_id: student.admission_no, field: move_date > today() ? 'permanent move (scheduled)' : 'permanent move', old_value: `Bus ${student.bus_no}${student.village ? `, ${titleCase(student.village)}` : ''}`, new_value: `Bus ${place.bus_no}, ${village} from ${move_date}` }]);
       if (move_date <= today()) applyMoveTx(tx, row, now); // a move for today or an earlier day is applied at once; one for a later day waits for its day

@@ -3593,7 +3593,7 @@ function busChangeDialog(c, data, again) {
     <div class="error" id="bc-error" hidden></div>
     <div class="dlg-grid">
       <div class="field full"><label for="bc-student">Student</label>${c ? `<b>${esc(c.name)}</b> <span class="hint">${esc(c.admission_no)} · ${esc(c.class_sec || '')} · ${move ? `moved from Bus ${esc(c.from_bus_no)} to Bus ${esc(c.to_bus_no)} on ${esc(fullDate(c.move_date))}` : `usual bus ${esc(c.usual_bus_no)}`}</span>` : `<input id="bc-student" list="bc-students" autocomplete="off" placeholder="Type a name or admission number"><datalist id="bc-students">${onBus.map((s) => `<option value="${esc(`${s.name} · ${s.admission_no} · ${s.class_sec || ''} · Bus ${s.bus_no}`)}"></option>`).join('')}</datalist>`}</div>
-      ${c ? '' : '<div class="field full fu-check"><label for="bc-perm"><input id="bc-perm" type="checkbox"><span>Is it a permanent move? <span class="hint">(the student\'s usual bus, stop and village change for good)</span></span></label></div>'}
+      ${move ? '' : '<div class="field full fu-check"><label for="bc-perm"><input id="bc-perm" type="checkbox"><span>Is it a permanent move? <span class="hint">(the student\'s usual bus, stop and village change for good)</span></span></label></div>'}
       ${move ? '' : `<div class="field"><label for="bc-bus">Bus to be changed to</label><select id="bc-bus"><option value="">Choose a bus</option>${data.buses.map((b) => `<option value="${esc(b.bus_no)}" ${c && b.bus_no === c.to_bus_no ? 'selected' : ''}>${esc(busName(b.bus_no))}</option>`).join('')}</select></div>
       <div class="field"><label for="bc-stop">Stop on that bus</label><select id="bc-stop"></select></div>
       <div class="field"><label for="bc-from" id="bc-from-label">First day</label><input id="bc-from" type="date" value="${esc(c ? c.from_date : today)}"></div>
@@ -3644,7 +3644,10 @@ function busChangeDialog(c, data, again) {
       } else {
         const permanent = Boolean(q('bc-perm')?.checked);
         const body = { to_bus_no: q('bc-bus').value, to_stop: q('bc-stop').value, from_date: q('bc-from').value, to_date: q('bc-to').value, reason: q('bc-reason').value, informed_by: q('bc-by').value };
-        if (c) { const r = await putJSON(`/api/bus-changes/${encodeURIComponent(c.change_id)}`, body); toast(r.fee_due ? `Saved: ${r.days} days. Extra bus fee due.` : 'Saved.'); }
+        if (c && permanent) { // a temporary change turned into a permanent move
+          const r = await postJSON('/api/bus-changes', { permanent: true, convert_change_id: c.change_id, student_id: c.student_id, to_bus_no: body.to_bus_no, to_stop: body.to_stop, move_date: body.from_date, village: q('bc-village').value, fee_term: q('bc-term').value, term_fee_amount: q('bc-termfee').value, reason: body.reason, informed_by: body.informed_by });
+          toast(r.state === 'Scheduled' ? `${r.name} will move to Bus ${r.to_bus_no}, ${r.to_village}, on ${fullDate(r.move_date)}.` : `${r.name} moved to Bus ${r.to_bus_no}, ${r.to_village}.`);
+        } else if (c) { const r = await putJSON(`/api/bus-changes/${encodeURIComponent(c.change_id)}`, body); toast(r.fee_due ? `Saved: ${r.days} days. Extra bus fee due.` : 'Saved.'); }
         else {
           const picked = onBus.find((x) => `${x.name} · ${x.admission_no} · ${x.class_sec || ''} · Bus ${x.bus_no}` === q('bc-student').value);
           if (!picked) throw new Error('Choose the student from the list.');
